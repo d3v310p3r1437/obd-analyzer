@@ -52,7 +52,8 @@
   *Тэмдэглэл:* `packages/core/src/obd2/readiness.ts` — PID 01/41-ийн бүх monitor (бензин/дизель тус тусдаа, mn/en нэр), `summarizeReadiness`, `assessRecentClear` (PID 31/30/4E + удаан monitor-ууд → likely/possible/unlikely/unknown). Босго утгууд нь heuristic (`heuristic: true`) — P0-08-ийн бодит trace-аар тохируулах; батарей салгах нь ижил дохио өгдөг гэж тэмдэглэнэ.
 - [x] **P1-07 K-Line (ISO 9141-2/14230)** — ELM-ээр дамжуулан (ATSP3/4/5), init-ийн алдааг зохицуулах.
   *Тэмдэглэл:* Driver: `protocolFallback` (жишээ нь [5, 4, 3]) — auto хайлт холбогдож чадахгүй бол протоколыг нэг нэгээр оролдоно, оролдлого хооронд завсарлага; 0100 probe-ийн timeout 10 сек (5-baud init удаан). Симулятор: `vehicle.protocol` 3/4/5, BUS INIT, KWP/ISO 9141 header + checksum, K-Line олон мессежт хариу. obdsim K-Line-тай E2E тест (`OBDSIM_KLINE_PORT`) ногоон. Бодит K-Line машин дээрх шалгалт P0-07/P0-08-аас хамаарна.
-- [ ] **P1-08 Session API** — `scanVehicle()`, `readAllDtcs()`, `streamPids(ids, hz)` AbortSignal-тэй; trace replay golden тестүүд (P0-08-ийн бичлэгээр).
+- [x] **P1-08 Session API** — `scanVehicle()`, `readAllDtcs()`, `streamPids(ids, hz)` AbortSignal-тэй; trace replay golden тестүүд (P0-08-ийн бичлэгээр).
+  *Тэмдэглэл:* `packages/core/src/session/` — `DiagnosticSession` (зөвхөн унших 01/03/07/09/0A; хүсэлт хооронд ≥100 мс = SECURITY §2-ын 10 хүсэлт/сек), `scanVehicle` (алхам бүр алдаанд тэсвэртэй, `errors`-д бүртгэнэ), `readAllDtcs`, `streamPids` (1–10 Hz, CAN дээр 6 PID/хүсэлт, `effectiveHz`). `src/trace/` — TS trace parser + `TraceRequester`; `tools/simulator/traces/**/*.log` бүрийг `.golden.json`-тай харьцуулна. **Одоогоор зөвхөн зохиомол trace бий — P0-08-ийн бодит бичлэгийг нэмж golden тест болгоно.**
 
 ### Мэдлэгийн сан
 - [ ] **P1-09 `dtc-kb` schema + build** — zod schema, YAML → SQLite/JSON build, валидаци.

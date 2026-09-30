@@ -1,6 +1,6 @@
 // ElmDriver over TCP against the Python ELM327 emulator. Runs only when OBDSIM_PORT is set.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ElmDriver, bytesToHex } from "@obda/core";
+import { DiagnosticSession, ElmDriver, bytesToHex } from "@obda/core";
 import { TcpTransport } from "../src/index.js";
 
 const port = process.env["OBDSIM_PORT"];
@@ -37,5 +37,16 @@ describe.skipIf(!port)("ElmDriver <-> obdsim", () => {
     expect(bytesToHex(dtc[0]!.payload)).toBe("430203010420");
     await expect(d.request("0142")).resolves.toEqual([]);
     await expect(d.readVoltage()).resolves.toBe(12.6);
+  });
+
+  it("scanVehicle collects VIN, DTCs and supported PIDs", async () => {
+    const d = new ElmDriver(transport, { timeoutMs: 2000 });
+    await d.initialize();
+    const scan = await new DiagnosticSession(d).scanVehicle();
+    expect(scan.errors).toEqual([]);
+    expect(scan.ecus).toEqual(["7E8"]);
+    expect(scan.supportedPids).toEqual([0x05, 0x0c, 0x0d]);
+    expect(scan.vin).toEqual([{ ecu: "7E8", value: { vin: "1D4GP00R55B123456", valid17: true } }]);
+    expect(scan.dtcs.stored).toEqual([{ ecu: "7E8", dtcs: ["P0301", "P0420"] }]);
   });
 });
