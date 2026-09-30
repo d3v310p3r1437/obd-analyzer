@@ -1,0 +1,15 @@
+{
+  "name": "@obda/backend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Backend (placeholder until P2-07)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

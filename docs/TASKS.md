@@ -7,9 +7,10 @@
 
 ## P0 — Суурь (2 долоо хоног)
 
-- [ ] **P0-01 Monorepo scaffold**
+- [x] **P0-01 Monorepo scaffold**
   pnpm workspaces, Turborepo, TS strict суурь config, ESLint/Prettier, Vitest, `packages/*` болон `apps/*` хоосон багцууд, GitHub Actions (lint/typecheck/test).
   *Шалгуур:* `pnpm -w lint typecheck test` ногоон; CI ажиллана.
+  *Тэмдэглэл:* локалд ногоон. `.github/workflows/ci.yml` бэлэн — GitHub remote холбогдоогүй тул CI-г GitHub дээр хараахан ажиллуулаагүй.
 
 - [ ] **P0-02 Hex/байтын туслах функцууд** (→P0-01) `packages/core/src/bytes/`
   hex↔Uint8Array, u16/u32 BE/LE, bit талбар, base64url. *Шалгуур:* тестийн хамрах хүрээ 100%.

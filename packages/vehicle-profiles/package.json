@@ -1,0 +1,15 @@
+{
+  "name": "@obda/vehicle-profiles",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Vehicle profiles (YAML) + zod schema",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}
