@@ -10,6 +10,15 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "obda": "tsx src/main.ts"
+  },
+  "bin": {
+    "obda": "./bin/obda.js"
+  },
+  "dependencies": {
+    "@obda/core": "workspace:*",
+    "@obda/core-node": "workspace:*",
+    "tsx": "^4.23.15"
   }
 }

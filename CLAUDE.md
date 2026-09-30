@@ -39,6 +39,8 @@ cd firmware/test/host && cmake -B build && cmake --build build && ctest --test-d
 cd tools/simulator && python -m obdsim --trace traces/<file>.log   # симулятор
 cd tools/simulator && python -m obdsim                 # ELM327 эмулятор, tcp://127.0.0.1:35000
 cd tools/simulator && pip install -e '.[dev]' && pytest   # симуляторын тест (Python байхгүй бол README-ийн Docker заавар)
+pnpm --filter @obda/cli obda vin                       # CLI (зөвхөн унших): vin | dtc | pid 0C, --host/--port/--json
+OBDSIM_PORT=35000 pnpm -w test                         # obdsim ажиллаж байхад end-to-end тестүүдийг оруулж ажиллуулах
 ```
 Шинэ командыг нэмсэн бол энэ хэсгийг шинэчил.
 

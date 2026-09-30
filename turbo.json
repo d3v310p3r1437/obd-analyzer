@@ -3,6 +3,8 @@
   "tasks": {
     "lint": {},
     "typecheck": {},
-    "test": {}
+    "test": {
+      "env": ["OBDSIM_HOST", "OBDSIM_PORT"]
+    }
   }
 }

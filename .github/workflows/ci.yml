@@ -22,7 +22,17 @@ jobs:
       - run: pnpm -w format:check
       - run: pnpm -w lint
       - run: pnpm -w typecheck
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Start obdsim (ELM327 emulator) for end-to-end tests
+        run: |
+          pip install ./tools/simulator
+          python -m obdsim --host 127.0.0.1 --elm-port 35000 &
+          for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/35000) 2>/dev/null && break; sleep 0.5; done
       - run: pnpm -w test
+        env:
+          OBDSIM_PORT: "35000"
 
   simulator:
     runs-on: ubuntu-latest

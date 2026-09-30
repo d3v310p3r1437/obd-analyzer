@@ -2,3 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "tools/cli"
+
+# esbuild (via tsx, used by the obda CLI) verifies its platform binary in postinstall.
+allowBuilds:
+  esbuild: true

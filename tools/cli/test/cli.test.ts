@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { runCli } from "../src/cli.js";
+import { fakeElm } from "./fake-elm.js";
+
+const SIM = {
+  "0902": "7E8 10 14 49 02 01 31 44 34\r7E8 21 47 50 30 30 52 35 35\r7E8 22 42 31 32 33 34 35 36",
+  "03": "7E8 06 43 02 03 01 04 20\r7E9 02 43 00",
+  "010C": "SEARCHING...\r7E8 04 41 0C 1A F8",
+  "0100": "7E8 06 41 00 08 18 00 00",
+};
+
+async function run(argv: string[], responses: Record<string, string> = SIM) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runCli(argv, {
+    createTransport: () => fakeElm(responses),
+    stdout: (s) => out.push(s),
+    stderr: (s) => err.push(s),
+  });
+  return { code, out: out.join(""), err: err.join("") };
+}
+
+describe("obda CLI", () => {
+  it("obda vin", async () => {
+    const r = await run(["vin"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("7E8  1D4GP00R55B123456\n");
+  });
+
+  it("obda dtc", async () => {
+    const r = await run(["dtc"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("7E8  P0301 P0420\n7E9  (no DTCs)\n");
+  });
+
+  it("obda pid 0C", async () => {
+    const r = await run(["pid", "0C"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("7E8  Engine RPM: 1726 rpm\n");
+  });
+
+  it("obda pid 00 lists supported PIDs", async () => {
+    const r = await run(["pid", "00"]);
+    expect(r.out).toBe("7E8  Supported PIDs 01-20: 05 0C 0D\n");
+  });
+
+  it("--json output", async () => {
+    const r = await run(["dtc", "--json"]);
+    expect(JSON.parse(r.out)).toEqual([
+      { ecu: "7E8", dtcs: ["P0301", "P0420"] },
+      { ecu: "7E9", dtcs: [] },
+    ]);
+  });
+
+  it("reports no response", async () => {
+    const r = await run(["pid", "42"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("no response");
+  });
+
+  it("reports adapter errors with exit code 2", async () => {
+    const r = await run(["vin"], { "0902": "UNABLE TO CONNECT" });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("UNABLE TO CONNECT");
+  });
+
+  it.each([[[]], [["help"]], [["--help"]]])("prints usage for %j", async (argv) => {
+    const r = await run(argv);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Usage: obda");
+  });
+
+  it.each([[["nope"]], [["pid"]], [["pid", "ZZ"]], [["pid", "100"]], [["vin", "--port", "x"]]])(
+    "rejects bad arguments %j",
+    async (argv) => {
+      const r = await run(argv);
+      expect(r.code).toBe(64);
+      expect(r.err).not.toBe("");
+    },
+  );
+});
