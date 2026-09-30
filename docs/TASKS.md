@@ -48,7 +48,8 @@
   *Тэмдэглэл:* `packages/core/src/obd2/dtcs.ts` — 03/07/0A (CAN: count byte заавал; non-CAN: мессеж бүрт 3 slot), ECU-ээр бүлэглэх, давхардал арилгах, ECU тус бүрийн 7F/алдааг хадгалах, P/C/B/U ба SAE/үйлдвэрлэгчийн ангилал (J2012). ECU-ийн "ердийн үүрэг" (7E8=хөдөлгүүр) нь `verified: false`. Mode 04: зөвхөн request/response — гүйцэтгэх урсгал P1-15-д (driver анхдагчаар хаана).
 - [x] **P1-05 Mode 09** — VIN, CALID, CVN, ECU нэр.
   *Тэмдэглэл:* `packages/core/src/obd2/mode09.ts` — CAN (NODI) ба non-CAN (seq-ээр эрэмбэлсэн 4 байтын хэсгүүд) нэгтгэл, VIN (17 тэмдэгт биш бол `valid17: false` — JDM арлын дугаарыг хадгална), `maskVin` (лог, сүүлийн 6 тэмдэгт), CALID, CVN, ECU нэр; ECU тус бүрийн 7F/алдаа. CLI `vin` энэ рүү шилжсэн.
-- [ ] **P1-06 Readiness + PID 0x01/0x21/0x31/0x4D/0x4E** — "код саяхан арилгасан эсэх"-ийн дохио.
+- [x] **P1-06 Readiness + PID 0x01/0x21/0x31/0x4D/0x4E** — "код саяхан арилгасан эсэх"-ийн дохио.
+  *Тэмдэглэл:* `packages/core/src/obd2/readiness.ts` — PID 01/41-ийн бүх monitor (бензин/дизель тус тусдаа, mn/en нэр), `summarizeReadiness`, `assessRecentClear` (PID 31/30/4E + удаан monitor-ууд → likely/possible/unlikely/unknown). Босго утгууд нь heuristic (`heuristic: true`) — P0-08-ийн бодит trace-аар тохируулах; батарей салгах нь ижил дохио өгдөг гэж тэмдэглэнэ.
 - [ ] **P1-07 K-Line (ISO 9141-2/14230)** — ELM-ээр дамжуулан (ATSP3/4/5), init-ийн алдааг зохицуулах.
 - [ ] **P1-08 Session API** — `scanVehicle()`, `readAllDtcs()`, `streamPids(ids, hz)` AbortSignal-тэй; trace replay golden тестүүд (P0-08-ийн бичлэгээр).
 
