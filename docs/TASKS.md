@@ -40,7 +40,8 @@
 ### Core
 - [x] **P1-01 ELM/STN driver** (→P0-04) — AT state machine, init дараалал, протокол тодорхойлох, хуурамч ELM327 илрүүлэх, `NO DATA`/`CAN ERROR`/`BUFFER FULL` зохицуулах, multi-frame хариу нэгтгэх.
   *Тэмдэглэл:* `packages/core/src/elm/` — `ElmDriver` (init, ATI/STI/AT@1-ээр адаптер таних, clone-ийн heuristic, ATDPN-ээр протокол, CAN 11/29 бит ба non-CAN header parse, ISO-TP multi-frame нэгтгэл, команд дараалалд оруулах, timeout/abort дараах ATI-ээр resync). Төлөв өөрчлөх service (04/10/14/27/2E/2F/31)-ийг анхдагчаар хаана. obdsim-тэй integration тест ногоон; CLI энэ driver руу шилжсэн. Бодит адаптер дээрх шалгалт P0-07-оос хамаарна. K-Line-ийн олон мөрт хариуны нэгтгэл P1-05/P1-07-д.
-- [ ] **P1-02 ISO-TP** (→P0-02) — SF/FF/CF/FC, 11/29 бит, timeout (N_Bs, N_Cr); property-based тест.
+- [x] **P1-02 ISO-TP** (→P0-02) — SF/FF/CF/FC, 11/29 бит, timeout (N_Bs, N_Cr); property-based тест.
+  *Тэмдэглэл:* `packages/core/src/isotp/` — frame кодчлол, sans-I/O `IsoTpSender`/`IsoTpReceiver` (N_Bs, N_Cr, N_WFTmax, BS/STmin, overflow), `CanBus` дээрх async `IsoTpChannel` (11/29 бит, functional/physical id). fast-check-ээр property тест. Зөвхөн classic CAN (8 байт); CAN FD болон extended addressing ороогүй.
 - [ ] **P1-03 OBD-II Mode 01/02** — дэмжигдсэн PID bitmap, SAE J1979-ийн нийтлэг ~60 PID-ийн декодер (томьёо, нэгж, мин/макс).
 - [ ] **P1-04 Mode 03/07/0A/04 + DTC decode** — P/C/B/U, олон ECU-ийн хариу, ECU бүрээр бүлэглэх.
 - [ ] **P1-05 Mode 09** — VIN, CALID, CVN, ECU нэр.
