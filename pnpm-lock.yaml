@@ -42,7 +42,11 @@ importers:
 
   packages/core: {}
 
-  packages/core-node: {}
+  packages/core-node:
+    dependencies:
+      '@obda/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/dtc-kb: {}
 

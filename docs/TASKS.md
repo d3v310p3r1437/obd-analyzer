@@ -20,7 +20,7 @@
   *Шалгуур:* pytest; `nc localhost 35000` → `ATZ` → `ELM327 v1.5` хариу ирнэ.
   *Тэмдэглэл:* pytest 75 ногоон (Docker python:3.11). Бодит `vcan0` тест Docker Desktop-ийн kernel-д vcan модуль байхгүй тул алгасагдсан; CI (ubuntu)-д ажиллуулахаар тохируулсан. ECU-CAN логикийг python-can `virtual` bus-аар тестэлсэн.
 
-- [ ] **P0-04 Transport interface + TCP transport** (→P0-02) `packages/core/src/transport/`
+- [x] **P0-04 Transport interface + TCP transport** (→P0-02) `packages/core/src/transport/`
   `Transport` interface; Node-д зориулсан `TcpTransport` (тестийн зориулалтаар, core-оос тусдаа `packages/core-node`).
 
 - [ ] **P0-05 Командын протоколын сан** (→P0-02) `packages/protocol/`
