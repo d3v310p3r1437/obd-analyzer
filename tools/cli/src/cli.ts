@@ -1,8 +1,7 @@
 import { parseArgs } from "node:util";
-import { TransportError, type Transport } from "@obda/core";
+import { ElmDriver, ElmError, TransportError, type ObdResponse, type Transport } from "@obda/core";
 import { TcpTransport } from "@obda/core-node";
 import { DecodeError, decodeDtcs, decodePid, decodeVin, type PidValue } from "./decode.js";
-import { ElmError, ElmSession, type EcuResponse } from "./elm-session.js";
 
 // User-facing text is Mongolian (CLAUDE.md: UI text mn first). Moves to i18n files with P1-11.
 export const USAGE = `Хэрэглээ: obda <команд> [сонголтууд]
@@ -91,9 +90,9 @@ function formatPid(v: PidValue): string {
   return `${v.name}: ${v.value}${v.unit ? ` ${v.unit}` : ""}`;
 }
 
-async function execute(p: Parsed, session: ElmSession, io: CliIo): Promise<number> {
+async function execute(p: Parsed, driver: ElmDriver, io: CliIo): Promise<number> {
   const request = p.command === "vin" ? "0902" : p.command === "dtc" ? "03" : `01${p.pid}`;
-  const responses: EcuResponse[] = await session.request(request);
+  const responses: ObdResponse[] = await driver.request(request);
   if (responses.length === 0) {
     io.stderr(`obda: ${request} хүсэлтэд хариу ирсэнгүй (NO DATA)\n`);
     return EXIT.NO_RESPONSE;
@@ -135,9 +134,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     : new TcpTransport({ host: parsed.host, port: parsed.port });
   try {
     await transport.open({ timeoutMs: parsed.timeoutMs });
-    const session = new ElmSession(transport, { timeoutMs: parsed.timeoutMs });
-    await session.init();
-    return await execute(parsed, session, io);
+    // Read-only: the driver blocks state-changing services by default (no allowWriteServices).
+    const driver = new ElmDriver(transport, { timeoutMs: parsed.timeoutMs });
+    await driver.initialize({ probeVehicle: false });
+    return await execute(parsed, driver, io);
   } catch (e) {
     if (e instanceof ElmError || e instanceof TransportError || e instanceof DecodeError) {
       io.stderr(`obda: адаптер/холболтын алдаа: ${e.message}\n`);

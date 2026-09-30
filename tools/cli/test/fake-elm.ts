@@ -7,9 +7,8 @@ import { MemoryTransport, utf8Decode, utf8Encode } from "@obda/core";
 export function fakeElm(responses: Record<string, string>): MemoryTransport {
   return new MemoryTransport((written) => {
     const cmd = utf8Decode(written).trim().toUpperCase().replace(/\s+/g, "");
-    let body = responses[cmd];
-    if (body === undefined)
-      body = cmd.startsWith("AT") ? (cmd === "ATZ" ? "\r\rELM327 v1.5" : "OK") : "NO DATA";
+    const defaults: Record<string, string> = { ATZ: "\r\rELM327 v1.5", ATI: "ELM327 v1.5", ATDPN: "A6" };
+    const body = responses[cmd] ?? defaults[cmd] ?? (cmd.startsWith("AT") ? "OK" : "NO DATA");
     return utf8Encode(`${body}\r\r>`);
   });
 }

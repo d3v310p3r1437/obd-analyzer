@@ -1,0 +1,247 @@
+import { bytesToHex, hexToBytes } from "../bytes/index.js";
+import { BufferedReader, type Transport } from "../transport/index.js";
+import type { AbortSignalLike } from "../util/env.js";
+import { ElmError } from "./errors.js";
+import { assembleResponses, classifyResponse, cleanLines, type ObdResponse } from "./parse.js";
+import { parseDpn, type ProtocolInfo } from "./protocols.js";
+
+const PROMPT = 0x3e; // '>'
+
+/**
+ * Services that change ECU state: clear DTCs (04), UDS session control (10), clear DTC (14),
+ * security access (27), write DID (2E), IO control (2F), routine control (31).
+ * Blocked unless the owner of the driver explicitly allows them (CLAUDE.md hard rule 1:
+ * the app layer only does so behind OBDA_LIVE + user confirmation).
+ */
+export const WRITE_SERVICES: ReadonlySet<number> = new Set([0x04, 0x10, 0x14, 0x27, 0x2e, 0x2f, 0x31]);
+
+/** ELM327 accepts at most 7 data bytes per request on CAN single frames. */
+const MAX_REQUEST_BYTES = 7;
+
+export interface ElmDriverOptions {
+  /** Per-command timeout (default 5000 ms). OBD requests on slow K-Line buses can take seconds. */
+  timeoutMs?: number;
+  /** ATZ timeout (default 3000 ms). */
+  resetTimeoutMs?: number;
+  /** ELM protocol number to force (1..0xC); 0/undefined = automatic search. */
+  protocol?: number;
+  /** Allow services in WRITE_SERVICES. Default false. */
+  allowWriteServices?: boolean;
+}
+
+export interface AdapterInfo {
+  chip: "ELM327" | "STN";
+  /** ELM version string from ATI, e.g. "1.5", "2.2". */
+  version: string;
+  /** STN identification (STI) for OBDLink / STN-based adapters. */
+  stn?: string;
+  /** Heuristic, not proof. Clones often misbehave (dropped commands, no K-Line, buffer issues). */
+  suspectedClone: boolean;
+  cloneReasons: string[];
+}
+
+export interface InitializeResult {
+  adapter: AdapterInfo;
+  /** Detected bus protocol; null when no vehicle answered or the probe was skipped. */
+  protocol: (ProtocolInfo & { auto: boolean }) | null;
+  vehicleResponded: boolean;
+}
+
+export interface CommandOptions {
+  timeoutMs?: number;
+  signal?: AbortSignalLike;
+}
+
+/** Versions never released by Elm Electronics but common on clone firmware. */
+const NON_GENUINE_VERSIONS = new Set(["1.5"]);
+
+/**
+ * ELM327 / STN11xx driver on top of a byte `Transport` (BLE, TCP, serial).
+ *
+ * Runs with echo off, headers on, spaces on, adaptive timing; returns ISO-TP-reassembled
+ * responses per ECU. Commands are serialised, so callers may issue requests concurrently.
+ */
+export class ElmDriver {
+  private readonly reader: BufferedReader;
+  private readonly timeoutMs: number;
+  private readonly resetTimeoutMs: number;
+  private queue: Promise<unknown> = Promise.resolve();
+  private initialized = false;
+  private needsResync = false;
+  private protocolInfo: (ProtocolInfo & { auto: boolean }) | null = null;
+
+  constructor(
+    private readonly transport: Transport,
+    private readonly options: ElmDriverOptions = {},
+  ) {
+    this.reader = new BufferedReader(transport);
+    this.timeoutMs = options.timeoutMs ?? 5000;
+    this.resetTimeoutMs = options.resetTimeoutMs ?? 3000;
+  }
+
+  get protocol(): (ProtocolInfo & { auto: boolean }) | null {
+    return this.protocolInfo;
+  }
+
+  /**
+   * Resets and configures the adapter, identifies it and (unless `probeVehicle: false`) sends
+   * `0100` to find the vehicle protocol. Skip the probe when the ignition may be off, so the
+   * ECUs are not woken up (CLAUDE.md hard rule 4).
+   */
+  async initialize(
+    opts: { probeVehicle?: boolean; signal?: AbortSignalLike } = {},
+  ): Promise<InitializeResult> {
+    const signal = opts.signal;
+    const banner = await this.at("ATZ", { timeoutMs: this.resetTimeoutMs, ...(signal && { signal }) });
+    this.reader.clear();
+    if (!banner.some((l) => /ELM327/i.test(l))) {
+      throw new ElmError("NOT_ELM", `adapter did not identify as ELM327: ${banner.join(" | ")}`);
+    }
+    for (const cmd of ["ATE0", "ATL0", "ATS1", "ATH1", "ATAT1"]) {
+      await this.expectOk(cmd, signal);
+    }
+    const adapter = await this.identify(signal);
+
+    const proto = this.options.protocol ?? 0;
+    await this.expectOk(`ATSP${proto.toString(16).toUpperCase()}`, signal);
+    this.initialized = true;
+    this.protocolInfo = null;
+
+    let vehicleResponded = false;
+    if (opts.probeVehicle !== false) {
+      const lines = await this.raw("0100", signal ? { signal } : {});
+      const c = classifyResponse(lines);
+      vehicleResponded = c.kind === "data";
+      if (vehicleResponded) await this.detectProtocol(signal);
+    }
+    return { adapter, protocol: this.protocolInfo, vehicleResponded };
+  }
+
+  /** Sends an OBD/UDS request and returns one message per responding ECU. `NO DATA` -> []. */
+  async request(request: Uint8Array | string, opts: CommandOptions = {}): Promise<ObdResponse[]> {
+    const bytes = this.validateRequest(request);
+    if (!this.initialized) throw new ElmError("NOT_INITIALIZED", "call initialize() first");
+    const lines = await this.raw(bytesToHex(bytes, { upper: true }), opts);
+    const c = classifyResponse(lines);
+    if (c.kind === "no-data") return [];
+    if (c.kind === "error") throw new ElmError(c.code, c.message);
+    if (!this.protocolInfo) await this.detectProtocol(opts.signal);
+    const protocol = this.protocolInfo;
+    if (!protocol) throw new ElmError("MALFORMED_RESPONSE", "vehicle answered but protocol is unknown");
+    return assembleResponses(c.lines, protocol);
+  }
+
+  /** Battery voltage at the OBD port (ATRV), or null if the adapter cannot tell. */
+  async readVoltage(opts: CommandOptions = {}): Promise<number | null> {
+    const lines = await this.raw("ATRV", opts);
+    const m = /^(\d+(?:\.\d+)?)\s*V$/i.exec(lines[0] ?? "");
+    return m ? Number(m[1]) : null;
+  }
+
+  // -- internals ----------------------------------------------------------------------------
+
+  private validateRequest(request: Uint8Array | string): Uint8Array {
+    let bytes: Uint8Array;
+    if (typeof request === "string") {
+      if (!/^[0-9A-Fa-f ]+$/.test(request)) throw new ElmError("INVALID_REQUEST", "request must be hex");
+      try {
+        bytes = hexToBytes(request);
+      } catch {
+        throw new ElmError("INVALID_REQUEST", "request must be whole bytes");
+      }
+    } else {
+      bytes = request;
+    }
+    if (bytes.length === 0 || bytes.length > MAX_REQUEST_BYTES) {
+      throw new ElmError("INVALID_REQUEST", `request must be 1..${MAX_REQUEST_BYTES} bytes`);
+    }
+    if (WRITE_SERVICES.has(bytes[0] as number) && !this.options.allowWriteServices) {
+      throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(bytes.slice(0, 1))} changes ECU state`);
+    }
+    return bytes;
+  }
+
+  private async identify(signal: AbortSignalLike | undefined): Promise<AdapterInfo> {
+    const opts = signal ? { signal } : {};
+    const ati = (await this.at("ATI", opts)).join(" ");
+    const version = /ELM327\s+v?(\S+)/i.exec(ati)?.[1] ?? "unknown";
+    const reasons: string[] = [];
+    if (NON_GENUINE_VERSIONS.has(version))
+      reasons.push(`version v${version} was never released by Elm Electronics`);
+    const desc = await this.at("AT@1", opts);
+    if (classifyResponse(desc).kind === "error") reasons.push("AT@1 (device description) not supported");
+    const sti = await this.at("STI", opts);
+    const stnLine = sti.find((l) => /^STN/i.test(l));
+    return {
+      chip: stnLine ? "STN" : "ELM327",
+      version,
+      ...(stnLine && { stn: stnLine }),
+      // A genuine STN answers STI; its ELM-compatible version string is not a clone signal.
+      suspectedClone: !stnLine && reasons.length > 0,
+      cloneReasons: stnLine ? [] : reasons,
+    };
+  }
+
+  private async detectProtocol(signal: AbortSignalLike | undefined): Promise<void> {
+    const lines = await this.raw("ATDPN", signal ? { signal } : {});
+    const dpn = parseDpn(lines[0] ?? "");
+    this.protocolInfo = dpn ? { ...dpn.protocol, auto: dpn.auto } : null;
+  }
+
+  private async expectOk(cmd: string, signal: AbortSignalLike | undefined): Promise<void> {
+    const lines = await this.at(cmd, signal ? { signal } : {});
+    const c = classifyResponse(lines);
+    if (c.kind === "error") throw new ElmError(c.code, `${cmd}: ${c.message}`);
+    if (!lines.includes("OK"))
+      throw new ElmError("MALFORMED_RESPONSE", `${cmd}: expected OK, got ${lines.join(" | ")}`);
+  }
+
+  private at(cmd: string, opts: CommandOptions): Promise<string[]> {
+    return this.raw(cmd, opts);
+  }
+
+  /** Serialised write + read-until-prompt. */
+  private raw(cmd: string, opts: CommandOptions): Promise<string[]> {
+    const run = async (): Promise<string[]> => {
+      if (this.needsResync) await this.resync();
+      try {
+        await this.transport.write(new Uint8Array([...cmd].map((c) => c.charCodeAt(0)).concat(0x0d)));
+        const raw = await this.reader.readUntil(PROMPT, {
+          timeoutMs: opts.timeoutMs ?? this.timeoutMs,
+          ...(opts.signal && { signal: opts.signal }),
+        });
+        return cleanLines(String.fromCharCode(...raw), cmd);
+      } catch (e) {
+        // A late answer may still arrive; get back to a clean prompt before the next command.
+        this.needsResync = true;
+        throw e;
+      }
+    };
+    const result = this.queue.then(run, run);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  /**
+   * Recovers a clean prompt after a timeout/abort. Uses ATI, never a bare CR: an empty line makes
+   * an ELM327 repeat the previous command, which must never happen after a write request.
+   */
+  private async resync(): Promise<void> {
+    this.needsResync = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      this.reader.clear();
+      await this.transport.write(new Uint8Array([0x41, 0x54, 0x49, 0x0d])); // "ATI\r"
+      try {
+        const raw = await this.reader.readUntil(PROMPT, { timeoutMs: Math.min(this.timeoutMs, 1000) });
+        if (/ELM327/i.test(String.fromCharCode(...raw))) {
+          this.reader.clear();
+          return;
+        }
+      } catch {
+        // try again
+      }
+    }
+    this.needsResync = true;
+    throw new ElmError("MALFORMED_RESPONSE", "adapter did not recover after a timeout");
+  }
+}
