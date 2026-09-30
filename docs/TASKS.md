@@ -15,9 +15,10 @@
 - [x] **P0-02 Hex/байтын туслах функцууд** (→P0-01) `packages/core/src/bytes/`
   hex↔Uint8Array, u16/u32 BE/LE, bit талбар, base64url. *Шалгуур:* тестийн хамрах хүрээ 100%.
 
-- [ ] **P0-03 Симулятор v0** (→P0-01) `tools/simulator/`
+- [x] **P0-03 Симулятор v0** (→P0-01) `tools/simulator/`
   Python багц `obdsim`: (a) `vcan0` дээр ECU эмулятор (Mode 01 PID 0x00/0x0C/0x0D/0x05, Mode 03/04/09 VIN), YAML-аар тохируулна; (b) TCP дээр ELM327 AT эмулятор (ATZ, ATE0, ATL0, ATS0, ATH1, ATSP0, ATDPN, OBD хүсэлт); (c) trace replay. README-д Linux, WSL-ийн тохиргооны заавар.
   *Шалгуур:* pytest; `nc localhost 35000` → `ATZ` → `ELM327 v1.5` хариу ирнэ.
+  *Тэмдэглэл:* pytest 75 ногоон (Docker python:3.11). Бодит `vcan0` тест Docker Desktop-ийн kernel-д vcan модуль байхгүй тул алгасагдсан; CI (ubuntu)-д ажиллуулахаар тохируулсан. ECU-CAN логикийг python-can `virtual` bus-аар тестэлсэн.
 
 - [ ] **P0-04 Transport interface + TCP transport** (→P0-02) `packages/core/src/transport/`
   `Transport` interface; Node-д зориулсан `TcpTransport` (тестийн зориулалтаар, core-оос тусдаа `packages/core-node`).

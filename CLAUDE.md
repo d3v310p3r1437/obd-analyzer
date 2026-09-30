@@ -37,6 +37,8 @@ pnpm --filter @obda/core test                          # нэг багц
 cd firmware && idf.py build                            # firmware build
 cd firmware/test/host && cmake -B build && cmake --build build && ctest --test-dir build   # host unit tests
 cd tools/simulator && python -m obdsim --trace traces/<file>.log   # симулятор
+cd tools/simulator && python -m obdsim                 # ELM327 эмулятор, tcp://127.0.0.1:35000
+cd tools/simulator && pip install -e '.[dev]' && pytest   # симуляторын тест (Python байхгүй бол README-ийн Docker заавар)
 ```
 Шинэ командыг нэмсэн бол энэ хэсгийг шинэчил.
 

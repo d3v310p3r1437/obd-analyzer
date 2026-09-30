@@ -1,0 +1,19 @@
+# obdsim trace v1
+# SYNTHETIC example written by hand to document the format. NOT recorded from a real vehicle.
+# Real recordings go to traces/<make>/<profile-id>/ (see docs/specs/vehicle-profile.md).
+# meta: protocol=6 (ISO 15765-4 CAN 11/500)
+> 01 00
+< 7E8 41 00 08 18 00 00
+> 09 02
+< 7E8 49 02 01 31 44 34 47 50 30 30 52 35 35 42 31 32 33 34 35 36
+> 01 0C
+< 7E8 41 0C 0B B8
+> 01 0C
+< 7E8 41 0C 0C 1C
+> 01 0D
+< 7E8 41 0D 00
+> 01 05
+< 7E8 41 05 82
+> 03
+< 7E8 43 01 01 33
+> 01 42

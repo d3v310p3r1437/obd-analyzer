@@ -1,0 +1,14 @@
+# Default simulated vehicle. All values are synthetic test data, not from a real car.
+vehicle:
+  ignition: true
+  battery_voltage: 12.6
+ecus:
+  - name: engine
+    tx: 0x7E0          # tester -> ECU (physical request id)
+    rx: 0x7E8          # ECU -> tester (response id)
+    vin: "1D4GP00R55B123456"
+    pids:
+      engine_coolant_temp_c: 90     # PID 05
+      engine_rpm: 1726              # PID 0C
+      vehicle_speed_kph: 0          # PID 0D
+    dtcs: ["P0301", "P0420"]
