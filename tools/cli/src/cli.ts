@@ -4,21 +4,22 @@ import { TcpTransport } from "@obda/core-node";
 import { DecodeError, decodeDtcs, decodePid, decodeVin, type PidValue } from "./decode.js";
 import { ElmError, ElmSession, type EcuResponse } from "./elm-session.js";
 
-export const USAGE = `Usage: obda <command> [options]
+// User-facing text is Mongolian (CLAUDE.md: UI text mn first). Moves to i18n files with P1-11.
+export const USAGE = `Хэрэглээ: obda <команд> [сонголтууд]
 
-Read-only diagnostics against an ELM327 over TCP (default: the obdsim simulator).
+ELM327 адаптераас TCP-ээр зөвхөн унших оношлогоо (анхдагч: obdsim симулятор).
 
-Commands:
-  vin              Read the VIN (Mode 09 PID 02)
-  dtc              Read stored DTCs (Mode 03)
-  pid <hex>        Read a Mode 01 PID, e.g. "obda pid 0C"
+Командууд:
+  vin              VIN унших (Mode 09 PID 02)
+  dtc              Хадгалагдсан алдааны кодуудыг унших (Mode 03)
+  pid <hex>        Mode 01 PID унших, жишээ нь "obda pid 0C"
 
-Options:
-  --host <host>    Adapter host (default 127.0.0.1)
-  --port <port>    Adapter port (default 35000)
-  --timeout <ms>   Per-command timeout (default 5000)
-  --json           Machine-readable output
-  -h, --help       Show this help
+Сонголтууд:
+  --host <host>    Адаптерын хаяг (анхдагч 127.0.0.1)
+  --port <port>    Адаптерын порт (анхдагч 35000)
+  --timeout <ms>   Команд тус бүрийн хүлээх хугацаа (анхдагч 5000)
+  --json           Машинаар уншигдах гаралт
+  -h, --help       Энэ тусламжийг харуулах
 `;
 
 export const EXIT = { OK: 0, NO_RESPONSE: 1, ADAPTER: 2, USAGE: 64 } as const;
@@ -63,29 +64,29 @@ function parse(argv: string[]): Parsed {
   const port = Number(values.port);
   const timeoutMs = Number(values.timeout);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
-    throw new UsageError(`invalid --port ${values.port}`);
+    throw new UsageError(`--port буруу байна: ${values.port}`);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1)
-    throw new UsageError(`invalid --timeout ${values.timeout}`);
+    throw new UsageError(`--timeout буруу байна: ${values.timeout}`);
   const base = { host: values.host, port, timeoutMs, json: values.json };
 
   if (values.help || command === undefined || command === "help") return { command: "help", ...base };
-  if (rest.length > 0) throw new UsageError(`unexpected argument ${rest[0]}`);
+  if (rest.length > 0) throw new UsageError(`илүү аргумент: ${rest[0]}`);
   if (command === "vin" || command === "dtc") {
-    if (arg !== undefined) throw new UsageError(`unexpected argument ${arg}`);
+    if (arg !== undefined) throw new UsageError(`илүү аргумент: ${arg}`);
     return { command, ...base };
   }
   if (command === "pid") {
     if (arg === undefined || !/^[0-9A-Fa-f]{2}$/.test(arg))
-      throw new UsageError("pid needs one hex byte, e.g. 0C");
+      throw new UsageError("pid-д нэг hex байт өгнө, жишээ нь 0C");
     return { command, pid: arg.toUpperCase(), ...base };
   }
-  throw new UsageError(`unknown command ${command}`);
+  throw new UsageError(`үл мэдэгдэх команд: ${command}`);
 }
 
 function formatPid(v: PidValue): string {
   if (Array.isArray(v.value)) {
     const list = v.value.map((n) => n.toString(16).toUpperCase().padStart(2, "0")).join(" ");
-    return `${v.name}: ${list || "(none)"}`;
+    return `${v.name}: ${list || "(байхгүй)"}`;
   }
   return `${v.name}: ${v.value}${v.unit ? ` ${v.unit}` : ""}`;
 }
@@ -94,7 +95,7 @@ async function execute(p: Parsed, session: ElmSession, io: CliIo): Promise<numbe
   const request = p.command === "vin" ? "0902" : p.command === "dtc" ? "03" : `01${p.pid}`;
   const responses: EcuResponse[] = await session.request(request);
   if (responses.length === 0) {
-    io.stderr(`obda: no response to ${request} (NO DATA)\n`);
+    io.stderr(`obda: ${request} хүсэлтэд хариу ирсэнгүй (NO DATA)\n`);
     return EXIT.NO_RESPONSE;
   }
   const rows = responses.map((r) => {
@@ -109,7 +110,7 @@ async function execute(p: Parsed, session: ElmSession, io: CliIo): Promise<numbe
   for (const row of rows) {
     let text: string;
     if ("vin" in row) text = row.vin;
-    else if ("dtcs" in row) text = row.dtcs.length ? row.dtcs.join(" ") : "(no DTCs)";
+    else if ("dtcs" in row) text = row.dtcs.length ? row.dtcs.join(" ") : "(алдааны код байхгүй)";
     else text = formatPid(row);
     io.stdout(`${row.ecu}  ${text}\n`);
   }
@@ -139,7 +140,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     return await execute(parsed, session, io);
   } catch (e) {
     if (e instanceof ElmError || e instanceof TransportError || e instanceof DecodeError) {
-      io.stderr(`obda: ${e.message}\n`);
+      io.stderr(`obda: адаптер/холболтын алдаа: ${e.message}\n`);
       return EXIT.ADAPTER;
     }
     throw e;

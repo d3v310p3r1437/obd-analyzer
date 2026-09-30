@@ -25,6 +25,10 @@ describe.skipIf(!port)("obda <-> obdsim (default config)", () => {
   });
 
   it("pid 0C", async () => {
-    expect(await run(["pid", "0C"])).toEqual({ code: 0, out: "7E8  Engine RPM: 1726 rpm\n", err: "" });
+    expect(await run(["pid", "0C"])).toEqual({
+      code: 0,
+      out: "7E8  Хөдөлгүүрийн эргэлт: 1726 эрг/мин\n",
+      err: "",
+    });
   });
 });

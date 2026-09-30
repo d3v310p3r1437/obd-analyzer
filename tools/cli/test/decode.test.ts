@@ -47,28 +47,28 @@ describe("decodePid", () => {
   it("decodes coolant, rpm, speed", () => {
     expect(decodePid(hexToBytes("410582"))).toEqual({
       pid: 0x05,
-      name: "Engine coolant temperature",
+      name: "Хөдөлгүүрийн хөргөлтийн шингэний температур",
       value: 90,
       unit: "°C",
     });
     expect(decodePid(hexToBytes("410C1AF8"))).toEqual({
       pid: 0x0c,
-      name: "Engine RPM",
+      name: "Хөдөлгүүрийн эргэлт",
       value: 1726,
-      unit: "rpm",
+      unit: "эрг/мин",
     });
     expect(decodePid(hexToBytes("410D2A"))).toEqual({
       pid: 0x0d,
-      name: "Vehicle speed",
+      name: "Машины хурд",
       value: 42,
-      unit: "km/h",
+      unit: "км/ц",
     });
   });
 
   it("decodes the supported-PID bitmap", () => {
     expect(decodePid(hexToBytes("410008180000"))).toEqual({
       pid: 0x00,
-      name: "Supported PIDs 01-20",
+      name: "Дэмжигдсэн PID 01-20",
       value: [0x05, 0x0c, 0x0d],
       unit: "",
     });

@@ -52,9 +52,14 @@ interface PidDef {
 }
 
 const PIDS: Record<number, PidDef> = {
-  0x05: { name: "Engine coolant temperature", bytes: 1, unit: "°C", decode: (d) => (d[0] as number) - 40 },
-  0x0c: { name: "Engine RPM", bytes: 2, unit: "rpm", decode: (d) => readU16BE(d) / 4 },
-  0x0d: { name: "Vehicle speed", bytes: 1, unit: "km/h", decode: (d) => d[0] as number },
+  0x05: {
+    name: "Хөдөлгүүрийн хөргөлтийн шингэний температур",
+    bytes: 1,
+    unit: "°C",
+    decode: (d) => (d[0] as number) - 40,
+  },
+  0x0c: { name: "Хөдөлгүүрийн эргэлт", bytes: 2, unit: "эрг/мин", decode: (d) => readU16BE(d) / 4 },
+  0x0d: { name: "Машины хурд", bytes: 1, unit: "км/ц", decode: (d) => d[0] as number },
 };
 
 /** Mode 01 response payload (`41 <pid> <data>`) -> value. */
@@ -67,7 +72,7 @@ export function decodePid(payload: Uint8Array): PidValue {
     const supported: number[] = [];
     for (let i = 0; i < 32; i++) if (testBitMsb(data, i)) supported.push(pid + i + 1);
     const hex = (n: number) => n.toString(16).toUpperCase().padStart(2, "0");
-    return { pid, name: `Supported PIDs ${hex(pid + 1)}-${hex(pid + 0x20)}`, value: supported, unit: "" };
+    return { pid, name: `Дэмжигдсэн PID ${hex(pid + 1)}-${hex(pid + 0x20)}`, value: supported, unit: "" };
   }
   const def = PIDS[pid];
   if (!def) {

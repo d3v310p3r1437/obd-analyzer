@@ -30,18 +30,18 @@ describe("obda CLI", () => {
   it("obda dtc", async () => {
     const r = await run(["dtc"]);
     expect(r.code).toBe(0);
-    expect(r.out).toBe("7E8  P0301 P0420\n7E9  (no DTCs)\n");
+    expect(r.out).toBe("7E8  P0301 P0420\n7E9  (алдааны код байхгүй)\n");
   });
 
   it("obda pid 0C", async () => {
     const r = await run(["pid", "0C"]);
     expect(r.code).toBe(0);
-    expect(r.out).toBe("7E8  Engine RPM: 1726 rpm\n");
+    expect(r.out).toBe("7E8  Хөдөлгүүрийн эргэлт: 1726 эрг/мин\n");
   });
 
   it("obda pid 00 lists supported PIDs", async () => {
     const r = await run(["pid", "00"]);
-    expect(r.out).toBe("7E8  Supported PIDs 01-20: 05 0C 0D\n");
+    expect(r.out).toBe("7E8  Дэмжигдсэн PID 01-20: 05 0C 0D\n");
   });
 
   it("--json output", async () => {
@@ -55,7 +55,7 @@ describe("obda CLI", () => {
   it("reports no response", async () => {
     const r = await run(["pid", "42"]);
     expect(r.code).toBe(1);
-    expect(r.err).toContain("no response");
+    expect(r.err).toContain("хариу ирсэнгүй");
   });
 
   it("reports adapter errors with exit code 2", async () => {
@@ -67,7 +67,7 @@ describe("obda CLI", () => {
   it.each([[[]], [["help"]], [["--help"]]])("prints usage for %j", async (argv) => {
     const r = await run(argv);
     expect(r.code).toBe(0);
-    expect(r.out).toContain("Usage: obda");
+    expect(r.out).toContain("Хэрэглээ: obda");
   });
 
   it.each([[["nope"]], [["pid"]], [["pid", "ZZ"]], [["pid", "100"]], [["vin", "--port", "x"]]])(
