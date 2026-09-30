@@ -1,7 +1,15 @@
 import { parseArgs } from "node:util";
-import { ElmDriver, ElmError, TransportError, type ObdResponse, type Transport } from "@obda/core";
+import {
+  ElmDriver,
+  ElmError,
+  TransportError,
+  groupDtcsByEcu,
+  type EcuDtcs,
+  type ObdResponse,
+  type Transport,
+} from "@obda/core";
 import { TcpTransport } from "@obda/core-node";
-import { DecodeError, decodeDtcs, decodePid, decodeVin, formatPid } from "./decode.js";
+import { DecodeError, decodePid, decodeVin, formatPid } from "./decode.js";
 
 // User-facing text is Mongolian (CLAUDE.md: UI text mn first). Moves to i18n files with P1-11.
 export const USAGE = `Хэрэглээ: obda <команд> [сонголтууд]
@@ -82,6 +90,14 @@ function parse(argv: string[]): Parsed {
   throw new UsageError(`үл мэдэгдэх команд: ${command}`);
 }
 
+function formatDtcs(g: EcuDtcs): string {
+  if (g.error) return `хариу буруу форматтай (${g.error})`;
+  if (g.negativeResponse !== undefined) {
+    return `ECU татгалзсан (NRC 0x${g.negativeResponse.toString(16).toUpperCase().padStart(2, "0")})`;
+  }
+  return g.dtcs.length ? g.dtcs.join(" ") : "(алдааны код байхгүй)";
+}
+
 async function execute(p: Parsed, driver: ElmDriver, io: CliIo): Promise<number> {
   const request = p.command === "vin" ? "0902" : p.command === "dtc" ? "03" : `01${p.pid}`;
   const responses: ObdResponse[] = await driver.request(request);
@@ -89,11 +105,24 @@ async function execute(p: Parsed, driver: ElmDriver, io: CliIo): Promise<number>
     io.stderr(`obda: ${request} хүсэлтэд хариу ирсэнгүй (NO DATA)\n`);
     return EXIT.NO_RESPONSE;
   }
-  const rows = responses.map((r) => {
-    if (p.command === "vin") return { ecu: r.ecu, vin: decodeVin(r.payload) };
-    if (p.command === "dtc") return { ecu: r.ecu, dtcs: decodeDtcs(r.payload) };
-    return { ecu: r.ecu, ...decodePid(r.payload) };
-  });
+  if (p.command === "dtc") {
+    const groups = groupDtcsByEcu(responses, "stored", { can: driver.protocol?.can ?? true });
+    io.stdout(
+      p.json
+        ? `${JSON.stringify(groups)}
+`
+        : groups
+            .map(
+              (g) => `${g.ecu}  ${formatDtcs(g)}
+`,
+            )
+            .join(""),
+    );
+    return EXIT.OK;
+  }
+  const rows = responses.map((r) =>
+    p.command === "vin" ? { ecu: r.ecu, vin: decodeVin(r.payload) } : { ecu: r.ecu, ...decodePid(r.payload) },
+  );
   if (p.json) {
     io.stdout(`${JSON.stringify(rows)}\n`);
     return EXIT.OK;
@@ -101,7 +130,6 @@ async function execute(p: Parsed, driver: ElmDriver, io: CliIo): Promise<number>
   for (const row of rows) {
     let text: string;
     if ("vin" in row) text = row.vin;
-    else if ("dtcs" in row) text = row.dtcs.length ? row.dtcs.join(" ") : "(алдааны код байхгүй)";
     else text = formatPid(row);
     io.stdout(`${row.ecu}  ${text}\n`);
   }

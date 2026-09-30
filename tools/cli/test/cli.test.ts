@@ -52,6 +52,12 @@ describe("obda CLI", () => {
     ]);
   });
 
+  it("obda dtc shows per-ECU negative responses", async () => {
+    const r = await run(["dtc"], { "03": "7E8 06 43 02 03 01 04 20\r7E9 03 7F 03 11" });
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("7E8  P0301 P0420\n7E9  ECU татгалзсан (NRC 0x11)\n");
+  });
+
   it("reports no response", async () => {
     const r = await run(["pid", "42"]);
     expect(r.code).toBe(1);

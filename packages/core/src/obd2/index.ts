@@ -13,3 +13,19 @@ export {
   type LocalizedName,
   type PidDefinition,
 } from "./pids.js";
+export {
+  DTC_MODES,
+  buildClearDtcRequest,
+  describeDtc,
+  describeEcu,
+  groupDtcsByEcu,
+  parseClearDtcResponse,
+  parseDtcPayload,
+  type ClearResult,
+  type DtcInfo,
+  type DtcKind,
+  type DtcParseOptions,
+  type DtcSystem,
+  type EcuDescription,
+  type EcuDtcs,
+} from "./dtcs.js";

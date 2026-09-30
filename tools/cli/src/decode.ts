@@ -1,6 +1,6 @@
-// CLI-side decoding. PIDs and DTC bytes use @obda/core; the VIN decoder stays here until P1-05.
+// CLI-side decoding. PIDs/DTCs come from @obda/core; the VIN decoder stays here until P1-05.
 
-import { decodeDtc, decodeMode01Response, type DecodedPid } from "@obda/core";
+import { decodeMode01Response, type DecodedPid } from "@obda/core";
 
 export class DecodeError extends Error {
   override name = "DecodeError";
@@ -15,21 +15,6 @@ export function decodeVin(payload: Uint8Array): string {
   const vin = String.fromCharCode(...payload.slice(start));
   if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) throw new DecodeError(`invalid VIN (${vin.length} chars)`);
   return vin;
-}
-
-/** Mode 03 response payload on CAN (`43 <count> <2 bytes per DTC>`) -> ["P0301", ...]. */
-export function decodeDtcs(payload: Uint8Array): string[] {
-  if (payload[0] !== 0x43 || payload.length < 2) throw new DecodeError("not a Mode 03 response");
-  const count = payload[1] as number;
-  if (payload.length !== 2 + count * 2) {
-    throw new DecodeError(`expected ${count} DTCs, got ${payload.length - 2} bytes`);
-  }
-  const dtcs: string[] = [];
-  for (let i = 2; i < payload.length; i += 2) {
-    const code = decodeDtc(payload.subarray(i, i + 2));
-    if (code) dtcs.push(code);
-  }
-  return dtcs;
 }
 
 /** Mode 01 response payload -> first decoded PID. */
