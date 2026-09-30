@@ -16,13 +16,19 @@ export default tseslint.config(
   },
   {
     // packages/core and packages/protocol must run in React Native: no Node Buffer.
-    files: ["packages/core/**/*.ts", "packages/protocol/**/*.ts"],
+    files: ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts"],
     rules: {
       "no-restricted-globals": [
         "error",
         { name: "Buffer", message: "Use Uint8Array + bytes helpers (RN compatibility)." },
       ],
       "no-restricted-imports": ["error", { patterns: ["node:*"] }],
+    },
+  },
+  {
+    files: ["**/test/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-non-null-assertion": "off",
     },
   },
 );

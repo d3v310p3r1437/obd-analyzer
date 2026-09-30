@@ -43,3 +43,15 @@ jobs:
           sudo ip link set up vcan0
       - run: pip install -e '.[dev]'
       - run: python -m pytest -rs
+
+  test-vectors:
+    # Golden vectors must be reproducible by the independent Python reference generator.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install "cryptography==44.*"
+      - run: python docs/specs/test-vectors/gen/gen_vectors.py
+      - run: git diff --exit-code docs/specs/test-vectors

@@ -23,6 +23,545 @@
       "ctr": 144,
       "ts": 0,
       "sms": "1.GPS.7f3a1.144.0.yBoH2WLHbucgHVD42gAGNg"
+    },
+    {
+      "cmd": "UNL",
+      "ctr": 145,
+      "ts": 1727600200,
+      "sms": "1.UNL.7f3a1.145.1727600200.nSsZrXWjvuyHWOjqvboPAg"
+    },
+    {
+      "cmd": "MFD",
+      "ctr": 146,
+      "ts": 1727600300,
+      "sms": "1.MFD.7f3a1.146.1727600300.25Ww8Ias9NNyNZHGJ1tC7g"
+    },
+    {
+      "cmd": "MUF",
+      "ctr": 147,
+      "ts": 1727600400,
+      "sms": "1.MUF.7f3a1.147.1727600400.TgeiPVTYkKsyYw3FAUQaIw"
+    },
+    {
+      "cmd": "EST",
+      "ctr": 148,
+      "ts": 1727600500,
+      "sms": "1.EST.7f3a1.148.1727600500.6cwGDh4ShZUEcOXCGQhD6g"
+    },
+    {
+      "cmd": "ESP",
+      "ctr": 4294967295,
+      "ts": 4294967295,
+      "sms": "1.ESP.7f3a1.4294967295.4294967295.f7D4pXStyK_mTZPSt2Mogw"
+    }
+  ],
+  "key_derivation": [
+    {
+      "user_id": "u_7f3a",
+      "epoch": 1,
+      "K_user_hex": "5c179a568f4edc81b67a2329375fffd8f9dc0a096ea013ab3628078adb72876d"
+    },
+    {
+      "user_id": "u_7f3a",
+      "epoch": 2,
+      "K_user_hex": "9b77cd3edbea28613534e6bd02aaca2b1245caf91f26eb97e8dcf2506789e81a"
+    },
+    {
+      "user_id": "u_0001",
+      "epoch": 1,
+      "K_user_hex": "660d008ccae394e8941a90814ac07feadef46d8392d9ced409d311883779befd"
+    }
+  ],
+  "reply_vectors": [
+    {
+      "cmd": "LCK",
+      "ctr": 142,
+      "status": "OK",
+      "data": "-",
+      "sms": "1.R.LCK.142.OK.-.EbMVnpBjD6vKjwDAdqXTXQ"
+    },
+    {
+      "cmd": "STA",
+      "ctr": 143,
+      "status": "OK",
+      "data": "v12.6,L1,E0",
+      "sms": "1.R.STA.143.OK.v12.6,L1,E0._OLum97UgZVa-arTMEuHRQ"
+    },
+    {
+      "cmd": "GPS",
+      "ctr": 144,
+      "status": "OK",
+      "data": "47.9184,106.9177",
+      "sms": "1.R.GPS.144.OK.47.9184,106.9177.IdTGyMpyfp6KqjeTqSbwLw"
+    },
+    {
+      "cmd": "EST",
+      "ctr": 148,
+      "status": "PRECOND",
+      "data": "-",
+      "sms": "1.R.EST.148.PRECOND.-.tO530nq4gVVX6EYDahux9g"
+    },
+    {
+      "cmd": "UNL",
+      "ctr": 145,
+      "status": "DENIED",
+      "data": "-",
+      "sms": "1.R.UNL.145.DENIED.-.PL1gQivRZ9xPBSz7l0SaFg"
+    },
+    {
+      "cmd": "MFD",
+      "ctr": 146,
+      "status": "UNSUPPORTED",
+      "data": "-",
+      "sms": "1.R.MFD.146.UNSUPPORTED.-.6kC-PjZtZQLqXb3yTlMC1g"
+    },
+    {
+      "cmd": "MUF",
+      "ctr": 147,
+      "status": "BUSY",
+      "data": "-",
+      "sms": "1.R.MUF.147.BUSY.-.QaTd-gtEzTKmGkbLLO7_pw"
+    },
+    {
+      "cmd": "ESP",
+      "ctr": 149,
+      "status": "ERROR",
+      "data": "-",
+      "sms": "1.R.ESP.149.ERROR.-.ii1znquuOiMLHKiz_4gUpw"
+    }
+  ],
+  "negative_vectors": [
+    {
+      "name": "valid baseline (control)",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "OK"
+    },
+    {
+      "name": "bad MAC (tampered tag)",
+      "sms": "1.LCK.7f3a1.142.1727600000.BpzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "bad MAC (tampered command, original tag)",
+      "sms": "1.UNL.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "bad MAC (tampered counter, original tag)",
+      "sms": "1.LCK.7f3a1.999.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "wrong device_id in MAC",
+      "sms": "1.LCK.7f3a1.142.1727600000.l8xq4oJwQu-x_UDNAoGaMQ",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "key from old/new epoch",
+      "sms": "1.LCK.7f3a1.142.1727600000.ktJYZ56fi65Ro7wmhftalQ",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "replay: ctr equal to last_ctr",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 142,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "REPLAY"
+    },
+    {
+      "name": "replay: ctr lower than last_ctr",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 500,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "REPLAY"
+    },
+    {
+      "name": "unknown kid",
+      "sms": "1.LCK.zzzz9.142.1727600000.1LLRDXsM43f4tIsPzBOzQg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "UNKNOWN_KID"
+    },
+    {
+      "name": "revoked kid",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": true,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "REVOKED"
+    },
+    {
+      "name": "expired: ts too old with trusted clock",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": true,
+        "now": 1727600301
+      },
+      "expect": "EXPIRED"
+    },
+    {
+      "name": "expired: ts in future with trusted clock",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": true,
+        "now": 1727599699
+      },
+      "expect": "EXPIRED"
+    },
+    {
+      "name": "ts window edge accepted",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": true,
+        "now": 1727600300
+      },
+      "expect": "OK"
+    },
+    {
+      "name": "ts ignored when clock untrusted",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1
+      },
+      "expect": "OK"
+    },
+    {
+      "name": "ts=0 accepted with trusted clock",
+      "sms": "1.GPS.7f3a1.144.0.yBoH2WLHbucgHVD42gAGNg",
+      "context": {
+        "last_ctr": 143,
+        "revoked": false,
+        "clock_trusted": true,
+        "now": 1727600000
+      },
+      "expect": "OK"
+    },
+    {
+      "name": "format: wrong version",
+      "sms": "2.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: unknown command",
+      "sms": "1.XYZ.7f3a1.142.1727600000.u-3UPa-8FCE-bJR4ZLse7A",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: lower-case command",
+      "sms": "1.lck.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: upper-case kid",
+      "sms": "1.LCK.7F3A1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: kid too long",
+      "sms": "1.LCK.123456789.142.1727600000.wwkAXYYa1cCNUeEQl-GLiA",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: empty kid",
+      "sms": "1.LCK..142.1727600000.9AJJQ_phYac73iDbNJlj7A",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: ctr leading zero",
+      "sms": "1.LCK.7f3a1.0142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: ctr > u32",
+      "sms": "1.LCK.7f3a1.4294967296.1727600000.B6oOkocAGiLW6bssG51o5g",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: negative ctr",
+      "sms": "1.LCK.7f3a1.-142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: ts not decimal",
+      "sms": "1.LCK.7f3a1.142.0x10.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: missing field",
+      "sms": "1.LCK.7f3a1.142.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: extra field",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg.x",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: mac too short",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5C",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: mac with padding",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg==",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: mac standard base64 alphabet",
+      "sms": "1.LCK.7f3a1.142.1727600000.+/AAAAAAAAAAAAAAAAAAAA",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: mac non-canonical trailing bits",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Ch",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: trailing newline",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg\n",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: leading space",
+      "sms": " 1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: empty",
+      "sms": "",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "format: longer than 160 chars",
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5CgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    }
+  ],
+  "negative_reply_vectors": [
+    {
+      "name": "valid baseline (control)",
+      "sms": "1.R.GPS.144.OK.47.9184,106.9177.IdTGyMpyfp6KqjeTqSbwLw",
+      "expect": "OK"
+    },
+    {
+      "name": "tampered data",
+      "sms": "1.R.GPS.144.OK.47.9185,106.9177.IdTGyMpyfp6KqjeTqSbwLw",
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "tampered status",
+      "sms": "1.R.EST.148.OK.-.tO530nq4gVVX6EYDahux9g",
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "request MAC domain reused as reply",
+      "sms": "1.R.LCK.142.OK.-.7LizX8mLusmCMKAkNe0_OQ",
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "wrong device",
+      "sms": "1.R.LCK.142.OK.-.VlPbcbXWSaAPV4lwskoK0g",
+      "expect": "BAD_MAC"
+    },
+    {
+      "name": "unknown status",
+      "sms": "1.R.LCK.142.MAYBE.-.SZt2Y3gK_MK3gcFdNTeAiQ",
+      "expect": "FORMAT"
+    },
+    {
+      "name": "empty data",
+      "sms": "1.R.LCK.142.OK..CWraI0K5jtKDn8_tz21yeg",
+      "expect": "FORMAT"
+    },
+    {
+      "name": "missing R marker",
+      "sms": "1.LCK.142.OK.-.EbMVnpBjD6vKjwDAdqXTXQ",
+      "expect": "FORMAT"
+    },
+    {
+      "name": "unknown command",
+      "sms": "1.R.XYZ.142.OK.-.lHHlXVKKwsWdgDIxei9p5A",
+      "expect": "FORMAT"
     }
   ]
 }

@@ -1,0 +1,571 @@
+{
+  "note": "Ed25519 keys are RFC 8032 section 7.1 TEST 1/2 keys. Test only.",
+  "server_sk_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "server_pk_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "other_pk_hex": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+  "canonical_json": [
+    {
+      "input": {
+        "b": 1,
+        "a": {
+          "d": [
+            3,
+            2,
+            1
+          ],
+          "c": null
+        }
+      },
+      "canonical": "{\"a\":{\"c\":null,\"d\":[3,2,1]},\"b\":1}"
+    },
+    {
+      "input": {
+        "s": "quote \" backslash \\ newline \n tab \t ctrl \u0001 del ",
+        "t": true,
+        "f": false
+      },
+      "canonical": "{\"f\":false,\"s\":\"quote \\\" backslash \\\\ newline \\n tab \\t ctrl \\u0001 del \",\"t\":true}"
+    },
+    {
+      "input": {
+        "mn": "Монгол",
+        "emoji": "🚗",
+        "empty": {},
+        "list": []
+      },
+      "canonical": "{\"emoji\":\"🚗\",\"empty\":{},\"list\":[],\"mn\":\"Монгол\"}"
+    },
+    {
+      "input": {
+        "n": -9007199254740991,
+        "z": 0,
+        "p": 9007199254740991
+      },
+      "canonical": "{\"n\":-9007199254740991,\"p\":9007199254740991,\"z\":0}"
+    }
+  ],
+  "vectors": [
+    {
+      "payload": {
+        "cmd": "LOCK",
+        "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+        "ctr": 1024,
+        "device_id": "OBDA0000000001",
+        "expires_at": 1727600030,
+        "issued_at": 1727600000,
+        "kid": "7f3a1",
+        "params": {},
+        "v": 1
+      },
+      "canonical": "{\"cmd\":\"LOCK\",\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ctr\":1024,\"device_id\":\"OBDA0000000001\",\"expires_at\":1727600030,\"issued_at\":1727600000,\"kid\":\"7f3a1\",\"params\":{},\"v\":1}",
+      "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg",
+      "envelope": "{\"payload\":{\"cmd\":\"LOCK\",\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ctr\":1024,\"device_id\":\"OBDA0000000001\",\"expires_at\":1727600030,\"issued_at\":1727600000,\"kid\":\"7f3a1\",\"params\":{},\"v\":1},\"sig\":\"-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg\"}"
+    },
+    {
+      "payload": {
+        "cmd": "ENGINE_START",
+        "cmd_id": "9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c",
+        "ctr": 1025,
+        "device_id": "OBDA0000000001",
+        "expires_at": 1727600090,
+        "issued_at": 1727600060,
+        "kid": "7f3a1",
+        "params": {
+          "run_minutes": 10
+        },
+        "v": 1
+      },
+      "canonical": "{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"device_id\":\"OBDA0000000001\",\"expires_at\":1727600090,\"issued_at\":1727600060,\"kid\":\"7f3a1\",\"params\":{\"run_minutes\":10},\"v\":1}",
+      "sig": "shoyGmleUN3QT2THiLf4RGZjgEmckn6-6pHy-jmwwCHB9fcOpJjIcS3uUbKAxJlCZqjkycUNeaY2h1z6zqMFAA",
+      "envelope": "{\"payload\":{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"device_id\":\"OBDA0000000001\",\"expires_at\":1727600090,\"issued_at\":1727600060,\"kid\":\"7f3a1\",\"params\":{\"run_minutes\":10},\"v\":1},\"sig\":\"shoyGmleUN3QT2THiLf4RGZjgEmckn6-6pHy-jmwwCHB9fcOpJjIcS3uUbKAxJlCZqjkycUNeaY2h1z6zqMFAA\"}"
+    },
+    {
+      "payload": {
+        "cmd": "STATUS",
+        "cmd_id": "00000000-0000-4000-8000-000000000000",
+        "ctr": 1026,
+        "device_id": "OBDA0000000001",
+        "expires_at": 1727600130,
+        "issued_at": 1727600100,
+        "kid": "7f3a1",
+        "params": {},
+        "v": 1
+      },
+      "canonical": "{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"device_id\":\"OBDA0000000001\",\"expires_at\":1727600130,\"issued_at\":1727600100,\"kid\":\"7f3a1\",\"params\":{},\"v\":1}",
+      "sig": "0r0RphnN2pyLffjB3-plgjpALgpvAF9EeAVf60kP5dcW5R2eYksi_I5ce9jG34NHOcKC1meZ19LLnojl5ULTCA",
+      "envelope": "{\"payload\":{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"device_id\":\"OBDA0000000001\",\"expires_at\":1727600130,\"issued_at\":1727600100,\"kid\":\"7f3a1\",\"params\":{},\"v\":1},\"sig\":\"0r0RphnN2pyLffjB3-plgjpALgpvAF9EeAVf60kP5dcW5R2eYksi_I5ce9jG34NHOcKC1meZ19LLnojl5ULTCA\"}"
+    }
+  ],
+  "negative_vectors": [
+    {
+      "name": "valid baseline (control)",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "OK"
+    },
+    {
+      "name": "tampered payload, original signature",
+      "envelope": {
+        "payload": {
+          "cmd": "UNLOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_SIGNATURE"
+    },
+    {
+      "name": "extra field, original signature",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1,
+          "extra": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_SIGNATURE"
+    },
+    {
+      "name": "signature bit flip",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-h-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_SIGNATURE"
+    },
+    {
+      "name": "signed by another key",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "P7yxs8y6HZ6kdtj9mZ35AX1eDYCyXJLyngd9D_Yvnx4nbmow8I-ujaU-lHe0B4AtLvYFTGN7bfEKpKrgRmkXBQ"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_SIGNATURE"
+    },
+    {
+      "name": "wrong device_id (validly signed)",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000002",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "67cjR69w-_cm_50POHdDCQKcQSw9U3QPPU4bx2a7sS0HBLm_PzD4d9doZ7rhVVD2-cApMUAWpd-ULuh-MBS-Ag"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "WRONG_DEVICE"
+    },
+    {
+      "name": "replay: ctr equal to last",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1024,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "REPLAY"
+    },
+    {
+      "name": "replay: ctr below last",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 2000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "REPLAY"
+    },
+    {
+      "name": "expired with trusted clock",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": true,
+        "now": 1727600031
+      },
+      "expect": "EXPIRED"
+    },
+    {
+      "name": "expiry edge accepted",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": true,
+        "now": 1727600030
+      },
+      "expect": "OK"
+    },
+    {
+      "name": "expiry ignored when clock untrusted",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1827600000
+      },
+      "expect": "OK"
+    },
+    {
+      "name": "unknown command (validly signed)",
+      "envelope": {
+        "payload": {
+          "cmd": "RAW_CAN",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "aC_dHDCb0LGrhsjxPF2PTSn3ZFHNWT7imfw-5iHP5LMtQXeaZYFTm9LQQ0CDFiFKgGJ7Fv_R2mkync8LmGbxDA"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "wrong protocol version (validly signed)",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 2
+        },
+        "sig": "NarF8VRpNL66nEsnMjEkL8TqTttU3SjIGSPIkG7J63AwQTafXy96PImGejJNu3R8KKmjBAEIL0R7UQwZGVlaBw"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "missing field (validly signed)",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "miuuPh6zgIXVVpIb4uqg7-gfUJGg7u93lE8CFPoA6ErTHEgn8-T0nVNtddMiXnvU23g0yXBbNBJsSsBEqzQiAw"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "float counter (validly signed)",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024.5,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "LuOi4NxNKtVHs5Lm72Jl2MlbKhQxCUCT6IKPi8aeb-ram8b5YhEqBMdvFZnCoVuGk2ztSRpx3mbnzmY6QVMaDg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "sig not base64url",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfd=="
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "sig wrong length",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5g"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "payload not an object",
+      "envelope": {
+        "payload": "LOCK",
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "missing sig",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        }
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    },
+    {
+      "name": "envelope extra key",
+      "envelope": {
+        "payload": {
+          "cmd": "LOCK",
+          "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          "ctr": 1024,
+          "device_id": "OBDA0000000001",
+          "expires_at": 1727600030,
+          "issued_at": 1727600000,
+          "kid": "7f3a1",
+          "params": {},
+          "v": 1
+        },
+        "sig": "-x-TrDcturfwIHnh_5xcaNesJoH2yclrA1uAKJTmba7d28LolY7FspO2xkqOebLlUR7geqJdoHOG_FuW5gfdAg",
+        "x": 1
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "last_ctr": 1000,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "FORMAT"
+    }
+  ]
+}

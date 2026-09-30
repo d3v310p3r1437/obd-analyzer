@@ -23,9 +23,10 @@
 - [x] **P0-04 Transport interface + TCP transport** (→P0-02) `packages/core/src/transport/`
   `Transport` interface; Node-д зориулсан `TcpTransport` (тестийн зориулалтаар, core-оос тусдаа `packages/core-node`).
 
-- [ ] **P0-05 Командын протоколын сан** (→P0-02) `packages/protocol/`
+- [x] **P0-05 Командын протоколын сан** (→P0-02) `packages/protocol/`
   `deriveUserKey`, `encodeSms`, `verifySms`, `encodeSmsReply`, MQTT canonical JSON + Ed25519 sign/verify. `docs/specs/test-vectors/sms-v1.json`-оор тэнцэх. Хариу SMS, Ed25519, сөрөг векторуудыг **нэмж үүсгээд** JSON-д хадгал. `SECURITY-REVIEW`.
   *Шалгуур:* бүх вектор тэнцэнэ; сөрөг тохиолдлууд бүгд татгалзагдана.
+  *Тэмдэглэл:* 144 тест ногоон. Шинэ векторыг TS-ээс хамааралгүй Python лавлах generator (`test-vectors/gen/`) үүсгэсэн. Spec-ийн тодорхойгүй хэсгийн шийдлүүдийг `command-protocol.md §6`-д САНАЛ болгон бичсэн. **SECURITY-REVIEW: хүний хяналт хүлээгдэж байна.**
 
 - [ ] **P0-06 CLI `obda`** (→P0-03, P0-04) `tools/cli` (TS)
   `obda vin`, `obda dtc`, `obda pid 0C` — симулятортой ажиллана. (P1-ийн core-ийг туршихад ашиглана.)
