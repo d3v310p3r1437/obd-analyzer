@@ -29,3 +29,18 @@ export {
   type EcuDescription,
   type EcuDtcs,
 } from "./dtcs.js";
+export {
+  MODE09_PIDS,
+  assembleMode09,
+  decodeCalids,
+  decodeCvns,
+  decodeEcuName,
+  decodeVin,
+  maskVin,
+  readMode09,
+  type EcuName,
+  type Mode09Data,
+  type Mode09Item,
+  type Mode09Result,
+  type VinResult,
+} from "./mode09.js";

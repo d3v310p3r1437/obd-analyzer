@@ -1,23 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hexToBytes } from "@obda/core";
-import { DecodeError, decodePid, decodeVin, formatPid } from "../src/decode.js";
-
-describe("decodeVin", () => {
-  it("decodes a Mode 09 PID 02 payload", () => {
-    const payload = hexToBytes("4902013144344750303052353542313233343536");
-    expect(decodeVin(payload)).toBe("1D4GP00R55B123456");
-  });
-
-  it("strips leading NUL padding used by some ECUs", () => {
-    const payload = hexToBytes("4902010000" + "3144344750303052353542313233343536");
-    expect(decodeVin(payload)).toBe("1D4GP00R55B123456");
-  });
-
-  it("rejects wrong service or length", () => {
-    expect(() => decodeVin(hexToBytes("410C1AF8"))).toThrow();
-    expect(() => decodeVin(hexToBytes("4902013132"))).toThrow();
-  });
-});
+import { DecodeError, decodePid, formatPid } from "../src/decode.js";
 
 describe("decodePid + formatPid (formulas are tested in @obda/core)", () => {
   it.each([

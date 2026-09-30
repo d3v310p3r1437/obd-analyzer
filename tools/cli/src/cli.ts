@@ -4,12 +4,14 @@ import {
   ElmError,
   TransportError,
   groupDtcsByEcu,
+  readMode09,
   type EcuDtcs,
+  type Mode09Result,
   type ObdResponse,
   type Transport,
 } from "@obda/core";
 import { TcpTransport } from "@obda/core-node";
-import { DecodeError, decodePid, decodeVin, formatPid } from "./decode.js";
+import { DecodeError, decodePid, formatPid } from "./decode.js";
 
 // User-facing text is Mongolian (CLAUDE.md: UI text mn first). Moves to i18n files with P1-11.
 export const USAGE = `Хэрэглээ: obda <команд> [сонголтууд]
@@ -90,6 +92,16 @@ function parse(argv: string[]): Parsed {
   throw new UsageError(`үл мэдэгдэх команд: ${command}`);
 }
 
+function formatVin(r: Mode09Result<"vin">): string {
+  if ("negativeResponse" in r)
+    return `ECU татгалзсан (NRC 0x${r.negativeResponse.toString(16).toUpperCase().padStart(2, "0")})`;
+  if ("error" in r) return `хариу буруу форматтай (${r.error})`;
+  if (!r.value.vin) return "(VIN байхгүй)";
+  return r.value.valid17
+    ? r.value.vin
+    : `${r.value.vin} (17 тэмдэгтэй VIN биш — JDM арлын дугаар байж болно)`;
+}
+
 function formatDtcs(g: EcuDtcs): string {
   if (g.error) return `хариу буруу форматтай (${g.error})`;
   if (g.negativeResponse !== undefined) {
@@ -102,37 +114,37 @@ async function execute(p: Parsed, driver: ElmDriver, io: CliIo): Promise<number>
   const request = p.command === "vin" ? "0902" : p.command === "dtc" ? "03" : `01${p.pid}`;
   const responses: ObdResponse[] = await driver.request(request);
   if (responses.length === 0) {
-    io.stderr(`obda: ${request} хүсэлтэд хариу ирсэнгүй (NO DATA)\n`);
+    io.stderr(`obda: ${request} хүсэлтэд хариу ирсэнгүй (NO DATA)
+`);
     return EXIT.NO_RESPONSE;
   }
+  const can = driver.protocol?.can ?? true;
+  let rows: { ecu: string }[];
+  let lines: string[];
   if (p.command === "dtc") {
-    const groups = groupDtcsByEcu(responses, "stored", { can: driver.protocol?.can ?? true });
-    io.stdout(
-      p.json
-        ? `${JSON.stringify(groups)}
+    const groups = groupDtcsByEcu(responses, "stored", { can });
+    rows = groups;
+    lines = groups.map((g) => `${g.ecu}  ${formatDtcs(g)}`);
+  } else if (p.command === "vin") {
+    const results = readMode09(responses, "vin", { can });
+    rows = results;
+    lines = results.map((r) => `${r.ecu}  ${formatVin(r)}`);
+  } else {
+    const pids = responses.map((r) => ({ ecu: r.ecu, ...decodePid(r.payload) }));
+    rows = pids;
+    lines = pids.map((d) => `${d.ecu}  ${formatPid(d)}`);
+  }
+  io.stdout(
+    p.json
+      ? `${JSON.stringify(rows)}
 `
-        : groups
-            .map(
-              (g) => `${g.ecu}  ${formatDtcs(g)}
+      : lines
+          .map(
+            (l) => `${l}
 `,
-            )
-            .join(""),
-    );
-    return EXIT.OK;
-  }
-  const rows = responses.map((r) =>
-    p.command === "vin" ? { ecu: r.ecu, vin: decodeVin(r.payload) } : { ecu: r.ecu, ...decodePid(r.payload) },
+          )
+          .join(""),
   );
-  if (p.json) {
-    io.stdout(`${JSON.stringify(rows)}\n`);
-    return EXIT.OK;
-  }
-  for (const row of rows) {
-    let text: string;
-    if ("vin" in row) text = row.vin;
-    else text = formatPid(row);
-    io.stdout(`${row.ecu}  ${text}\n`);
-  }
   return EXIT.OK;
 }
 

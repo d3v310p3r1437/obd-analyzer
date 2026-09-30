@@ -52,6 +52,18 @@ describe("obda CLI", () => {
     ]);
   });
 
+  it("obda vin keeps a JDM chassis number and says it is not a 17-character VIN", async () => {
+    // "ZVW30-1234567" + NUL padding, 20 bytes after 49 02 01 -> multi-frame
+    const frames = [
+      "7E8 10 14 49 02 01 5A 56 57",
+      "7E8 21 33 30 2D 31 32 33 34",
+      "7E8 22 35 36 37 00 00 00 00",
+    ];
+    const r = await run(["vin"], { "0902": frames.join(String.fromCharCode(13)) });
+    expect(r.code).toBe(0);
+    expect(r.out.trimEnd()).toBe("7E8  ZVW30-1234567 (17 тэмдэгтэй VIN биш — JDM арлын дугаар байж болно)");
+  });
+
   it("obda dtc shows per-ECU negative responses", async () => {
     const r = await run(["dtc"], { "03": "7E8 06 43 02 03 01 04 20\r7E9 03 7F 03 11" });
     expect(r.code).toBe(0);

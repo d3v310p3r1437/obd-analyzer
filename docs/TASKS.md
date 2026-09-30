@@ -46,7 +46,8 @@
   *Тэмдэглэл:* `packages/core/src/obd2/` — ~90 PID (SAE J1979 стандарт томьёо, нэгж, мин/макс, mn/en нэр), дэмжигдсэн PID bitmap, multi-PID хариу, Mode 02 freeze frame (PID 02 = DTC). PID 01/41-ийн readiness-ийн дэлгэрэнгүйг P1-06-д. CLI энэ decoder руу шилжсэн.
 - [x] **P1-04 Mode 03/07/0A/04 + DTC decode** — P/C/B/U, олон ECU-ийн хариу, ECU бүрээр бүлэглэх.
   *Тэмдэглэл:* `packages/core/src/obd2/dtcs.ts` — 03/07/0A (CAN: count byte заавал; non-CAN: мессеж бүрт 3 slot), ECU-ээр бүлэглэх, давхардал арилгах, ECU тус бүрийн 7F/алдааг хадгалах, P/C/B/U ба SAE/үйлдвэрлэгчийн ангилал (J2012). ECU-ийн "ердийн үүрэг" (7E8=хөдөлгүүр) нь `verified: false`. Mode 04: зөвхөн request/response — гүйцэтгэх урсгал P1-15-д (driver анхдагчаар хаана).
-- [ ] **P1-05 Mode 09** — VIN, CALID, CVN, ECU нэр.
+- [x] **P1-05 Mode 09** — VIN, CALID, CVN, ECU нэр.
+  *Тэмдэглэл:* `packages/core/src/obd2/mode09.ts` — CAN (NODI) ба non-CAN (seq-ээр эрэмбэлсэн 4 байтын хэсгүүд) нэгтгэл, VIN (17 тэмдэгт биш бол `valid17: false` — JDM арлын дугаарыг хадгална), `maskVin` (лог, сүүлийн 6 тэмдэгт), CALID, CVN, ECU нэр; ECU тус бүрийн 7F/алдаа. CLI `vin` энэ рүү шилжсэн.
 - [ ] **P1-06 Readiness + PID 0x01/0x21/0x31/0x4D/0x4E** — "код саяхан арилгасан эсэх"-ийн дохио.
 - [ ] **P1-07 K-Line (ISO 9141-2/14230)** — ELM-ээр дамжуулан (ATSP3/4/5), init-ийн алдааг зохицуулах.
 - [ ] **P1-08 Session API** — `scanVehicle()`, `readAllDtcs()`, `streamPids(ids, hz)` AbortSignal-тэй; trace replay golden тестүүд (P0-08-ийн бичлэгээр).

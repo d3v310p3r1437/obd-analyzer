@@ -1,20 +1,9 @@
-// CLI-side decoding. PIDs/DTCs come from @obda/core; the VIN decoder stays here until P1-05.
+// CLI-side formatting of @obda/core decoder output (Mongolian labels and units).
 
 import { decodeMode01Response, type DecodedPid } from "@obda/core";
 
 export class DecodeError extends Error {
   override name = "DecodeError";
-}
-
-/** Mode 09 PID 02 response payload (`49 02 <count> <17 ASCII>`) -> VIN. */
-export function decodeVin(payload: Uint8Array): string {
-  if (payload[0] !== 0x49 || payload[1] !== 0x02) throw new DecodeError("not a Mode 09 PID 02 response");
-  // Skip the item count byte, then any NUL padding some ECUs put in front.
-  let start = 3;
-  while (start < payload.length && payload[start] === 0x00) start++;
-  const vin = String.fromCharCode(...payload.slice(start));
-  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) throw new DecodeError(`invalid VIN (${vin.length} chars)`);
-  return vin;
 }
 
 /** Mode 01 response payload -> first decoded PID. */
