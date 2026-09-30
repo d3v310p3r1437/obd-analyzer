@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { ElmDriver, ElmError, TransportError, type ObdResponse, type Transport } from "@obda/core";
 import { TcpTransport } from "@obda/core-node";
-import { DecodeError, decodeDtcs, decodePid, decodeVin, type PidValue } from "./decode.js";
+import { DecodeError, decodeDtcs, decodePid, decodeVin, formatPid } from "./decode.js";
 
 // User-facing text is Mongolian (CLAUDE.md: UI text mn first). Moves to i18n files with P1-11.
 export const USAGE = `Хэрэглээ: obda <команд> [сонголтууд]
@@ -80,14 +80,6 @@ function parse(argv: string[]): Parsed {
     return { command, pid: arg.toUpperCase(), ...base };
   }
   throw new UsageError(`үл мэдэгдэх команд: ${command}`);
-}
-
-function formatPid(v: PidValue): string {
-  if (Array.isArray(v.value)) {
-    const list = v.value.map((n) => n.toString(16).toUpperCase().padStart(2, "0")).join(" ");
-    return `${v.name}: ${list || "(байхгүй)"}`;
-  }
-  return `${v.name}: ${v.value}${v.unit ? ` ${v.unit}` : ""}`;
 }
 
 async function execute(p: Parsed, driver: ElmDriver, io: CliIo): Promise<number> {

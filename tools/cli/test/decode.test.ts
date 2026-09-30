@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hexToBytes } from "@obda/core";
-import { decodeDtcs, decodePid, decodeVin } from "../src/decode.js";
+import { DecodeError, decodeDtcs, decodePid, decodeVin, formatPid } from "../src/decode.js";
 
 describe("decodeVin", () => {
   it("decodes a Mode 09 PID 02 payload", () => {
@@ -43,43 +43,22 @@ describe("decodeDtcs", () => {
   });
 });
 
-describe("decodePid", () => {
-  it("decodes coolant, rpm, speed", () => {
-    expect(decodePid(hexToBytes("410582"))).toEqual({
-      pid: 0x05,
-      name: "Хөдөлгүүрийн хөргөлтийн шингэний температур",
-      value: 90,
-      unit: "°C",
-    });
-    expect(decodePid(hexToBytes("410C1AF8"))).toEqual({
-      pid: 0x0c,
-      name: "Хөдөлгүүрийн эргэлт",
-      value: 1726,
-      unit: "эрг/мин",
-    });
-    expect(decodePid(hexToBytes("410D2A"))).toEqual({
-      pid: 0x0d,
-      name: "Машины хурд",
-      value: 42,
-      unit: "км/ц",
-    });
-  });
-
-  it("decodes the supported-PID bitmap", () => {
-    expect(decodePid(hexToBytes("410008180000"))).toEqual({
-      pid: 0x00,
-      name: "Дэмжигдсэн PID 01-20",
-      value: [0x05, 0x0c, 0x0d],
-      unit: "",
-    });
-  });
-
-  it("returns raw hex for PIDs it does not know yet", () => {
-    expect(decodePid(hexToBytes("412F80"))).toEqual({ pid: 0x2f, name: "PID 2F", value: "80", unit: "raw" });
+describe("decodePid + formatPid (formulas are tested in @obda/core)", () => {
+  it.each([
+    ["410582", "Хөргөлтийн шингэний температур: 90 °C"],
+    ["410C1AF8", "Хөдөлгүүрийн эргэлт: 1726 эрг/мин"],
+    ["410D2A", "Машины хурд: 42 км/ц"],
+    ["410008180000", "Дэмжигдсэн PID 01-20: 05 0C 0D"],
+    ["410000000000", "Дэмжигдсэн PID 01-20: (байхгүй)"],
+    ["4114C8FF", "Хүчилтөрөгчийн мэдрэгч — эгнээ 1, мэдрэгч 1: voltage=1 В, trim=—"],
+    ["410183076504", "MIL болон оношлогооны төлөв: mil=тийм, dtc_count=3, ignition=spark"],
+    ["41D50102", "PID D5: 0102"],
+  ])("%s -> %s", (h, text) => {
+    expect(formatPid(decodePid(hexToBytes(h)))).toBe(text);
   });
 
   it("rejects wrong service or truncated data", () => {
-    expect(() => decodePid(hexToBytes("490201"))).toThrow();
-    expect(() => decodePid(hexToBytes("410C1A"))).toThrow();
+    expect(() => decodePid(hexToBytes("490201"))).toThrow(DecodeError);
+    expect(() => decodePid(hexToBytes("410C1A"))).toThrow(DecodeError);
   });
 });

@@ -1,6 +1,6 @@
-// Minimal OBD-II decoders for the P0 CLI. To be replaced by @obda/core obd2 decoders (P1-03/04/05).
+// CLI-side decoding. PIDs and DTC bytes use @obda/core; the VIN decoder stays here until P1-05.
 
-import { bytesToHex, readU16BE, testBitMsb } from "@obda/core";
+import { decodeDtc, decodeMode01Response, type DecodedPid } from "@obda/core";
 
 export class DecodeError extends Error {
   override name = "DecodeError";
@@ -17,73 +17,67 @@ export function decodeVin(payload: Uint8Array): string {
   return vin;
 }
 
-const DTC_SYSTEMS = "PCBU";
-
 /** Mode 03 response payload on CAN (`43 <count> <2 bytes per DTC>`) -> ["P0301", ...]. */
 export function decodeDtcs(payload: Uint8Array): string[] {
   if (payload[0] !== 0x43 || payload.length < 2) throw new DecodeError("not a Mode 03 response");
   const count = payload[1] as number;
-  if (payload.length !== 2 + count * 2)
+  if (payload.length !== 2 + count * 2) {
     throw new DecodeError(`expected ${count} DTCs, got ${payload.length - 2} bytes`);
+  }
   const dtcs: string[] = [];
   for (let i = 2; i < payload.length; i += 2) {
-    const a = payload[i] as number;
-    const b = payload[i + 1] as number;
-    const system = DTC_SYSTEMS.charAt(a >> 6);
-    dtcs.push(
-      `${system}${(a >> 4) & 0x3}${(a & 0x0f).toString(16).toUpperCase()}${bytesToHex(new Uint8Array([b]), { upper: true })}`,
-    );
+    const code = decodeDtc(payload.subarray(i, i + 2));
+    if (code) dtcs.push(code);
   }
   return dtcs;
 }
 
-export interface PidValue {
-  pid: number;
-  name: string;
-  value: number | number[] | string;
-  unit: string;
+/** Mode 01 response payload -> first decoded PID. */
+export function decodePid(payload: Uint8Array): DecodedPid {
+  let decoded: DecodedPid[];
+  try {
+    decoded = decodeMode01Response(payload);
+  } catch (e) {
+    throw new DecodeError((e as Error).message);
+  }
+  const [first] = decoded;
+  if (!first) throw new DecodeError("empty Mode 01 response");
+  return first;
 }
 
-interface PidDef {
-  name: string;
-  bytes: number;
-  unit: string;
-  decode(data: Uint8Array): number;
-}
-
-const PIDS: Record<number, PidDef> = {
-  0x05: {
-    name: "Хөдөлгүүрийн хөргөлтийн шингэний температур",
-    bytes: 1,
-    unit: "°C",
-    decode: (d) => (d[0] as number) - 40,
-  },
-  0x0c: { name: "Хөдөлгүүрийн эргэлт", bytes: 2, unit: "эрг/мин", decode: (d) => readU16BE(d) / 4 },
-  0x0d: { name: "Машины хурд", bytes: 1, unit: "км/ц", decode: (d) => d[0] as number },
+const UNITS_MN: Record<string, string> = {
+  rpm: "эрг/мин",
+  "km/h": "км/ц",
+  km: "км",
+  s: "сек",
+  min: "мин",
+  "L/h": "л/ц",
+  "g/s": "г/сек",
+  V: "В",
+  mA: "мА",
+  Pa: "Па",
+  kPa: "кПа",
+  Nm: "Нм",
 };
 
-/** Mode 01 response payload (`41 <pid> <data>`) -> value. */
-export function decodePid(payload: Uint8Array): PidValue {
-  if (payload[0] !== 0x41 || payload.length < 3) throw new DecodeError("not a Mode 01 response");
-  const pid = payload[1] as number;
-  const data = payload.slice(2);
-  if (pid % 0x20 === 0) {
-    if (data.length < 4) throw new DecodeError("truncated supported-PID bitmap");
-    const supported: number[] = [];
-    for (let i = 0; i < 32; i++) if (testBitMsb(data, i)) supported.push(pid + i + 1);
-    const hex = (n: number) => n.toString(16).toUpperCase().padStart(2, "0");
-    return { pid, name: `Дэмжигдсэн PID ${hex(pid + 1)}-${hex(pid + 0x20)}`, value: supported, unit: "" };
+const UNITLESS = new Set(["enum", "bool", "count", "bitmask", "pid_list", "raw", "dtc", "ratio"]);
+
+function formatValue(value: unknown, unit: string): string {
+  if (value === null) return "—";
+  if (Array.isArray(value)) {
+    return value.map((n: number) => n.toString(16).toUpperCase().padStart(2, "0")).join(" ") || "(байхгүй)";
   }
-  const def = PIDS[pid];
-  if (!def) {
-    return {
-      pid,
-      name: `PID ${bytesToHex(new Uint8Array([pid]), { upper: true })}`,
-      value: bytesToHex(data, { upper: true }),
-      unit: "raw",
-    };
+  if (typeof value === "boolean") return value ? "тийм" : "үгүй";
+  if (typeof value === "number") {
+    const rounded = Math.round(value * 1000) / 1000;
+    return UNITLESS.has(unit) ? String(rounded) : `${rounded} ${UNITS_MN[unit] ?? unit}`;
   }
-  if (data.length < def.bytes)
-    throw new DecodeError(`PID ${pid.toString(16)}: expected ${def.bytes} data bytes`);
-  return { pid, name: def.name, value: def.decode(data), unit: def.unit };
+  return String(value);
+}
+
+/** "Хөдөлгүүрийн эргэлт: 1726 эрг/мин"; multi-field PIDs: "name: key=value unit, ...". */
+export function formatPid(d: DecodedPid): string {
+  const [only] = d.fields;
+  if (d.fields.length === 1 && only) return `${d.name.mn}: ${formatValue(only.value, only.unit)}`;
+  return `${d.name.mn}: ${d.fields.map((f) => `${f.key}=${formatValue(f.value, f.unit)}`).join(", ")}`;
 }
