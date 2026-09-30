@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+*.log
+!tools/simulator/traces/**/*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+.env
+.env.*
+obd-assistant.zip
+firmware/build/

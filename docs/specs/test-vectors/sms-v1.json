@@ -1,0 +1,28 @@
+{
+  "K_dev_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "device_id": "OBDA0000000001",
+  "user_id": "u_7f3a",
+  "epoch": 1,
+  "kid": "7f3a1",
+  "K_user_hex": "5c179a568f4edc81b67a2329375fffd8f9dc0a096ea013ab3628078adb72876d",
+  "vectors": [
+    {
+      "cmd": "LCK",
+      "ctr": 142,
+      "ts": 1727600000,
+      "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg"
+    },
+    {
+      "cmd": "STA",
+      "ctr": 143,
+      "ts": 1727600100,
+      "sms": "1.STA.7f3a1.143.1727600100.jOSrxI47HCpordV2Yp3IBg"
+    },
+    {
+      "cmd": "GPS",
+      "ctr": 144,
+      "ts": 0,
+      "sms": "1.GPS.7f3a1.144.0.yBoH2WLHbucgHVD42gAGNg"
+    }
+  ]
+}

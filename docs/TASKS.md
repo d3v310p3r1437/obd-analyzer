@@ -1,0 +1,101 @@
+# TASKS.md — Даалгаврын жагсаалт
+
+Статус: `[ ]` хийгдээгүй · `[~]` хийгдэж байна · `[x]` дууссан · `[!]` хүн шийдвэр гаргах/hardware шаардлагатай.
+Нэг даалгавар = нэг PR. Хамаарал (→) дууссаны дараа эхэлнэ.
+
+---
+
+## P0 — Суурь (2 долоо хоног)
+
+- [ ] **P0-01 Monorepo scaffold**
+  pnpm workspaces, Turborepo, TS strict суурь config, ESLint/Prettier, Vitest, `packages/*` болон `apps/*` хоосон багцууд, GitHub Actions (lint/typecheck/test).
+  *Шалгуур:* `pnpm -w lint typecheck test` ногоон; CI ажиллана.
+
+- [ ] **P0-02 Hex/байтын туслах функцууд** (→P0-01) `packages/core/src/bytes/`
+  hex↔Uint8Array, u16/u32 BE/LE, bit талбар, base64url. *Шалгуур:* тестийн хамрах хүрээ 100%.
+
+- [ ] **P0-03 Симулятор v0** (→P0-01) `tools/simulator/`
+  Python багц `obdsim`: (a) `vcan0` дээр ECU эмулятор (Mode 01 PID 0x00/0x0C/0x0D/0x05, Mode 03/04/09 VIN), YAML-аар тохируулна; (b) TCP дээр ELM327 AT эмулятор (ATZ, ATE0, ATL0, ATS0, ATH1, ATSP0, ATDPN, OBD хүсэлт); (c) trace replay. README-д Linux, WSL-ийн тохиргооны заавар.
+  *Шалгуур:* pytest; `nc localhost 35000` → `ATZ` → `ELM327 v1.5` хариу ирнэ.
+
+- [ ] **P0-04 Transport interface + TCP transport** (→P0-02) `packages/core/src/transport/`
+  `Transport` interface; Node-д зориулсан `TcpTransport` (тестийн зориулалтаар, core-оос тусдаа `packages/core-node`).
+
+- [ ] **P0-05 Командын протоколын сан** (→P0-02) `packages/protocol/`
+  `deriveUserKey`, `encodeSms`, `verifySms`, `encodeSmsReply`, MQTT canonical JSON + Ed25519 sign/verify. `docs/specs/test-vectors/sms-v1.json`-оор тэнцэх. Хариу SMS, Ed25519, сөрөг векторуудыг **нэмж үүсгээд** JSON-д хадгал. `SECURITY-REVIEW`.
+  *Шалгуур:* бүх вектор тэнцэнэ; сөрөг тохиолдлууд бүгд татгалзагдана.
+
+- [ ] **P0-06 CLI `obda`** (→P0-03, P0-04) `tools/cli` (TS)
+  `obda vin`, `obda dtc`, `obda pid 0C` — симулятортой ажиллана. (P1-ийн core-ийг туршихад ашиглана.)
+
+- [!] **P0-07 Hardware худалдан авалт**: BLE адаптер ×2 (STN), USB-CAN анализатор, 12V тэжээл, задаргааны ECU (bench).
+- [!] **P0-08 Trace бичлэг**: 5 туршилтын машинаас холбох, VIN, DTC, 20 PID-ийн лог (`tools/simulator/traces/`).
+
+## P1 — MVP оношлогч (10 долоо хоног)
+
+### Core
+- [ ] **P1-01 ELM/STN driver** (→P0-04) — AT state machine, init дараалал, протокол тодорхойлох, хуурамч ELM327 илрүүлэх, `NO DATA`/`CAN ERROR`/`BUFFER FULL` зохицуулах, multi-frame хариу нэгтгэх.
+- [ ] **P1-02 ISO-TP** (→P0-02) — SF/FF/CF/FC, 11/29 бит, timeout (N_Bs, N_Cr); property-based тест.
+- [ ] **P1-03 OBD-II Mode 01/02** — дэмжигдсэн PID bitmap, SAE J1979-ийн нийтлэг ~60 PID-ийн декодер (томьёо, нэгж, мин/макс).
+- [ ] **P1-04 Mode 03/07/0A/04 + DTC decode** — P/C/B/U, олон ECU-ийн хариу, ECU бүрээр бүлэглэх.
+- [ ] **P1-05 Mode 09** — VIN, CALID, CVN, ECU нэр.
+- [ ] **P1-06 Readiness + PID 0x01/0x21/0x31/0x4D/0x4E** — "код саяхан арилгасан эсэх"-ийн дохио.
+- [ ] **P1-07 K-Line (ISO 9141-2/14230)** — ELM-ээр дамжуулан (ATSP3/4/5), init-ийн алдааг зохицуулах.
+- [ ] **P1-08 Session API** — `scanVehicle()`, `readAllDtcs()`, `streamPids(ids, hz)` AbortSignal-тэй; trace replay golden тестүүд (P0-08-ийн бичлэгээр).
+
+### Мэдлэгийн сан
+- [ ] **P1-09 `dtc-kb` schema + build** — zod schema, YAML → SQLite/JSON build, валидаци.
+- [ ] **P1-10 300 P0 кодын Монгол контент** — өөрийн үгээр бичих; severity, drive_ok, шалтгаанууд, шалгах алхмууд. `[!]` Засварчин 1 хүн хянах.
+
+### Мобайл
+- [ ] **P1-11 App scaffold** — Expo dev build, навигаци, i18n (mn/en), дизайн токенууд, Zustand.
+- [ ] **P1-12 BLE transport** — `react-native-ble-plx`, адаптер хайх, GATT service/characteristic автоматаар тодорхойлох, дахин холбогдох, зөвшөөрлийн урсгал (Android 12+, iOS).
+- [ ] **P1-13 Гараж + холболтын урсгал** — VIN-ээр машин үүсгэх, протокол/ECU-ийн жагсаалт.
+- [ ] **P1-14 Алдаанууд дэлгэц** — ECU-ээр бүлэглэх, severity өнгө, KB тайлбар, freeze frame.
+- [ ] **P1-15 DTC арилгах урсгал** — анхааруулга, баталгаажуулалт, `OBDA_LIVE`-тэй адил хамгаалалт (dev build-д симулятор).
+- [ ] **P1-16 Live data** — PID сонгох, 1–10 Hz, график (skia), бичлэг хийх → SQLite.
+- [ ] **P1-17 Тайлан** — PDF (expo-print) + хуваалцах.
+- [ ] **P1-18 Симулятор горим апп-д** — dev/demo-д TCP эмулятор руу холбогдох.
+- [!] **P1-19 5 машин дээрх хүлээн авах туршилт**, crash reporting (Sentry).
+
+## P2 — Pro (10 долоо хоног)
+- [ ] P2-01 UDS клиент (0x10/0x19/0x22/0x3E, NRC 0x78) + trace тестүүд
+- [ ] P2-02 Vehicle profile багц: schema, validator, loader, VIN/CALID match
+- [ ] P2-03 Toyota профайлууд (туршилтын загварууд) — `verified` зөвхөн trace-тэй
+- [ ] P2-04 Гибрид батарейн шинжилгээ (блок хүчдэл, зөрүү, SOH оноо) + UI
+- [ ] P2-05 Mode 06 декод + тайлбар
+- [ ] P2-06 Худалдан авахын өмнөх шалгалт: урсгал, оноо, тайлан
+- [ ] P2-07 Backend v1: auth (OTP), vehicles, reports, sync
+- [ ] P2-08 KB + pgvector + AI service (JSON schema гаралт, аюулгүй байдлын дүрэм, eval set 50 кейс)
+- [ ] P2-09 Засварын инженерийн горим (олон график, CSV, QR хуваалцах)
+- [ ] P2-10 Засварын газруудын туршилт `[!]`
+
+## P3 — Telematics (14–16 долоо хоног)
+- [!] P3-01 Dev board (ESP32 + A7670/SIM7600) дээр прототип; модемын давтамжийг Монголын сүлжээнд шалгах
+- [ ] P3-02 Firmware skeleton: ESP-IDF, компонентууд (`power`, `modem`, `can`, `kline`, `gnss`, `imu`, `cmd`, `crypto`, `ota`), host unit test
+- [ ] P3-03 Power state machine (PLAN §5.2) + гал асаалт илрүүлэх
+- [ ] P3-04 Modem driver: бүртгэл, APN, LTE↔2G, MQTT/TLS, SMS, RI сэрэлт
+- [ ] P3-05 C хэл дээрх протоколын хэрэгжүүлэлт — `test-vectors`-оор тэнцэх (host test) `SECURITY-REVIEW`
+- [ ] P3-06 Backend: device provisioning, EMQX mTLS, telemetry → Timescale, alerts
+- [ ] P3-07 Апп: төхөөрөмж холбох (BLE provisioning), газрын зураг, сэрэмжлүүлэг
+- [!] P3-08 PCB rev A (КиКад), эрчим хүчний хэмжилт, 30 хоногийн bench туршилт
+- [!] P3-09 Талбайн туршилт (хот/аймаг/хөдөө)
+
+## P4 — Удирдлага (12+ долоо хоног)
+- [ ] P4-01 Command service production (Ed25519 KMS, аудит, rate limit)
+- [ ] P4-02 Firmware whitelist + interlock-ууд (SECURITY §2) — bench дээр
+- [!] P4-03 2–3 загварт body командын судалгаа (bench/trace) → `verified`
+- [!] P4-04 Remote-start модулийн сонголт, суурилуулах түнш, trigger интеграц
+- [ ] P4-05 Апп: алсын удирдлагын UI, биометр, SMS fallback (апп-аас шууд SMS үүсгэх)
+- [!] P4-06 Гадны pentest → засвар
+
+---
+
+## Claude Code-д өгөх эхний prompt
+```
+CLAUDE.md, docs/PLAN.md, docs/SECURITY.md, docs/TASKS.md-г унш.
+P0-01-ээс эхэлж P0-02, P0-03, P0-04, P0-05, P0-06 гэсэн дарааллаар ажилла.
+Даалгавар бүрийн өмнө товч төлөвлөгөө гаргаж, тестээ түрүүлж бич.
+Даалгавар дуусах бүрд шалгуурыг шалгаж, TASKS.md-ийн статусыг шинэчилж, commit хий.
+`[!]` тэмдэгтэй даалгаврыг алгасаж, надаас юу хэрэгтэйг жагсааж хэл.
+```
