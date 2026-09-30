@@ -50,7 +50,8 @@
   *Тэмдэглэл:* `packages/core/src/obd2/mode09.ts` — CAN (NODI) ба non-CAN (seq-ээр эрэмбэлсэн 4 байтын хэсгүүд) нэгтгэл, VIN (17 тэмдэгт биш бол `valid17: false` — JDM арлын дугаарыг хадгална), `maskVin` (лог, сүүлийн 6 тэмдэгт), CALID, CVN, ECU нэр; ECU тус бүрийн 7F/алдаа. CLI `vin` энэ рүү шилжсэн.
 - [x] **P1-06 Readiness + PID 0x01/0x21/0x31/0x4D/0x4E** — "код саяхан арилгасан эсэх"-ийн дохио.
   *Тэмдэглэл:* `packages/core/src/obd2/readiness.ts` — PID 01/41-ийн бүх monitor (бензин/дизель тус тусдаа, mn/en нэр), `summarizeReadiness`, `assessRecentClear` (PID 31/30/4E + удаан monitor-ууд → likely/possible/unlikely/unknown). Босго утгууд нь heuristic (`heuristic: true`) — P0-08-ийн бодит trace-аар тохируулах; батарей салгах нь ижил дохио өгдөг гэж тэмдэглэнэ.
-- [ ] **P1-07 K-Line (ISO 9141-2/14230)** — ELM-ээр дамжуулан (ATSP3/4/5), init-ийн алдааг зохицуулах.
+- [x] **P1-07 K-Line (ISO 9141-2/14230)** — ELM-ээр дамжуулан (ATSP3/4/5), init-ийн алдааг зохицуулах.
+  *Тэмдэглэл:* Driver: `protocolFallback` (жишээ нь [5, 4, 3]) — auto хайлт холбогдож чадахгүй бол протоколыг нэг нэгээр оролдоно, оролдлого хооронд завсарлага; 0100 probe-ийн timeout 10 сек (5-baud init удаан). Симулятор: `vehicle.protocol` 3/4/5, BUS INIT, KWP/ISO 9141 header + checksum, K-Line олон мессежт хариу. obdsim K-Line-тай E2E тест (`OBDSIM_KLINE_PORT`) ногоон. Бодит K-Line машин дээрх шалгалт P0-07/P0-08-аас хамаарна.
 - [ ] **P1-08 Session API** — `scanVehicle()`, `readAllDtcs()`, `streamPids(ids, hz)` AbortSignal-тэй; trace replay golden тестүүд (P0-08-ийн бичлэгээр).
 
 ### Мэдлэгийн сан

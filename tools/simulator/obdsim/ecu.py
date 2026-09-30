@@ -23,6 +23,11 @@ class Backend(Protocol):
         """False when the vehicle bus is silent (e.g. ignition off)."""
         ...
 
+    @property
+    def protocol(self) -> int:
+        """ELM protocol number the vehicle speaks (6 = CAN 11/500, 3/4/5 = K-Line)."""
+        ...
+
     def respond(self, request: bytes, header: int | None) -> list[Response]:
         """`header` None = functional broadcast (0x7DF); otherwise physical request id."""
         ...
@@ -120,10 +125,11 @@ class EcuModel:
 class EcuBackend:
     """Backend built from a YAML-configured vehicle."""
 
-    def __init__(self, ecus: list[EcuModel], ignition: bool, battery_voltage: float) -> None:
+    def __init__(self, ecus: list[EcuModel], ignition: bool, battery_voltage: float, protocol: int = 6) -> None:
         self.ecus = ecus
         self.ignition = ignition
         self.battery_voltage = battery_voltage
+        self.protocol = protocol
         self._lock = threading.Lock()
 
     @classmethod
@@ -132,6 +138,7 @@ class EcuBackend:
             [EcuModel(e) for e in config.ecus],
             ignition=config.vehicle.ignition,
             battery_voltage=config.vehicle.battery_voltage,
+            protocol=config.vehicle.protocol,
         )
 
     @property

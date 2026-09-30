@@ -63,6 +63,7 @@ class TraceBackend:
     """Replays recorded exchanges. Physical requests (`header`) are answered by `header + 8` only."""
 
     bus_active = True
+    protocol = 6
 
     def __init__(self, exchanges: list[Exchange]) -> None:
         self._by_request: dict[bytes, list[list[Response]]] = {}

@@ -1,0 +1,15 @@
+# Synthetic K-Line vehicle (ISO 14230-4 KWP, fast init) — e.g. an older JDM car. Not a real vehicle.
+vehicle:
+  ignition: true
+  battery_voltage: 12.4
+  protocol: 5
+ecus:
+  - name: engine
+    tx: 0x7E0
+    rx: 0x7E8
+    vin: "JT1AB00C0D1234567"
+    pids:
+      engine_coolant_temp_c: 82
+      engine_rpm: 750
+      vehicle_speed_kph: 0
+    dtcs: ["P0171", "P0300", "P0420", "P0133"]

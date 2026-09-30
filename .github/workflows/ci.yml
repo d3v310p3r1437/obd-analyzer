@@ -29,10 +29,14 @@ jobs:
         run: |
           pip install ./tools/simulator
           python -m obdsim --host 127.0.0.1 --elm-port 35000 &
-          for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/35000) 2>/dev/null && break; sleep 0.5; done
+          python -m obdsim --host 127.0.0.1 --elm-port 35001 --config tools/simulator/obdsim/configs/kline-kwp.yaml &
+          for p in 35000 35001; do
+            for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && break; sleep 0.5; done
+          done
       - run: pnpm -w test
         env:
           OBDSIM_PORT: "35000"
+          OBDSIM_KLINE_PORT: "35001"
 
   simulator:
     runs-on: ubuntu-latest

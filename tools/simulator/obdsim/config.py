@@ -17,6 +17,8 @@ PID_KEYS: dict[str, int] = {
     "vehicle_speed_kph": 0x0D,
 }
 
+SUPPORTED_PROTOCOLS = {3, 4, 5, 6}
+
 VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 DTC_RE = re.compile(r"^[PCBU][0-3][0-9A-F]{3}$")
 
@@ -25,6 +27,8 @@ DTC_RE = re.compile(r"^[PCBU][0-3][0-9A-F]{3}$")
 class VehicleConfig:
     ignition: bool = True
     battery_voltage: float = 12.6
+    # ELM protocol number: 6 = ISO 15765-4 CAN 11/500; 3 = ISO 9141-2; 4/5 = ISO 14230 KWP (slow/fast init)
+    protocol: int = 6
 
 
 @dataclass
@@ -74,7 +78,10 @@ def parse_config(data: dict[str, Any]) -> SimConfig:
     vehicle = VehicleConfig(
         ignition=bool(vehicle_raw.get("ignition", True)),
         battery_voltage=float(vehicle_raw.get("battery_voltage", 12.6)),
+        protocol=int(vehicle_raw.get("protocol", 6)),
     )
+    if vehicle.protocol not in SUPPORTED_PROTOCOLS:
+        raise ValueError(f"vehicle.protocol must be one of {sorted(SUPPORTED_PROTOCOLS)}")
     ecus = [_parse_ecu(e) for e in (data.get("ecus") or [])]
     if not ecus:
         raise ValueError("config must define at least one ECU")

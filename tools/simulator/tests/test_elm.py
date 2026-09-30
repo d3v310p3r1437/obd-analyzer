@@ -77,7 +77,7 @@ def test_fixed_protocol(elm):
 
 def test_unsupported_protocol_gives_unable_to_connect(elm):
     quiet(elm)
-    assert cmd(elm, "ATSP3") == "OK\r\r>"
+    assert cmd(elm, "ATSP1") == "OK\r\r>"  # J1850 is not emulated
     assert cmd(elm, "0100") == "UNABLE TO CONNECT\r\r>"
 
 

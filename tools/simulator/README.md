@@ -10,10 +10,12 @@
 | CAN ECU (`vcan.py`) | ISO-TP single frame / FF+CF + flow control; python-can-ийн дурын interface дээр (Linux `vcan0`). |
 | Trace replay (`trace.py`) | Бичигдсэн `> хүсэлт` / `< id хариу`-г YAML загварын оронд дахин тоглуулна. |
 
-Одоогоор зөвхөн ISO 15765-4 CAN 11-бит/500k (протокол 6)-г эмуляцлана.
+Эмуляцлах протоколууд: ISO 15765-4 CAN 11-бит/500k (6), ISO 9141-2 (3), ISO 14230-4 KWP 5-baud (4) ба fast init (5).
+K-Line дээр `BUS INIT: ...OK/ERROR`, `48 6B <src>` / `8x F1 <src>` header + checksum, мессеж бүрт 3 DTC,
+дугаарлагдсан Mode 09 мессежүүд. K-Line-ийн эх хаяг = 0x10 + 8 × (0x7E8..0x7EF-ээс гаргасан ECU-ийн дугаар).
 
 Бодит ELM327-ийн эмуляцлаагүй онцлогууд: хоосон мөрөөр өмнөх командыг давтах, хариуны тоо заах
-дагавар (`010C1`), 29-бит header, CAN бус протоколууд.
+дагавар (`010C1`), 29-бит header, J1850.
 
 ## Суулгах
 
@@ -45,6 +47,7 @@ docker run --rm -v "$PWD:/src:ro" python:3.11-slim \
 ```bash
 python -m obdsim                                   # ELM327, 127.0.0.1:35000
 python -m obdsim --config my-car.yaml              # өөрийн машины тохиргоо
+python -m obdsim --config obdsim/configs/kline-kwp.yaml --elm-port 35001   # K-Line (KWP) машин
 python -m obdsim --trace traces/example/synthetic-basic.log
 python -m obdsim --can vcan0                       # ELM TCP + vcan0 дээр ECU
 python -m obdsim --can vcan0 --no-elm              # зөвхөн vcan0 дээр ECU
@@ -65,6 +68,7 @@ ELM327 v1.5
 
 - `vehicle.ignition` — `false` бол OBD хүсэлт `UNABLE TO CONNECT` / `CAN ERROR` буцаана.
 - `vehicle.battery_voltage` — `ATRV`-ийн хариу.
+- `vehicle.protocol` — 6 (CAN, анхдагч), 3, 4, 5 (K-Line). Жишээ: `obdsim/configs/kline-kwp.yaml`.
 - `ecus[]` — ECU бүрт `name`, `tx`, `rx`, `vin`, `pids` (`engine_coolant_temp_c`, `engine_rpm`,
   `vehicle_speed_kph`), `dtcs`.
 

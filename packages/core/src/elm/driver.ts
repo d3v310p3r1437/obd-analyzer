@@ -1,7 +1,7 @@
 import { bytesToHex, hexToBytes } from "../bytes/index.js";
 import { BufferedReader, type Transport } from "../transport/index.js";
-import type { AbortSignalLike } from "../util/env.js";
-import { ElmError } from "./errors.js";
+import { setTimer, type AbortSignalLike } from "../util/env.js";
+import { ElmError, type ElmErrorCode } from "./errors.js";
 import { assembleResponses, classifyResponse, cleanLines, type ObdResponse } from "./parse.js";
 import { parseDpn, type ProtocolInfo } from "./protocols.js";
 
@@ -15,6 +15,20 @@ const PROMPT = 0x3e; // '>'
  */
 export const WRITE_SERVICES: ReadonlySet<number> = new Set([0x04, 0x10, 0x14, 0x27, 0x2e, 0x2f, 0x31]);
 
+/** Errors that mean "no bus connection on this protocol" (worth trying another protocol). */
+const CONNECT_ERRORS: ReadonlySet<ElmErrorCode> = new Set([
+  "UNABLE_TO_CONNECT",
+  "BUS_INIT_ERROR",
+  "CAN_ERROR",
+  "BUS_ERROR",
+]);
+
+const KLINE_RETRY_DELAY_MS = 1000;
+
+function sleep(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimer(resolve, ms)) : Promise.resolve();
+}
+
 /** ELM327 accepts at most 7 data bytes per request on CAN single frames. */
 const MAX_REQUEST_BYTES = 7;
 
@@ -23,6 +37,8 @@ export interface ElmDriverOptions {
   timeoutMs?: number;
   /** ATZ timeout (default 3000 ms). */
   resetTimeoutMs?: number;
+  /** Timeout for the 0100 vehicle probe (default 10000 ms; K-Line init is slow). */
+  probeTimeoutMs?: number;
   /** ELM protocol number to force (1..0xC); 0/undefined = automatic search. */
   protocol?: number;
   /** Allow services in WRITE_SERVICES. Default false. */
@@ -38,6 +54,19 @@ export interface AdapterInfo {
   /** Heuristic, not proof. Clones often misbehave (dropped commands, no K-Line, buffer issues). */
   suspectedClone: boolean;
   cloneReasons: string[];
+}
+
+export interface InitializeOptions {
+  /** Send 0100 to find the vehicle protocol (default true). */
+  probeVehicle?: boolean;
+  /**
+   * Protocols to try one by one when the automatic search cannot connect, e.g. [5, 4, 3] for
+   * K-Line (KWP fast init, KWP 5-baud init, ISO 9141-2).
+   */
+  protocolFallback?: number[];
+  /** Pause before each fallback attempt so the K-Line bus goes idle again (default 1000 ms). */
+  retryDelayMs?: number;
+  signal?: AbortSignalLike;
 }
 
 export interface InitializeResult {
@@ -65,6 +94,7 @@ export class ElmDriver {
   private readonly reader: BufferedReader;
   private readonly timeoutMs: number;
   private readonly resetTimeoutMs: number;
+  private readonly probeTimeoutMs: number;
   private queue: Promise<unknown> = Promise.resolve();
   private initialized = false;
   private needsResync = false;
@@ -77,6 +107,7 @@ export class ElmDriver {
     this.reader = new BufferedReader(transport);
     this.timeoutMs = options.timeoutMs ?? 5000;
     this.resetTimeoutMs = options.resetTimeoutMs ?? 3000;
+    this.probeTimeoutMs = options.probeTimeoutMs ?? 10000;
   }
 
   get protocol(): (ProtocolInfo & { auto: boolean }) | null {
@@ -88,9 +119,7 @@ export class ElmDriver {
    * `0100` to find the vehicle protocol. Skip the probe when the ignition may be off, so the
    * ECUs are not woken up (CLAUDE.md hard rule 4).
    */
-  async initialize(
-    opts: { probeVehicle?: boolean; signal?: AbortSignalLike } = {},
-  ): Promise<InitializeResult> {
+  async initialize(opts: InitializeOptions = {}): Promise<InitializeResult> {
     const signal = opts.signal;
     const banner = await this.at("ATZ", { timeoutMs: this.resetTimeoutMs, ...(signal && { signal }) });
     this.reader.clear();
@@ -109,12 +138,28 @@ export class ElmDriver {
 
     let vehicleResponded = false;
     if (opts.probeVehicle !== false) {
-      const lines = await this.raw("0100", signal ? { signal } : {});
-      const c = classifyResponse(lines);
-      vehicleResponded = c.kind === "data";
+      let probe = await this.probe(signal);
+      // K-Line: the automatic search is unreliable on some adapters/ECUs; try explicit protocols.
+      for (const p of opts.protocolFallback ?? []) {
+        if (probe !== "connect-error") break;
+        await sleep(opts.retryDelayMs ?? KLINE_RETRY_DELAY_MS);
+        await this.expectOk(`ATSP${p.toString(16).toUpperCase()}`, signal);
+        probe = await this.probe(signal);
+      }
+      vehicleResponded = probe === "data";
       if (vehicleResponded) await this.detectProtocol(signal);
     }
     return { adapter, protocol: this.protocolInfo, vehicleResponded };
+  }
+
+  /** Sends 0100 with the (longer) probe timeout: a K-Line 5-baud init alone takes 2-3 s. */
+  private async probe(
+    signal: AbortSignalLike | undefined,
+  ): Promise<"data" | "no-data" | "connect-error" | "error"> {
+    const lines = await this.raw("0100", { timeoutMs: this.probeTimeoutMs, ...(signal && { signal }) });
+    const c = classifyResponse(lines);
+    if (c.kind !== "error") return c.kind;
+    return CONNECT_ERRORS.has(c.code) ? "connect-error" : "error";
   }
 
   /** Sends an OBD/UDS request and returns one message per responding ECU. `NO DATA` -> []. */

@@ -69,6 +69,54 @@ describe("ElmDriver.initialize", () => {
     expect(info.protocol).toBeNull();
   });
 
+  it("falls back to explicit K-Line protocols when the automatic search fails", async () => {
+    const { t, d } = await connected({
+      dpn: "4",
+      responses: {
+        "0100": [
+          "SEARCHING...\rUNABLE TO CONNECT",
+          "BUS INIT: ...ERROR",
+          "BUS INIT: ...OK\r86 F1 10 41 00 BE 1F A8 13 C6",
+        ],
+      },
+    });
+    const info = await d.initialize({ protocolFallback: [5, 4, 3], retryDelayMs: 0 });
+    expect(t.commands.filter((c) => c.startsWith("ATSP") || c === "0100")).toEqual([
+      "ATSP0",
+      "0100",
+      "ATSP5",
+      "0100",
+      "ATSP4",
+      "0100",
+    ]);
+    expect(info.vehicleResponded).toBe(true);
+    expect(info.protocol).toMatchObject({ id: 4, can: false, auto: false });
+  });
+
+  it("reports no vehicle when every fallback protocol fails", async () => {
+    const { t, d } = await connected({ responses: { "0100": ["UNABLE TO CONNECT", "BUS INIT: ...ERROR"] } });
+    const info = await d.initialize({ protocolFallback: [5, 3], retryDelayMs: 0 });
+    expect(info.vehicleResponded).toBe(false);
+    expect(info.protocol).toBeNull();
+    expect(t.commands.filter((c) => c === "0100")).toHaveLength(3);
+  });
+
+  it("does not fall back when the vehicle simply answers NO DATA", async () => {
+    const { t, d } = await connected({ responses: { "0100": "NO DATA" } });
+    await d.initialize({ protocolFallback: [5], retryDelayMs: 0 });
+    expect(t.commands).not.toContain("ATSP5");
+  });
+
+  it("decodes K-Line (KWP) responses with headers and checksum", async () => {
+    const { d } = await connected({
+      dpn: "A5",
+      responses: { "0100": "SEARCHING...\r86 F1 10 41 00 BE 1F A8 13 C6", "010C": "84 F1 10 41 0C 1A F8 C6" },
+    });
+    await d.initialize();
+    const r = await d.request("010C");
+    expect(r.map((x) => [x.ecu, hex(x.payload)])).toEqual([["10", "41 0C 1A F8"]]);
+  });
+
   it("detects STN chips", async () => {
     const { d } = await connected({
       version: "ELM327 v1.4b",

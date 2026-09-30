@@ -1,11 +1,12 @@
-"""ELM327 v1.5 AT-command emulator (CAN 11-bit / 500 kbps only).
+"""ELM327 v1.5 AT-command emulator: ISO 15765-4 CAN 11/500 and K-Line (ISO 9141-2, ISO 14230 KWP).
 
 Deliberately models the quirks a real driver has to cope with: command echo, CR vs CR/LF,
-`SEARCHING...` on the first request in auto mode, `NO DATA`, `UNABLE TO CONNECT`, `CAN ERROR`,
-and the ELM multi-frame layout (`014` / `0: ..` lines) when headers are off.
+`SEARCHING...` on the first request in auto mode, `BUS INIT: ...OK/ERROR` on K-Line, `NO DATA`,
+`UNABLE TO CONNECT`, `CAN ERROR`, the ELM multi-frame layout (`014` / `0: ..` lines) when headers
+are off, and K-Line message splitting (3 DTC slots per message, sequenced Mode 09 messages).
 
 Not emulated (yet): repeat-last-command on empty line, response-count suffix (`010C1`),
-29-bit headers, non-CAN protocols.
+29-bit headers, J1850. K-Line source address = 0x10 + 8 * (ECU index derived from 0x7E8..0x7EF).
 """
 
 from __future__ import annotations
@@ -20,7 +21,8 @@ VERSION = "ELM327 v1.5"
 DEVICE_DESCRIPTION = "OBDII to RS232 Interpreter"
 FUNCTIONAL_HEADER = 0x7DF
 
-SIM_PROTOCOL = 6  # ISO 15765-4 CAN (11 bit ID, 500 kbaud)
+CAN_PROTOCOL = 6  # ISO 15765-4 CAN (11 bit ID, 500 kbaud)
+KLINE_PROTOCOLS = {3, 4, 5}
 PROTOCOL_NAMES = {
     1: "SAE J1850 PWM",
     2: "SAE J1850 VPW",
@@ -48,6 +50,7 @@ class _Settings:
     auto: bool = True
     protocol: int = 0  # 0 = not yet determined
     header: int = FUNCTIONAL_HEADER
+    kline_initialized: bool = False
 
 
 class Elm327:
@@ -116,6 +119,7 @@ class Elm327:
         p = int(digit, 16)
         self.s.auto = auto or p == 0
         self.s.protocol = 0 if p == 0 else p
+        self.s.kline_initialized = False
         return ["OK"]
 
     # -- OBD requests ---------------------------------------------------------------------
@@ -126,16 +130,25 @@ class Elm327:
         request = bytes.fromhex(c)
         prefix: list[str] = []
 
+        vehicle_protocol = self.backend.protocol
         if self.s.protocol == 0:
-            # Auto mode, not yet connected: search (the simulator only speaks CAN 11/500).
+            # Auto mode, not yet connected: search for the protocol the vehicle speaks.
             prefix = ["SEARCHING..."]
             if not self.backend.bus_active:
                 return prefix + ["UNABLE TO CONNECT"]
-            self.s.protocol = SIM_PROTOCOL
-        elif self.s.protocol != SIM_PROTOCOL:
+            self.s.protocol = vehicle_protocol
+            self.s.kline_initialized = True
+        elif self.s.protocol in KLINE_PROTOCOLS:
+            if not self.s.kline_initialized:
+                if self.s.protocol != vehicle_protocol or not self.backend.bus_active:
+                    return ["BUS INIT: ...ERROR"]
+                self.s.kline_initialized = True
+                prefix = ["BUS INIT: ...OK"]
+        elif self.s.protocol == CAN_PROTOCOL:
+            if vehicle_protocol != CAN_PROTOCOL or not self.backend.bus_active:
+                return ["CAN ERROR"]
+        else:
             return ["UNABLE TO CONNECT"]
-        elif not self.backend.bus_active:
-            return ["CAN ERROR"]
 
         header = None if self.s.header == FUNCTIONAL_HEADER else self.s.header
         responses = self.backend.respond(request, header)
@@ -151,6 +164,8 @@ class Elm327:
 
     def _format(self, response: Response) -> list[str]:
         can_id, payload = response
+        if self.s.protocol in KLINE_PROTOCOLS:
+            return self._format_kline(can_id, payload)
         frames = segment(payload)
         sep = " " if self.s.spaces else ""
         if self.s.headers:
@@ -162,3 +177,40 @@ class Elm327:
             data = f[2:] if i == 0 else f[1:]
             lines.append(f"{i % 16:X}:{sep}{self._hex(data)}")
         return lines
+
+    def _format_kline(self, can_id: int, payload: bytes) -> list[str]:
+        index = can_id - 0x7E8 if 0x7E8 <= can_id <= 0x7EF else 0
+        source = 0x10 + 8 * index
+        lines = []
+        for msg in kline_messages(payload):
+            if not self.s.headers:
+                lines.append(self._hex(msg))
+                continue
+            if self.s.protocol == 3:
+                header = bytes([0x48, 0x6B, source])  # ISO 9141-2
+            else:
+                header = bytes([0x80 | len(msg), 0xF1, source])  # ISO 14230 format byte with length
+            frame = header + msg
+            lines.append(self._hex(frame + bytes([sum(frame) & 0xFF])))
+        return lines
+
+
+def kline_messages(payload: bytes) -> list[bytes]:
+    """Splits a CAN-style response payload into K-Line messages (at most 7 data bytes each)."""
+    sid = payload[0]
+    if sid in (0x43, 0x47, 0x4A):
+        # CAN form: <sid> <count> <pairs>; K-Line: 3 DTC slots per message, 00 00 padded, no count.
+        pairs = [payload[i : i + 2] for i in range(2, len(payload), 2)] or []
+        messages = []
+        for i in range(0, max(len(pairs), 1), 3):
+            chunk = b"".join(pairs[i : i + 3])
+            messages.append(bytes([sid]) + chunk + bytes(6 - len(chunk)))
+        return messages
+    if sid == 0x49 and len(payload) > 7 and payload[1] != 0x00:
+        # CAN form: 49 <pid> <NODI> <data>; K-Line: 49 <pid> <seq> <4 bytes>, sequence from 1.
+        pid, data = payload[1], payload[3:]
+        pad = (-len(data)) % 4
+        # VIN is NUL padded in front (17 -> 20 bytes); other items at the end.
+        data = bytes(pad) + data if pid == 0x02 else data + bytes(pad)
+        return [bytes([0x49, pid, seq]) + data[(seq - 1) * 4 : seq * 4] for seq in range(1, len(data) // 4 + 1)]
+    return [payload]
