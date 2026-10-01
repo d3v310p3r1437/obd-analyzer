@@ -1,0 +1,124 @@
+# P0Axx — гибрид систем (өндөр хүчдэл)
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
+
+- code: P0A7F
+  system: powertrain
+  title:
+    mn: Гибрид батарейн элэгдэл
+    en: Hybrid Battery Pack Deterioration
+  description:
+    mn: Гибрид батарейн блокуудын хүчдэл тэгш бус болж, чадал буурсан. Түлш их зарцуулж, хүч сулрах боломжтой.
+      Өндөр хүчдэлтэй тул өөрөө задлахыг хориглоно.
+  severity: 2
+  drive_ok: caution
+  safety_topic: high_voltage
+  professional_required: true
+  common_causes:
+    - text:
+        mn: Батарейн нэг буюу хэд хэдэн блок хуучирсан
+      likelihood: high
+    - text:
+        mn: Батарейн хөргөлтийн сэнс/шүүр тоосоор бөглөрсөн
+      likelihood: medium
+    - text:
+        mn: Блокийн холбоосын шураг исэлдсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Live data-гаар гибрид батарейн блокуудын хүчдэлийн зөрүүг харах (апп-ын гибрид шинжилгээ)
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Батарейн хөргөлтийн сэнс, агаарын шүүрийг шалгах (арын суудлын доор)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Өндөр хүчдэлийн системийг зөвхөн мэргэжлийн засварчнаар шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0A80
+  system: powertrain
+  title:
+    mn: Гибрид батарейг солих шаардлагатай
+    en: Replace Hybrid Battery Pack
+  description:
+    mn:
+      Гибрид батарейн блокуудын хүчдэлийн зөрүү хэт ихэссэн. Удахгүй машин хүчгүй горимд орж эсвэл явахаа болих
+      эрсдэлтэй. Өндөр хүчдэлтэй тул зөвхөн мэргэжлийн засварчин засна.
+  severity: 2
+  drive_ok: caution
+  safety_topic: high_voltage
+  professional_required: true
+  common_causes:
+    - text:
+        mn: Батарейн блок(ууд) муудсан
+      likelihood: high
+    - text:
+        mn: Хөргөлтийн сэнс бөглөрч батарей хэт халсан
+      likelihood: medium
+    - text:
+        mn: Блокийн холбоос исэлдсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Live data-гаар гибрид батарейн блокуудын хүчдэлийн зөрүүг харах (апп-ын гибрид шинжилгээ)
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Батарейн хөргөлтийн сэнс, агаарын шүүрийг шалгах (арын суудлын доор)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Өндөр хүчдэлийн системийг зөвхөн мэргэжлийн засварчнаар шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0AA6
+  system: powertrain
+  title:
+    mn: Гибрид батарейн хүчдэлийн тусгаарлалтын алдаа
+    en: Hybrid Battery Voltage System Isolation Fault
+  description:
+    mn: Өндөр хүчдэлийн систем ба кузов хоорондын тусгаарлалт алдагдсан — цахилгаанд цохиулах аюултай. Машинаа
+      зогсоож, өндөр хүчдэлийн хэсэгт бүү хүр. Зөвхөн мэргэжлийн засварчинд хандана уу.
+  severity: 3
+  drive_ok: no
+  safety_topic: high_voltage
+  professional_required: true
+  common_causes:
+    - text:
+        mn: Кондиционерийн цахилгаан компрессорын тусгаарлалт муудсан
+      likelihood: high
+    - text:
+        mn: Инвертер/мотор-генераторын тусгаарлалт гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Батарейн блок гоожиж, чийг орсон
+      likelihood: medium
+  checks:
+    - step:
+        mn: Машиныг ашиглахаа зогсоож, мэргэжлийн засварчинд хандах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Тусгаарлалтын тестерээр (megger) өндөр хүчдэлийн бүрэлдэхүүнийг шалгуулах
+      difficulty: hard
+      tools:
+        - тусгаарлалтын тестер
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft

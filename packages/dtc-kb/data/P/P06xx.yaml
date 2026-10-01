@@ -1,0 +1,765 @@
+# P06xx — удирдлагын блок ба гаралтын хэлхээ
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
+
+- code: P0600
+  system: powertrain
+  title:
+    mn: Цуваа холбооны холбоос
+    en: Serial Communication Link
+  description:
+    mn: Удирдлагын блокийн модулиуд хоорондын холбоонд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл асахгүй
+      байх боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0601
+  system: powertrain
+  title:
+    mn: Удирдлагын блокийн санах ойн шалгах нийлбэрийн алдаа
+    en: Internal Control Module Memory Checksum Error
+  description:
+    mn: Удирдлагын блокийн санах ойн програмд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл асахгүй байх
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0602
+  system: powertrain
+  title:
+    mn: Удирдлагын блокийн програмчлалын алдаа
+    en: Control Module Programming Error
+  description:
+    mn: Удирдлагын блокийн програмчлалд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл асахгүй байх боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0603
+  system: powertrain
+  title:
+    mn: Удирдлагын блокийн хадгалах санах ойн (KAM) алдаа
+    en: Internal Control Module Keep Alive Memory (KAM) Error
+  description:
+    mn:
+      Удирдлагын блокийн суралцсан утгуудыг хадгалах санах ойд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл
+      асахгүй байх боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0604
+  system: powertrain
+  title:
+    mn: Удирдлагын блокийн RAM-ын алдаа
+    en: Internal Control Module Random Access Memory (RAM) Error
+  description:
+    mn: Удирдлагын блокийн шуурхай санах ойд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл асахгүй байх
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0605
+  system: powertrain
+  title:
+    mn: Удирдлагын блокийн ROM-ын алдаа
+    en: Internal Control Module Read Only Memory (ROM) Error
+  description:
+    mn: Удирдлагын блокийн байнгын санах ойд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл асахгүй байх
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0606
+  system: powertrain
+  title:
+    mn: Удирдлагын блокийн процессор
+    en: Control Module Processor
+  description:
+    mn:
+      Удирдлагын блокийн процессорын ажиллагаанд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл асахгүй байх
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0607
+  system: powertrain
+  title:
+    mn: Удирдлагын блокийн гүйцэтгэл
+    en: Control Module Performance
+  description:
+    mn: Удирдлагын блокийн дотоод гүйцэтгэлд алдаа илэрсэн. Хөдөлгүүр тасалдах, унтрах эсвэл асахгүй байх
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын блокийн тэжээл, газардуулгын холболт муу
+      likelihood: high
+    - text:
+        mn: Батарейн хүчдэл унаснаас түр зуурын алдаа гарсан
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блок (ECU) дотооддоо гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарей, клемм, газардуулгын утсыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Кодыг арилгаад дахин гарч байгаа эсэхийг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: ECU-ийн тэжээл, газардуулгын хүчдэлийн уналтыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: ECU-г програм шинэчлэх эсвэл солуулах (мэргэжлийн газар)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0615
+  system: powertrain
+  title:
+    mn: Стартерын релений хэлхээ
+    en: Starter Relay Circuit
+  description:
+    mn: Стартерын релений удирдлагын хэлхээнд алдаа илэрсэн. Машин асахгүй байж болно.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Стартерын реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: P/N унтраалга гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Релений холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа стартерын релег солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0620
+  system: powertrain
+  title:
+    mn: Генераторын удирдлагын хэлхээ
+    en: Generator Control Circuit
+  description:
+    mn: Генераторын удирдлагын хэлхээнд алдаа илэрсэн. Батарей цэнэглэгдэхгүй, машин замд унтрах эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Генератор гэмтсэн (зохицуулагч, сойз)
+      likelihood: high
+    - text:
+        mn: Генераторын утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Генераторын оосор суларсан, хальтирч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарейн клеммийг цэвэрлэж чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: "Хөдөлгүүр асаалттай үед батарейн хүчдэлийг хэмжих: 13.5–14.7 В байх ёстой"
+      difficulty: easy
+      tools:
+        - мультиметр
+    - step:
+        mn: Батарейн ачааллын туршилт хийх
+      difficulty: medium
+      tools:
+        - батарейн тестер
+    - step:
+        mn: Генераторыг шалгуулах/солих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0622
+  system: powertrain
+  title:
+    mn: Генераторын соронзон орны "F" удирдлагын хэлхээ
+    en: Generator Field "F" Control Circuit
+  description:
+    mn: Генераторын соронзон орны удирдлагын хэлхээнд алдаа илэрсэн. Батарей цэнэглэгдэхгүй байж болно.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Генератор гэмтсэн (зохицуулагч, сойз)
+      likelihood: high
+    - text:
+        mn: Генераторын утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Генераторын оосор суларсан, хальтирч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарейн клеммийг цэвэрлэж чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: "Хөдөлгүүр асаалттай үед батарейн хүчдэлийг хэмжих: 13.5–14.7 В байх ёстой"
+      difficulty: easy
+      tools:
+        - мультиметр
+    - step:
+        mn: Батарейн ачааллын туршилт хийх
+      difficulty: medium
+      tools:
+        - батарейн тестер
+    - step:
+        mn: Генераторыг шалгуулах/солих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0627
+  system: powertrain
+  title:
+    mn: Түлшний насос A-ийн удирдлагын хэлхээ / тасарсан
+    en: Fuel Pump "A" Control Circuit/Open
+  description:
+    mn: Түлшний насосны удирдлагын хэлхээ тасарсан. Насос ажиллахгүй бол хөдөлгүүр асахгүй эсвэл замд унтарна.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Түлшний насосны реле/удирдлагын модуль гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Түлшний насос гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Түлхүүр асаахад насос дуугарч байгааг сонсох
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Насосны тэжээлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0641
+  system: powertrain
+  title:
+    mn: Мэдрэгчийн жишиг хүчдэл A-ийн хэлхээ / тасарсан
+    en: Sensor Reference Voltage "A" Circuit/Open
+  description:
+    mn:
+      Мэдрэгчүүдэд өгдөг 5 В-ын жишиг хүчдэл A хэвийн бус байна. Энэ шугамаар тэжээгддэг хэд хэдэн мэдрэгч зэрэг
+      алдаа өгнө.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Мэдрэгчүүдийн аль нэг нь 5 В-ын шугамыг газардуулгад богиносгож байна
+      likelihood: high
+    - text:
+        mn: 5 В-ын шугамын утас гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн 5 В-ын тэжээл гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хамт гарсан бусад кодуудыг харж ижил 5 В шугамтай мэдрэгчүүдийг тодорхойлох
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчүүдийг нэг нэгээр нь салгаж 5 В сэргэх эсэхийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Утасны богиносголыг хайх
+      difficulty: hard
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0651
+  system: powertrain
+  title:
+    mn: Мэдрэгчийн жишиг хүчдэл B-ийн хэлхээ / тасарсан
+    en: Sensor Reference Voltage "B" Circuit/Open
+  description:
+    mn:
+      Мэдрэгчүүдэд өгдөг 5 В-ын жишиг хүчдэл B хэвийн бус байна. Энэ шугамаар тэжээгддэг хэд хэдэн мэдрэгч зэрэг
+      алдаа өгнө.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Мэдрэгчүүдийн аль нэг нь 5 В-ын шугамыг газардуулгад богиносгож байна
+      likelihood: high
+    - text:
+        mn: 5 В-ын шугамын утас гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн 5 В-ын тэжээл гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хамт гарсан бусад кодуудыг харж ижил 5 В шугамтай мэдрэгчүүдийг тодорхойлох
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчүүдийг нэг нэгээр нь салгаж 5 В сэргэх эсэхийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Утасны богиносголыг хайх
+      difficulty: hard
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0657
+  system: powertrain
+  title:
+    mn: Идэвхжүүлэгчийн тэжээлийн хүчдэл A-ийн хэлхээ / тасарсан
+    en: Actuator Supply Voltage "A" Circuit/Open
+  description:
+    mn: Идэвхжүүлэгчдэд (соленоид, реле) тэжээл өгөх хэлхээнд алдаа илэрсэн.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Гал хамгаалагч шатсан
+      likelihood: high
+    - text:
+        mn: Тэжээлийн реле гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Утасны богиносгол
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Тэжээлийн релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Тэжээлийн шугамын хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0685
+  system: powertrain
+  title:
+    mn: ECM/PCM-ийн тэжээлийн релений удирдлагын хэлхээ / тасарсан
+    en: ECM/PCM Power Relay Control Circuit/Open
+  description:
+    mn: Удирдлагын блокийн тэжээлийн релений хэлхээнд алдаа илэрсэн. Хөдөлгүүр асахгүй эсвэл унтарсны дараа
+      батарей суух боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тэжээлийн реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Батарейн хүчдэл бага
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Релег ижил төрлийн релетэй сольж шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Релений удирдлагын хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0691
+  system: powertrain
+  title:
+    mn: Хөргөлтийн сэнс 1-ийн удирдлагын хэлхээ бага
+    en: Fan 1 Control Circuit Low
+  description:
+    mn: Радиаторын сэнсний удирдлагын хэлхээнд алдаа илэрсэн. Сэнс ажиллахгүй бол хотын түгжрэлд хөдөлгүүр хэт
+      халах эрсдэлтэй — температурын заалтыг ажиглана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Сэнсний реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Гал хамгаалагч шатсан эсвэл утас гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Сэнсний мотор гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр халах эсвэл кондиционер асаах үед сэнс эргэж байгаа эсэхийг харах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Сэнсний моторт шууд 12 В өгч шалгах
+      difficulty: medium
+      tools:
+        - туршилтын утас
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа сэнсний релег солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0692
+  system: powertrain
+  title:
+    mn: Хөргөлтийн сэнс 1-ийн удирдлагын хэлхээ өндөр
+    en: Fan 1 Control Circuit High
+  description:
+    mn: Радиаторын сэнсний удирдлагын хэлхээнд алдаа илэрсэн. Сэнс ажиллахгүй бол хотын түгжрэлд хөдөлгүүр хэт
+      халах эрсдэлтэй — температурын заалтыг ажиглана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Сэнсний реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Гал хамгаалагч шатсан эсвэл утас гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Сэнсний мотор гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр халах эсвэл кондиционер асаах үед сэнс эргэж байгаа эсэхийг харах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Сэнсний моторт шууд 12 В өгч шалгах
+      difficulty: medium
+      tools:
+        - туршилтын утас
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа сэнсний релег солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft

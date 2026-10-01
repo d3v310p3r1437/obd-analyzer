@@ -1,41 +1,1511 @@
-# P04xx — утаа ялгаруулалтын хяналт.
-# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаагүй (P1-10).
+# P04xx — утаа ялгаруулалтын хяналт (EGR, катализатор, EVAP), сэнс
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
 
+- code: P0400
+  system: powertrain
+  title:
+    mn: EGR A-ийн урсгалын алдаа
+    en: Exhaust Gas Recirculation "A" Flow
+  description:
+    mn: Яндангийн хийн эргэлтийн (EGR) урсгал хэвийн бус байна. NOx утаа ихсэж, тогшилт үүсэх боломжтой.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: EGR хавхлага, суваг тортгоор бөглөрсөн
+      likelihood: high
+    - text:
+        mn: EGR хавхлага гацсан
+      likelihood: medium
+    - text:
+        mn: Вакуумын хоолой/соленоид гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: EGR хавхлагын холбогч, вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EGR-ийн тушаасан ба бодит байрлалыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: EGR хавхлага, сувгийг тайлж тортгоос цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EGR хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0401
+  system: powertrain
+  title:
+    mn: EGR A-ийн урсгал хангалтгүй
+    en: Exhaust Gas Recirculation "A" Flow Insufficient Detected
+  description:
+    mn: EGR-ийн урсгал хэт бага байна. Ачаалалтай үед тогшилт (детонаци) үүсэж, NOx утаа ихсэх боломжтой.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: EGR суваг, хавхлага тортгоор бөглөрсөн
+      likelihood: high
+    - text:
+        mn: EGR хавхлага хаалттай гацсан
+      likelihood: medium
+    - text:
+        mn: Вакуумын хоолой/соленоид гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: EGR хавхлагын холбогч, вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EGR-ийн тушаасан ба бодит байрлалыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: EGR хавхлага, сувгийг тайлж тортгоос цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EGR хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0402
+  system: powertrain
+  title:
+    mn: EGR A-ийн урсгал хэт их
+    en: Exhaust Gas Recirculation "A" Flow Excessive Detected
+  description:
+    mn: EGR хэт их нээгдэж байна. Сул эргэлт тогтворгүй болж, хөдөлгүүр унтрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: EGR хавхлага нээлттэй гацсан (тортог)
+      likelihood: high
+    - text:
+        mn: EGR соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: EGR байрлалын мэдрэгч буруу утгатай
+      likelihood: low
+  checks:
+    - step:
+        mn: EGR хавхлагын холбогч, вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EGR-ийн тушаасан ба бодит байрлалыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: EGR хавхлага, сувгийг тайлж тортгоос цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EGR хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0403
+  system: powertrain
+  title:
+    mn: EGR A-ийн удирдлагын хэлхээ
+    en: Exhaust Gas Recirculation "A" Control Circuit
+  description:
+    mn: EGR хавхлагын цахилгаан удирдлагын хэлхээнд алдаа илэрсэн.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: EGR хавхлага/соленоидын ороомог гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: EGR хавхлагын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EGR хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0404
+  system: powertrain
+  title:
+    mn: EGR A-ийн удирдлагын хүрээ/гүйцэтгэл
+    en: Exhaust Gas Recirculation "A" Control Circuit Range/Performance
+  description:
+    mn: EGR хавхлага тушаасан байрлалд хүрэхгүй байна. Ихэвчлэн тортогт гацсан байдаг.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: EGR хавхлага тортгоор гацсан
+      likelihood: high
+    - text:
+        mn: Байрлалын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Утасны асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn: EGR хавхлагын холбогч, вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EGR-ийн тушаасан ба бодит байрлалыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: EGR хавхлага, сувгийг тайлж тортгоос цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EGR хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0405
+  system: powertrain
+  title:
+    mn: EGR мэдрэгч A — хэлхээний дохио хэт бага
+    en: Exhaust Gas Recirculation Sensor "A" Circuit Low
+  description:
+    mn: Удирдлагын блок EGR хавхлагын байрлалын мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. EGR
+      системийн хяналт алдагдаж, утаа ихсэх, сул эргэлт тогтворгүй болох боломжтой.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: EGR мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn: EGR хавхлагын байрлалын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EGR байрлалын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EGR хавхлагыг (мэдрэгч нь ихэвчлэн хавхлагатай нэг) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0406
+  system: powertrain
+  title:
+    mn: EGR мэдрэгч A — хэлхээний дохио хэт өндөр
+    en: Exhaust Gas Recirculation Sensor "A" Circuit High
+  description:
+    mn: Удирдлагын блок EGR хавхлагын байрлалын мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. EGR
+      системийн хяналт алдагдаж, утаа ихсэх, сул эргэлт тогтворгүй болох боломжтой.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: EGR мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn: EGR хавхлагын байрлалын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EGR байрлалын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EGR хавхлагыг (мэдрэгч нь ихэвчлэн хавхлагатай нэг) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0410
+  system: powertrain
+  title:
+    mn: Хоёрдогч агаар шахах систем
+    en: Secondary Air Injection System
+  description:
+    mn: Хүйтэн асаалтын үед яндан руу агаар шахах систем зөв ажиллахгүй байна. Жолоодлогод нөлөөгүй ч утаа ихсэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Агаарын насос гэмтсэн (ихэвчлэн ус орсноос)
+      likelihood: high
+    - text:
+        mn: Шалгах хавхлага гацсан
+      likelihood: medium
+    - text:
+        mn: Реле/гал хамгаалагч
+      likelihood: low
+  checks:
+    - step:
+        mn: Хоёрдогч агаарын насосны гал хамгаалагч, релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хүйтэн асаалтын үед насос ажиллаж байгаа эсэхийг сонсох
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Шалгах хавхлага, хоолойг шалгах (ус орж гэмтсэн байж болно)
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0411
+  system: powertrain
+  title:
+    mn: Хоёрдогч агаар шахах — урсгал буруу
+    en: Secondary Air Injection System Incorrect Flow Detected
+  description:
+    mn: Хоёрдогч агаарын урсгал хүлээгдэж буй хэмжээнд хүрэхгүй байна.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Шалгах хавхлага бөглөрсөн эсвэл гацсан
+      likelihood: high
+    - text:
+        mn: Насос сул
+      likelihood: medium
+    - text:
+        mn: Хоолой хагарсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Хоёрдогч агаарын насосны гал хамгаалагч, релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хүйтэн асаалтын үед насос ажиллаж байгаа эсэхийг сонсох
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Шалгах хавхлага, хоолойг шалгах (ус орж гэмтсэн байж болно)
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0412
+  system: powertrain
+  title:
+    mn: Хоёрдогч агаарын шилжүүлэх хавхлага A-ийн хэлхээ
+    en: Secondary Air Injection System Switching Valve "A" Circuit
+  description:
+    mn: Хоёрдогч агаарын хавхлагын цахилгаан хэлхээнд алдаа илэрсэн.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Хавхлагын соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хавхлагын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
 - code: P0420
   system: powertrain
   title:
     mn: Катализаторын үр ашиг босгоос доогуур (эгнээ 1)
     en: Catalyst system efficiency below threshold (bank 1)
   description:
-    mn: >-
-      Катализаторын өмнөх ба дараах хүчилтөрөгчийн мэдрэгчийн дохиог харьцуулахад катализатор
-      хортой хийг хангалттай цэвэрлэхгүй байна. Шууд аюулгүй байдлын асуудал биш ч утаа ихэсч,
-      техникийн үзлэгт тэнцэхгүй байж болно.
+    mn: Катализаторын өмнөх ба дараах хүчилтөрөгчийн мэдрэгчийн дохиог харьцуулахад катализатор хортой хийг
+      хангалттай цэвэрлэхгүй байна. Шууд аюулгүй байдлын асуудал биш ч утаа ихэсч, техникийн үзлэгт тэнцэхгүй
+      байж болно.
   severity: 1
-  drive_ok: "yes"
+  drive_ok: yes
   common_causes:
-    - text: { mn: "Катализатор хуучирч идэвх нь буурсан" }
+    - text:
+        mn: Катализатор хуучирч идэвх нь буурсан
       likelihood: high
-    - text: { mn: "Катализаторын дараах хүчилтөрөгчийн мэдрэгч гэмтсэн" }
+    - text:
+        mn: Катализаторын дараах хүчилтөрөгчийн мэдрэгч гэмтсэн
       likelihood: medium
-    - text: { mn: "Катализаторын орчимд яндангийн хий алдаж байна" }
+    - text:
+        mn: Катализаторын орчимд яндангийн хий алдаж байна
       likelihood: medium
-    - text: { mn: "Өмнө нь удаан хугацаанд тэсрэлт алдагдаж, хольц баян байснаас катализатор гэмтсэн" }
+    - text:
+        mn: Өмнө нь удаан хугацаанд тэсрэлт алдагдаж, хольц баян байснаас катализатор гэмтсэн
       likelihood: low
   checks:
-    - step: { mn: "Бусад алдааны код (misfire, хольц)-ыг эхэлж засах — тэдгээр нь катализаторыг гэмтээдэг" }
+    - step:
+        mn: Бусад алдааны код (misfire, хольц)-ыг эхэлж засах — тэдгээр нь катализаторыг гэмтээдэг
       difficulty: easy
-      tools: [OBD адаптер]
-    - step: { mn: "Яндангийн хоолой, холболтын хий алдалтыг шалгах" }
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Яндангийн хоолой, холболтын хий алдалтыг шалгах
       difficulty: easy
-      tools: [гар чийдэн]
-    - step: { mn: "Live data-гаар хоёр мэдрэгчийг харьцуулах: дараах мэдрэгч тогтвортой байх ёстой" }
+      tools:
+        - гар чийдэн
+    - step:
+        mn: "Live data-гаар хоёр мэдрэгчийг харьцуулах: дараах мэдрэгч тогтвортой байх ёстой"
       difficulty: medium
-      tools: [OBD адаптер]
-    - step: { mn: "Катализаторыг солих" }
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Катализаторыг солих
       difficulty: hard
-      tools: [өргүүр, түлхүүрийн иж бүрдэл]
+      tools:
+        - өргүүр
+        - түлхүүрийн иж бүрдэл
   sources:
     - title: SAE J2012 — кодын стандарт нэршил
       note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн.
-  review: { status: draft }
+  review:
+    status: draft
+- code: P0421
+  system: powertrain
+  title:
+    mn: Халаах катализаторын үр ашиг босгоос доогуур (эгнээ 1)
+    en: Warm Up Catalyst Efficiency Below Threshold (Bank 1)
+  description:
+    mn: Хөдөлгүүрийн ойролцоох жижиг (халаах) катализаторын үр ашиг буурсан. Утаа ихэснэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Катализатор хуучирч идэвх нь буурсан
+      likelihood: high
+    - text:
+        mn: Катализаторын дараах хүчилтөрөгчийн мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Яндангийн хий алдаж байна
+      likelihood: medium
+  checks:
+    - step:
+        mn: Бусад алдааны код (misfire, хольц)-ыг эхэлж засах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Яндангийн хий алдалтыг шалгах
+      difficulty: easy
+      tools:
+        - гар чийдэн
+    - step:
+        mn: Live data-гаар катализаторын өмнөх ба дараах мэдрэгчийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Катализаторыг солих
+      difficulty: hard
+      tools:
+        - өргүүр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0430
+  system: powertrain
+  title:
+    mn: Катализаторын үр ашиг босгоос доогуур (эгнээ 2)
+    en: Catalyst System Efficiency Below Threshold (Bank 2)
+  description:
+    mn: 2-р эгнээний катализатор хортой хийг хангалттай цэвэрлэхгүй байна. Шууд аюулгүй байдлын асуудал биш ч
+      техникийн үзлэгт тэнцэхгүй байж болно.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Катализатор хуучирч идэвх нь буурсан
+      likelihood: high
+    - text:
+        mn: Катализаторын дараах хүчилтөрөгчийн мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Яндангийн хий алдаж байна
+      likelihood: medium
+  checks:
+    - step:
+        mn: Бусад алдааны код (misfire, хольц)-ыг эхэлж засах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Яндангийн хий алдалтыг шалгах
+      difficulty: easy
+      tools:
+        - гар чийдэн
+    - step:
+        mn: Live data-гаар катализаторын өмнөх ба дараах мэдрэгчийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Катализаторыг солих
+      difficulty: hard
+      tools:
+        - өргүүр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0440
+  system: powertrain
+  title:
+    mn: Түлшний уурын (EVAP) систем
+    en: Evaporative Emission System
+  description:
+    mn: Түлшний уурын системд алдаа илэрсэн. Жолоодлогод нөлөөгүй ч түлшний үнэр гарч, утаа ихсэж болно.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Түлшний савны таг сул, жийргэвч нь хагарсан
+      likelihood: high
+    - text:
+        mn: EVAP хоолой хагарсан, холболт суларсан
+      likelihood: medium
+    - text:
+        mn: Цэвэрлэгээ/агааржуулах хавхлага бүрэн хаагдахгүй байна
+      likelihood: medium
+    - text:
+        mn: Нүүрсэн шүүлтүүр (canister) гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний савны тагийг шалгаж, "тас" дуу гартал чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: EVAP хоолой, холболтыг нүдээр шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Утааны машинаар (smoke test) алдалтыг хайх
+      difficulty: medium
+      tools:
+        - утааны машин
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0441
+  system: powertrain
+  title:
+    mn: EVAP-ийн цэвэрлэгээний урсгал буруу
+    en: Evaporative Emission System Incorrect Purge Flow
+  description:
+    mn: Түлшний уурыг хөдөлгүүр рүү соруулах урсгал хүлээгдэж буй хэмжээнд хүрэхгүй байна.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Цэвэрлэгээний хавхлага гацсан
+      likelihood: high
+    - text:
+        mn: Хоолой бөглөрсөн эсвэл хагарсан
+      likelihood: medium
+    - text:
+        mn: Нүүрсэн шүүлтүүр бөглөрсөн
+      likelihood: low
+  checks:
+    - step:
+        mn: Цэвэрлэгээний хавхлагын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хавхлагыг тайлж хөдөлгүүр унтраастай үед хаалттай байгаа эсэхийг шалгах (үлээж үзэх)
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0442
+  system: powertrain
+  title:
+    mn: EVAP системд жижиг алдалт илэрсэн
+    en: Evaporative Emission System Leak Detected (Small Leak)
+  description:
+    mn: Түлшний уурын системд жижиг алдалт байна. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Түлшний савны таг сул, жийргэвч нь хагарсан
+      likelihood: high
+    - text:
+        mn: EVAP хоолой хагарсан, холболт суларсан
+      likelihood: medium
+    - text:
+        mn: Цэвэрлэгээ/агааржуулах хавхлага бүрэн хаагдахгүй байна
+      likelihood: medium
+    - text:
+        mn: Нүүрсэн шүүлтүүр (canister) гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний савны тагийг шалгаж, "тас" дуу гартал чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: EVAP хоолой, холболтыг нүдээр шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Утааны машинаар (smoke test) алдалтыг хайх
+      difficulty: medium
+      tools:
+        - утааны машин
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0443
+  system: powertrain
+  title:
+    mn: EVAP цэвэрлэгээний хавхлагын хэлхээ
+    en: Evaporative Emission System Purge Control Valve Circuit
+  description:
+    mn: Цэвэрлэгээний хавхлагын цахилгаан хэлхээнд алдаа илэрсэн.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Хавхлагын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн гаралт
+      likelihood: low
+  checks:
+    - step:
+        mn: Цэвэрлэгээний хавхлагын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хавхлагыг тайлж хөдөлгүүр унтраастай үед хаалттай байгаа эсэхийг шалгах (үлээж үзэх)
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0446
+  system: powertrain
+  title:
+    mn: EVAP агааржуулах хавхлагын хэлхээ
+    en: Evaporative Emission System Vent Control Circuit
+  description:
+    mn: Агааржуулах хавхлага тушаалд хариу өгөхгүй байна. Түлш хийхэд сав дүүрэхэд хэцүү болж болно.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Агааржуулах хавхлага гацсан (шороо, ус)
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Агааржуулах хавхлагын холбогч, шүүрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0449
+  system: powertrain
+  title:
+    mn: EVAP агааржуулах хавхлага/соленоидын хэлхээ
+    en: Evaporative Emission System Vent Valve/Solenoid Circuit
+  description:
+    mn: Агааржуулах соленоидын цахилгаан хэлхээнд алдаа илэрсэн.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Соленоидын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0450
+  system: powertrain
+  title:
+    mn: Түлшний уурын системийн (EVAP) даралтын мэдрэгч — хэлхээний алдаа
+    en: Evaporative Emission System Pressure Sensor/Switch Circuit
+  description:
+    mn: Удирдлагын блок түлшний уурын системийн (EVAP) даралтын мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Түлшний уурын алдагдлын шалгалт хийгдэхгүй. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: EVAP даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Түлшний уурын системийн (EVAP) даралтын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EVAP даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EVAP даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0451
+  system: powertrain
+  title:
+    mn: Түлшний уурын системийн (EVAP) даралтын мэдрэгч — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Evaporative Emission System Pressure Sensor/Switch Circuit Range/Performance
+  description:
+    mn: Удирдлагын блок түлшний уурын системийн (EVAP) даралтын мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Түлшний уурын алдагдлын шалгалт хийгдэхгүй. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: EVAP даралтын мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Түлшний уурын системийн (EVAP) даралтын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EVAP даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EVAP даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0452
+  system: powertrain
+  title:
+    mn: Түлшний уурын системийн (EVAP) даралтын мэдрэгч — хэлхээний дохио хэт бага
+    en: Evaporative Emission System Pressure Sensor/Switch Circuit Low
+  description:
+    mn: Удирдлагын блок түлшний уурын системийн (EVAP) даралтын мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Түлшний уурын алдагдлын шалгалт хийгдэхгүй. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: EVAP даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Түлшний уурын системийн (EVAP) даралтын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EVAP даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EVAP даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0453
+  system: powertrain
+  title:
+    mn: Түлшний уурын системийн (EVAP) даралтын мэдрэгч — хэлхээний дохио хэт өндөр
+    en: Evaporative Emission System Pressure Sensor/Switch Circuit High
+  description:
+    mn: Удирдлагын блок түлшний уурын системийн (EVAP) даралтын мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Түлшний уурын алдагдлын шалгалт хийгдэхгүй. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: EVAP даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Түлшний уурын системийн (EVAP) даралтын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар EVAP даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа EVAP даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0455
+  system: powertrain
+  title:
+    mn: EVAP системд том алдалт илэрсэн
+    en: Evaporative Emission System Leak Detected (Large Leak)
+  description:
+    mn: Түлшний уурын системд том алдалт байна — ихэнхдээ савны таг. Түлшний үнэр мэдрэгдвэл шугамыг шалгуулна уу.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Түлшний савны таг сул, жийргэвч нь хагарсан
+      likelihood: high
+    - text:
+        mn: EVAP хоолой хагарсан, холболт суларсан
+      likelihood: medium
+    - text:
+        mn: Цэвэрлэгээ/агааржуулах хавхлага бүрэн хаагдахгүй байна
+      likelihood: medium
+    - text:
+        mn: Нүүрсэн шүүлтүүр (canister) гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний савны тагийг шалгаж, "тас" дуу гартал чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: EVAP хоолой, холболтыг нүдээр шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Утааны машинаар (smoke test) алдалтыг хайх
+      difficulty: medium
+      tools:
+        - утааны машин
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0456
+  system: powertrain
+  title:
+    mn: EVAP системд маш жижиг алдалт илэрсэн
+    en: Evaporative Emission System Leak Detected (Very Small Leak)
+  description:
+    mn: Түлшний уурын системд маш жижиг алдалт байна. Олоход хэцүү ч жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Түлшний савны таг сул, жийргэвч нь хагарсан
+      likelihood: high
+    - text:
+        mn: EVAP хоолой хагарсан, холболт суларсан
+      likelihood: medium
+    - text:
+        mn: Цэвэрлэгээ/агааржуулах хавхлага бүрэн хаагдахгүй байна
+      likelihood: medium
+    - text:
+        mn: Нүүрсэн шүүлтүүр (canister) гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний савны тагийг шалгаж, "тас" дуу гартал чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: EVAP хоолой, холболтыг нүдээр шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Утааны машинаар (smoke test) алдалтыг хайх
+      difficulty: medium
+      tools:
+        - утааны машин
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0457
+  system: powertrain
+  title:
+    mn: EVAP алдалт — түлшний савны таг сул/байхгүй
+    en: Evaporative Emission System Leak Detected (Fuel Cap Loose/Off)
+  description:
+    mn: Түлш хийсний дараа савны таг сайн хаагдаагүй байна. Тагийг чангалсны дараа хэдэн өдөр явахад ихэвчлэн
+      өөрөө арилна.
+  severity: 0
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Түлшний савны таг сул эсвэл байхгүй
+      likelihood: high
+    - text:
+        mn: Тагны жийргэвч хагарсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Тагийг шалгаж чангалах, шаардлагатай бол солих
+      difficulty: easy
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0460
+  system: powertrain
+  title:
+    mn: Түлшний түвшний мэдрэгч A — хэлхээний алдаа
+    en: Fuel Level Sensor "A" Circuit
+  description:
+    mn:
+      Удирдлагын блок түлшний түвшний мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Түлшний заалт буруу
+      байж болох тул түлш дуусахаас сэрэмжлэн, км-ээр тооцож явна уу.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Түлшний түвшний мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний түвшний мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар түлшний түвшний (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа түлшний түвшний мэдрэгчийг (ихэвчлэн насостой нэг блок) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0461
+  system: powertrain
+  title:
+    mn: Түлшний түвшний мэдрэгч A — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Fuel Level Sensor "A" Circuit Range/Performance
+  description:
+    mn:
+      Удирдлагын блок түлшний түвшний мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Түлшний заалт буруу
+      байж болох тул түлш дуусахаас сэрэмжлэн, км-ээр тооцож явна уу.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Түлшний түвшний мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Мэдрэгчийн хөвүүр гацсан эсвэл реостатын зам элэгдсэн
+      likelihood: medium
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний түвшний мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар түлшний түвшний (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа түлшний түвшний мэдрэгчийг (ихэвчлэн насостой нэг блок) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0462
+  system: powertrain
+  title:
+    mn: Түлшний түвшний мэдрэгч A — хэлхээний дохио хэт бага
+    en: Fuel Level Sensor "A" Circuit Low
+  description:
+    mn:
+      Удирдлагын блок түлшний түвшний мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Түлшний заалт буруу
+      байж болох тул түлш дуусахаас сэрэмжлэн, км-ээр тооцож явна уу.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: Түлшний түвшний мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний түвшний мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар түлшний түвшний (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа түлшний түвшний мэдрэгчийг (ихэвчлэн насостой нэг блок) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0463
+  system: powertrain
+  title:
+    mn: Түлшний түвшний мэдрэгч A — хэлхээний дохио хэт өндөр
+    en: Fuel Level Sensor "A" Circuit High
+  description:
+    mn:
+      Удирдлагын блок түлшний түвшний мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Түлшний заалт буруу
+      байж болох тул түлш дуусахаас сэрэмжлэн, км-ээр тооцож явна уу.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Түлшний түвшний мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний түвшний мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар түлшний түвшний (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа түлшний түвшний мэдрэгчийг (ихэвчлэн насостой нэг блок) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0480
+  system: powertrain
+  title:
+    mn: Хөргөлтийн сэнс 1-ийн удирдлагын хэлхээ
+    en: Fan 1 Control Circuit
+  description:
+    mn: Радиаторын сэнсний удирдлагын хэлхээнд алдаа илэрсэн. Сэнс ажиллахгүй бол хотын түгжрэлд хөдөлгүүр хэт
+      халах эрсдэлтэй — температурын заалтыг ажиглана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Сэнсний реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Гал хамгаалагч шатсан эсвэл утас гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Сэнсний мотор гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр халах эсвэл кондиционер асаах үед сэнс эргэж байгаа эсэхийг харах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Сэнсний моторт шууд 12 В өгч шалгах
+      difficulty: medium
+      tools:
+        - туршилтын утас
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа сэнсний релег солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0481
+  system: powertrain
+  title:
+    mn: Хөргөлтийн сэнс 2-ын удирдлагын хэлхээ
+    en: Fan 2 Control Circuit
+  description:
+    mn: Радиаторын сэнсний удирдлагын хэлхээнд алдаа илэрсэн. Сэнс ажиллахгүй бол хотын түгжрэлд хөдөлгүүр хэт
+      халах эрсдэлтэй — температурын заалтыг ажиглана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Сэнсний реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Гал хамгаалагч шатсан эсвэл утас гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Сэнсний мотор гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр халах эсвэл кондиционер асаах үед сэнс эргэж байгаа эсэхийг харах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Сэнсний моторт шууд 12 В өгч шалгах
+      difficulty: medium
+      tools:
+        - туршилтын утас
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа сэнсний релег солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0491
+  system: powertrain
+  title:
+    mn: Хоёрдогч агаарын урсгал хангалтгүй (эгнээ 1)
+    en: Secondary Air Injection System Insufficient Flow (Bank 1)
+  description:
+    mn: 1-р эгнээнд хоёрдогч агаарын урсгал хангалтгүй байна.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Шалгах хавхлага бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Насос сул
+      likelihood: medium
+    - text:
+        mn: Хоолой хагарсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Хоёрдогч агаарын насосны гал хамгаалагч, релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хүйтэн асаалтын үед насос ажиллаж байгаа эсэхийг сонсох
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Шалгах хавхлага, хоолойг шалгах (ус орж гэмтсэн байж болно)
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0496
+  system: powertrain
+  title:
+    mn: EVAP цэвэрлэгээний урсгал хэт их
+    en: Evaporative Emission System High Purge Flow
+  description:
+    mn: Цэвэрлэгээний хавхлага байх ёсгүй үед нээлттэй байна. Түлш хийсний дараа асахад хэцүү, сул эргэлт
+      тогтворгүй болж болно.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Цэвэрлэгээний хавхлага нээлттэй гацсан
+      likelihood: high
+    - text:
+        mn: Хавхлагын соленоидын удирдлага богиносгосон
+      likelihood: low
+  checks:
+    - step:
+        mn: Цэвэрлэгээний хавхлагын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хавхлагыг тайлж хөдөлгүүр унтраастай үед хаалттай байгаа эсэхийг шалгах (үлээж үзэх)
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0497
+  system: powertrain
+  title:
+    mn: EVAP цэвэрлэгээний урсгал хэт бага
+    en: Evaporative Emission System Low Purge Flow
+  description:
+    mn: Цэвэрлэгээний урсгал хэт бага байна.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Цэвэрлэгээний хавхлага хаалттай гацсан
+      likelihood: high
+    - text:
+        mn: Хоолой бөглөрсөн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Цэвэрлэгээний хавхлагын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хавхлагыг тайлж хөдөлгүүр унтраастай үед хаалттай байгаа эсэхийг шалгах (үлээж үзэх)
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0498
+  system: powertrain
+  title:
+    mn: EVAP агааржуулах хавхлагын удирдлагын хэлхээ бага
+    en: Evaporative Emission System Vent Valve Control Circuit Low
+  description:
+    mn: Агааржуулах хавхлагын хэлхээнд газардуулгад богиносгол эсвэл тасралт илэрсэн.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас газардуулгад богиносгосон
+      likelihood: high
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Соленоидын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0499
+  system: powertrain
+  title:
+    mn: EVAP агааржуулах хавхлагын удирдлагын хэлхээ өндөр
+    en: Evaporative Emission System Vent Valve Control Circuit High
+  description:
+    mn: Агааржуулах хавхлагын хэлхээнд тасралт эсвэл тэжээлд богиносгол илэрсэн.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас тасарсан эсвэл тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Соленоидын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft

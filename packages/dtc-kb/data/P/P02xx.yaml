@@ -1,0 +1,1437 @@
+# P02xx — форсунк, хөдөлгүүрийн хэт халалт, түлшний насос, турбо
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
+
+- code: P0200
+  system: powertrain
+  title:
+    mn: Форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open
+  description:
+    mn: Форсункийн цахилгаан хэлхээнд алдаа илэрсэн. Тухайн цилиндр ажиллахгүй, хөдөлгүүр тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0201
+  system: powertrain
+  title:
+    mn: 1-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 1
+  description:
+    mn: 1-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0202
+  system: powertrain
+  title:
+    mn: 2-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 2
+  description:
+    mn: 2-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0203
+  system: powertrain
+  title:
+    mn: 3-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 3
+  description:
+    mn: 3-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0204
+  system: powertrain
+  title:
+    mn: 4-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 4
+  description:
+    mn: 4-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0205
+  system: powertrain
+  title:
+    mn: 5-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 5
+  description:
+    mn: 5-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0206
+  system: powertrain
+  title:
+    mn: 6-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 6
+  description:
+    mn: 6-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0207
+  system: powertrain
+  title:
+    mn: 7-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 7
+  description:
+    mn: 7-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0208
+  system: powertrain
+  title:
+    mn: 8-р цилиндрийн форсункийн хэлхээ / тасарсан
+    en: Injector Circuit/Open - Cylinder 8
+  description:
+    mn: 8-р цилиндрийн форсункийн хэлхээнд алдаа илэрсэн. Тухайн цилиндр түлш авахгүй тул хөдөлгүүр тасалдаж,
+      чичирнэ.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Форсунк (ороомог) тасарсан
+      likelihood: high
+    - text:
+        mn: Форсункийн утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн форсункийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0217
+  system: powertrain
+  title:
+    mn: Хөдөлгүүр хэт халсан
+    en: Engine Coolant Over Temperature Condition
+  description:
+    mn:
+      Хөргөлтийн шингэний температур аюултай өндөр байна. Үргэлжлүүлэн явбал толгойн жийргэвч, хөдөлгүүр ноцтой
+      гэмтэнэ. Машинаа аюулгүй газар зогсоож, хөдөлгүүрийг унтраана уу. Халуун үед радиаторын тагийг бүү нээ.
+  severity: 3
+  drive_ok: no
+  common_causes:
+    - text:
+        mn: Хөргөлтийн шингэн дутуу (гоожилт)
+      likelihood: high
+    - text:
+        mn: Радиаторын сэнс ажиллахгүй байна
+      likelihood: high
+    - text:
+        mn: Термостат хаалттай гацсан
+      likelihood: medium
+    - text:
+        mn: Усны насос гэмтсэн эсвэл радиатор бөглөрсөн
+      likelihood: medium
+    - text:
+        mn: Толгойн жийргэвч цохисон
+      likelihood: low
+  checks:
+    - step:
+        mn: Хөдөлгүүр хөрсний дараа хөргөлтийн шингэний түвшин, гоожилтыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр халах үед радиаторын сэнс асаж байгаа эсэхийг харах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөргөлтийн системийн даралтын туршилт хийх
+      difficulty: medium
+      tools:
+        - даралтын тестер
+    - step:
+        mn: Хөргөлтийн шингэнд яндангийн хий орж байгаа эсэхийг шалгах (толгойн жийргэвч)
+      difficulty: hard
+      tools:
+        - CO2 тестер
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0218
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн тос хэт халсан
+    en: Transmission Fluid Over Temperature Condition
+  description:
+    mn: Автомат хурдны хайрцгийн тосны температур хэт өндөр байна. Үргэлжлүүлэн явбал хурдны хайрцаг гэмтэнэ.
+      Зогсоож хөргөнө үү.
+  severity: 3
+  drive_ok: no
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Хэт ачаалал (чирэх, уулын зам, шаварт гулсах)
+      likelihood: medium
+    - text:
+        mn: Тосны хөргөгч бөглөрсөн
+      likelihood: medium
+    - text:
+        mn: Гидротрансформатор гулсаж байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар тосны температурыг ажиглах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийн тосны хөргөгч, хоолойг шалгах
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0219
+  system: powertrain
+  title:
+    mn: Хөдөлгүүрийн эргэлт хэт өндөр болсон
+    en: Engine Overspeed Condition
+  description:
+    mn: Хөдөлгүүрийн эргэлт зөвшөөрөгдөх дээд хязгаараас давсан. Механик гэмтэл учруулж болзошгүй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Механик хурдны хайрцагт буруу (бага) араа руу шилжүүлсэн
+      likelihood: high
+    - text:
+        mn: Автомат хурдны хайрцаг гулсаж байна
+      likelihood: medium
+    - text:
+        mn: CKP мэдрэгч буруу дохио өгсөн
+      likelihood: low
+  checks:
+    - step:
+        mn: Жолоочоос нөхцөл байдлыг тодруулах (араа буруу шилжүүлсэн эсэх)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн бусад код, тосны түвшинг шалгах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хөдөлгүүрийн механик гэмтлийг (хавхлага) шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0220
+  system: powertrain
+  title:
+    mn: Тохируулагч хавхлагын байрлалын мэдрэгч B — хэлхээний алдаа
+    en: Throttle/Pedal Position Sensor/Switch "B" Circuit
+  description:
+    mn: Удирдлагын блок тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Хөдөлгүүр хүчгүй (хамгаалалтын) горимд орж, хурдасгалт муудах эсвэл сул эргэлт тогтворгүй
+      болох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Тохируулагч хавхлагын байрлалын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар TPS мэдрэгчийн (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа TPS мэдрэгчийг (ихэвчлэн хавхлагын блоктой хамт) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0221
+  system: powertrain
+  title:
+    mn: Тохируулагч хавхлагын байрлалын мэдрэгч B — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Throttle/Pedal Position Sensor/Switch "B" Circuit Range/Performance
+  description:
+    mn: Удирдлагын блок тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Хөдөлгүүр хүчгүй (хамгаалалтын) горимд орж, хурдасгалт муудах эсвэл сул эргэлт тогтворгүй
+      болох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тохируулагч хавхлагын байрлалын мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Тохируулагч хавхлага бохирдож гацсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар TPS мэдрэгчийн (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хавхлагыг цэвэрлэж, дөрөө дарах үед TPS жигд өсөж байгаа эсэхийг харах
+      difficulty: medium
+      tools:
+        - хавхлагын цэвэрлэгч
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа TPS мэдрэгчийг (ихэвчлэн хавхлагын блоктой хамт) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0222
+  system: powertrain
+  title:
+    mn: Тохируулагч хавхлагын байрлалын мэдрэгч B — хэлхээний дохио хэт бага
+    en: Throttle/Pedal Position Sensor/Switch "B" Circuit Low
+  description:
+    mn: Удирдлагын блок тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Хөдөлгүүр хүчгүй (хамгаалалтын) горимд орж, хурдасгалт муудах эсвэл сул эргэлт тогтворгүй
+      болох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: Тохируулагч хавхлагын байрлалын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар TPS мэдрэгчийн (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа TPS мэдрэгчийг (ихэвчлэн хавхлагын блоктой хамт) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0223
+  system: powertrain
+  title:
+    mn: Тохируулагч хавхлагын байрлалын мэдрэгч B — хэлхээний дохио хэт өндөр
+    en: Throttle/Pedal Position Sensor/Switch "B" Circuit High
+  description:
+    mn: Удирдлагын блок тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Хөдөлгүүр хүчгүй (хамгаалалтын) горимд орж, хурдасгалт муудах эсвэл сул эргэлт тогтворгүй
+      болох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Тохируулагч хавхлагын байрлалын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Тохируулагч хавхлагын байрлалын (TPS) мэдрэгч B-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар TPS мэдрэгчийн (%) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа TPS мэдрэгчийг (ихэвчлэн хавхлагын блоктой хамт) солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0230
+  system: powertrain
+  title:
+    mn: Түлшний насос — анхдагч хэлхээ
+    en: Fuel Pump Primary Circuit
+  description:
+    mn: Түлшний насосны цахилгаан хэлхээнд алдаа илэрсэн. Насос зогсвол хөдөлгүүр явж байхдаа унтарч болох тул
+      анхааралтай байна уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Түлшний насосны реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч, газардуулга гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Түлшний насос гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Түлхүүр асаахад савнаас насос 2–3 секунд дуугарч байгаа эсэхийг сонсох
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Насосны тэжээлийн хүчдэл, газардуулгыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа түлшний насосыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0231
+  system: powertrain
+  title:
+    mn: Түлшний насос — хоёрдогч хэлхээний дохио бага
+    en: Fuel Pump Secondary Circuit Low
+  description:
+    mn: Түлшний насосны цахилгаан хэлхээнд алдаа илэрсэн. Насос зогсвол хөдөлгүүр явж байхдаа унтарч болох тул
+      анхааралтай байна уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Түлшний насосны реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч, газардуулга гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Түлшний насос гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Түлхүүр асаахад савнаас насос 2–3 секунд дуугарч байгаа эсэхийг сонсох
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Насосны тэжээлийн хүчдэл, газардуулгыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа түлшний насосыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0232
+  system: powertrain
+  title:
+    mn: Түлшний насос — хоёрдогч хэлхээний дохио өндөр
+    en: Fuel Pump Secondary Circuit High
+  description:
+    mn: Түлшний насосны цахилгаан хэлхээнд алдаа илэрсэн. Насос зогсвол хөдөлгүүр явж байхдаа унтарч болох тул
+      анхааралтай байна уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Түлшний насосны реле гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч, газардуулга гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Түлшний насос гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Түлхүүр асаахад савнаас насос 2–3 секунд дуугарч байгаа эсэхийг сонсох
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Насосны тэжээлийн хүчдэл, газардуулгыг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа түлшний насосыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0234
+  system: powertrain
+  title:
+    mn: Турбо даралт хэт өндөр (overboost)
+    en: Turbocharger/Supercharger "A" Overboost Condition
+  description:
+    mn: Турбо даралт зөвшөөрөгдөх хэмжээнээс давсан. Хөдөлгүүрийг хамгаалах үүднээс хүчийг хязгаарлана.
+      Үргэлжлүүлбэл хөдөлгүүр гэмтэх эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Вэйстгейт (wastegate) хавхлага гацсан
+      likelihood: high
+    - text:
+        mn: Вэйстгейтийн вакуумын хоолой/соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Турбо даралтын мэдрэгч буруу утга өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Вэйстгейтийн вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар зорилтот ба бодит турбо даралтыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Вэйстгейтийн хөдөлгөөнийг шалгах
+      difficulty: medium
+      tools:
+        - вакуум насос
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0235
+  system: powertrain
+  title:
+    mn: Турбо даралтын мэдрэгч A — хэлхээний алдаа
+    en: Turbocharger/Supercharger Boost Sensor "A" Circuit
+  description:
+    mn: Удирдлагын блок турбо даралтын мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Турбо даралтын
+      хяналт алдагдаж, хөдөлгүүр хүчгүй горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Турбо даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn: Турбо даралтын мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар турбо даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа турбо даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0236
+  system: powertrain
+  title:
+    mn: Турбо даралтын мэдрэгч A — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Turbocharger/Supercharger Boost Sensor "A" Circuit Range/Performance
+  description:
+    mn: Удирдлагын блок турбо даралтын мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Турбо даралтын
+      хяналт алдагдаж, хөдөлгүүр хүчгүй горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Турбо даралтын мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Турбо даралтын хоолой хагарсан эсвэл холболт сул
+      likelihood: medium
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Турбо даралтын мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар турбо даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа турбо даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0237
+  system: powertrain
+  title:
+    mn: Турбо даралтын мэдрэгч A — хэлхээний дохио хэт бага
+    en: Turbocharger/Supercharger Boost Sensor "A" Circuit Low
+  description:
+    mn: Удирдлагын блок турбо даралтын мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Турбо даралтын
+      хяналт алдагдаж, хөдөлгүүр хүчгүй горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: Турбо даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Турбо даралтын мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар турбо даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа турбо даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0238
+  system: powertrain
+  title:
+    mn: Турбо даралтын мэдрэгч A — хэлхээний дохио хэт өндөр
+    en: Turbocharger/Supercharger Boost Sensor "A" Circuit High
+  description:
+    mn: Удирдлагын блок турбо даралтын мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Турбо даралтын
+      хяналт алдагдаж, хөдөлгүүр хүчгүй горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Турбо даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn: Турбо даралтын мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар турбо даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа турбо даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0261
+  system: powertrain
+  title:
+    mn: 1-р цилиндрийн форсунк A-ийн хэлхээний дохио бага
+    en: Cylinder 1 Injector "A" Circuit Low
+  description:
+    mn: 1-р цилиндрийн форсункийн удирдлагын хэлхээнд газардуулгад богиносгол илэрсэн. Хөдөлгүүр тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын утас газардуулгад богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк дотроо богиносгосон
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0262
+  system: powertrain
+  title:
+    mn: 1-р цилиндрийн форсунк A-ийн хэлхээний дохио өндөр
+    en: Cylinder 1 Injector "A" Circuit High
+  description:
+    mn: 1-р цилиндрийн форсункийн удирдлагын хэлхээнд тэжээлд богиносгол эсвэл тасралт илэрсэн. Хөдөлгүүр
+      тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас тасарсан эсвэл тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0264
+  system: powertrain
+  title:
+    mn: 2-р цилиндрийн форсунк A-ийн хэлхээний дохио бага
+    en: Cylinder 2 Injector "A" Circuit Low
+  description:
+    mn: 2-р цилиндрийн форсункийн удирдлагын хэлхээнд газардуулгад богиносгол илэрсэн. Хөдөлгүүр тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын утас газардуулгад богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк дотроо богиносгосон
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0265
+  system: powertrain
+  title:
+    mn: 2-р цилиндрийн форсунк A-ийн хэлхээний дохио өндөр
+    en: Cylinder 2 Injector "A" Circuit High
+  description:
+    mn: 2-р цилиндрийн форсункийн удирдлагын хэлхээнд тэжээлд богиносгол эсвэл тасралт илэрсэн. Хөдөлгүүр
+      тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас тасарсан эсвэл тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0267
+  system: powertrain
+  title:
+    mn: 3-р цилиндрийн форсунк A-ийн хэлхээний дохио бага
+    en: Cylinder 3 Injector "A" Circuit Low
+  description:
+    mn: 3-р цилиндрийн форсункийн удирдлагын хэлхээнд газардуулгад богиносгол илэрсэн. Хөдөлгүүр тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын утас газардуулгад богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк дотроо богиносгосон
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0268
+  system: powertrain
+  title:
+    mn: 3-р цилиндрийн форсунк A-ийн хэлхээний дохио өндөр
+    en: Cylinder 3 Injector "A" Circuit High
+  description:
+    mn: 3-р цилиндрийн форсункийн удирдлагын хэлхээнд тэжээлд богиносгол эсвэл тасралт илэрсэн. Хөдөлгүүр
+      тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас тасарсан эсвэл тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0270
+  system: powertrain
+  title:
+    mn: 4-р цилиндрийн форсунк A-ийн хэлхээний дохио бага
+    en: Cylinder 4 Injector "A" Circuit Low
+  description:
+    mn: 4-р цилиндрийн форсункийн удирдлагын хэлхээнд газардуулгад богиносгол илэрсэн. Хөдөлгүүр тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Удирдлагын утас газардуулгад богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк дотроо богиносгосон
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0271
+  system: powertrain
+  title:
+    mn: 4-р цилиндрийн форсунк A-ийн хэлхээний дохио өндөр
+    en: Cylinder 4 Injector "A" Circuit High
+  description:
+    mn: 4-р цилиндрийн форсункийн удирдлагын хэлхээнд тэжээлд богиносгол эсвэл тасралт илэрсэн. Хөдөлгүүр
+      тасалдана.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас тасарсан эсвэл тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Форсунк гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Форсункийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүр асаалттай үед форсунк тогших чимээ гаргаж байгааг сонсох (стетоскоп)
+      difficulty: easy
+      tools:
+        - механик стетоскоп
+    - step:
+        mn: Форсункийн эсэргүүцлийг хэмжиж бусад цилиндрийнхтэй харьцуулах
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа форсункийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0299
+  system: powertrain
+  title:
+    mn: Турбо даралт хэт бага (underboost)
+    en: Turbocharger/Supercharger "A" Underboost Condition
+  description:
+    mn: Турбо шаардлагатай даралтыг үүсгэж чадахгүй байна. Машин хүчгүй, хурдасгалт сул болно.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Турбо даралтын хоолой хагарсан эсвэл хавчаар суларсан
+      likelihood: high
+    - text:
+        mn: Вэйстгейт нээлттэй гацсан
+      likelihood: medium
+    - text:
+        mn: Турбо элэгдсэн (тос урсаж, шажигнах чимээ)
+      likelihood: medium
+    - text:
+        mn: Агаарын шүүлтүүр бөглөрсөн
+      likelihood: low
+  checks:
+    - step:
+        mn: Турбо хоолой, интеркулерийн холболтыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Агаарын шүүлтүүрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар зорилтот ба бодит даралтыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Турбоны тэнхлэгийн зай, тос алдалтыг шалгах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft

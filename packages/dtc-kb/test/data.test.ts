@@ -13,6 +13,19 @@ describe("data/", () => {
     expect(validateEntries(entries)).toEqual([]);
   });
 
+  it("covers at least 300 P0 codes (P1-10)", async () => {
+    const entries = (await loadEntriesFromDir(dataDir)).map((e) => dtcEntrySchema.parse(e));
+    expect(entries.filter((e) => e.code.startsWith("P0")).length).toBeGreaterThanOrEqual(300);
+  });
+
+  it("high-voltage hybrid codes always send the user to a professional", async () => {
+    const entries = (await loadEntriesFromDir(dataDir)).map((e) => dtcEntrySchema.parse(e));
+    const hv = entries.filter((e) => e.code.startsWith("P0A"));
+    expect(hv.length).toBeGreaterThan(0);
+    for (const e of hv)
+      expect(e, e.code).toMatchObject({ safety_topic: "high_voltage", professional_required: true });
+  });
+
   it("every entry is still a draft until a mechanic reviews it (P1-10)", async () => {
     const entries = (await loadEntriesFromDir(dataDir)).map((e) => dtcEntrySchema.parse(e));
     for (const e of entries) {

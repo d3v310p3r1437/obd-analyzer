@@ -1,0 +1,1425 @@
+# P00xx — хувьсах хавхлагын хугацаа (VVT), хүчилтөрөгчийн мэдрэгчийн халаагуур, түлшний даралт
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
+
+- code: P0010
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах голын хувьсах фазын идэвхжүүлэгч A (ихэвчлэн сорох) — хэлхээний алдаа (эгнээ 1)
+    en: '"A" Camshaft Position Actuator Circuit/Open (Bank 1)'
+  description:
+    mn:
+      Хувьсах хавхлагын (VVT) тосны хяналтын соленоидын цахилгаан хэлхээнд алдаа илэрсэн. Хөдөлгүүрийн хүч, сул
+      эргэлт, түлшний хэмнэлт муудна.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Соленоидын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын ороомгийн эсэргүүцлийг хэмжих (ихэвчлэн 6–13 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидод түр 12 В өгч дуугарах эсэхийг шалгах
+      difficulty: medium
+      tools:
+        - туршилтын утас
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа соленоидыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0011
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах гол A (ихэвчлэн сорох) — фаз хэт урагшилсан эсвэл гүйцэтгэл муу (эгнээ 1)
+    en: '"A" Camshaft Position - Timing Over-Advanced or System Performance (Bank 1)'
+  description:
+    mn: Хийн хуваарилах голын бодит байрлал удирдлагын блокийн зорилтоос зөрж байна. Ихэнхдээ тосны асуудлаас
+      үүсдэг. Сул эргэлт тогтворгүй болж, хүч сулрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хөдөлгүүрийн тос дутуу, хуучирсан эсвэл буруу зузаантай
+      likelihood: high
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гацсан, шүүр нь бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Хувьсах фазын механизм (VVT gear) гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн гинж сунасан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, өнгийг шалгах; хугацаа хэтэрсэн бол солих
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хийн хуваарилах голын зорилтот ба бодит өнцгийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тосны хяналтын соленоид болон шүүрийг тайлж цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Цагийн гинж, оддыг шалгах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0012
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах гол A (ихэвчлэн сорох) — фаз хэт хоцорсон (эгнээ 1)
+    en: '"A" Camshaft Position - Timing Over-Retarded (Bank 1)'
+  description:
+    mn: Хийн хуваарилах голын бодит байрлал удирдлагын блокийн зорилтоос зөрж байна. Ихэнхдээ тосны асуудлаас
+      үүсдэг. Сул эргэлт тогтворгүй болж, хүч сулрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хөдөлгүүрийн тос дутуу, хуучирсан эсвэл буруу зузаантай
+      likelihood: high
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гацсан, шүүр нь бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Хувьсах фазын механизм (VVT gear) гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн гинж сунасан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, өнгийг шалгах; хугацаа хэтэрсэн бол солих
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хийн хуваарилах голын зорилтот ба бодит өнцгийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тосны хяналтын соленоид болон шүүрийг тайлж цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Цагийн гинж, оддыг шалгах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0013
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах голын хувьсах фазын идэвхжүүлэгч B (ихэвчлэн яндангийн) — хэлхээний алдаа (эгнээ 1)
+    en: '"B" Camshaft Position Actuator Circuit/Open (Bank 1)'
+  description:
+    mn:
+      Хувьсах хавхлагын (VVT) тосны хяналтын соленоидын цахилгаан хэлхээнд алдаа илэрсэн. Хөдөлгүүрийн хүч, сул
+      эргэлт, түлшний хэмнэлт муудна.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Соленоидын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын ороомгийн эсэргүүцлийг хэмжих (ихэвчлэн 6–13 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидод түр 12 В өгч дуугарах эсэхийг шалгах
+      difficulty: medium
+      tools:
+        - туршилтын утас
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа соленоидыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0014
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах гол B (ихэвчлэн яндангийн) — фаз хэт урагшилсан эсвэл гүйцэтгэл муу (эгнээ 1)
+    en: '"B" Camshaft Position - Timing Over-Advanced or System Performance (Bank 1)'
+  description:
+    mn: Хийн хуваарилах голын бодит байрлал удирдлагын блокийн зорилтоос зөрж байна. Ихэнхдээ тосны асуудлаас
+      үүсдэг. Сул эргэлт тогтворгүй болж, хүч сулрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хөдөлгүүрийн тос дутуу, хуучирсан эсвэл буруу зузаантай
+      likelihood: high
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гацсан, шүүр нь бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Хувьсах фазын механизм (VVT gear) гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн гинж сунасан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, өнгийг шалгах; хугацаа хэтэрсэн бол солих
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хийн хуваарилах голын зорилтот ба бодит өнцгийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тосны хяналтын соленоид болон шүүрийг тайлж цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Цагийн гинж, оддыг шалгах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0015
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах гол B (ихэвчлэн яндангийн) — фаз хэт хоцорсон (эгнээ 1)
+    en: '"B" Camshaft Position - Timing Over-Retarded (Bank 1)'
+  description:
+    mn: Хийн хуваарилах голын бодит байрлал удирдлагын блокийн зорилтоос зөрж байна. Ихэнхдээ тосны асуудлаас
+      үүсдэг. Сул эргэлт тогтворгүй болж, хүч сулрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хөдөлгүүрийн тос дутуу, хуучирсан эсвэл буруу зузаантай
+      likelihood: high
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гацсан, шүүр нь бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Хувьсах фазын механизм (VVT gear) гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн гинж сунасан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, өнгийг шалгах; хугацаа хэтэрсэн бол солих
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хийн хуваарилах голын зорилтот ба бодит өнцгийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тосны хяналтын соленоид болон шүүрийг тайлж цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Цагийн гинж, оддыг шалгах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0016
+  system: powertrain
+  title:
+    mn: Тахир гол ба хийн хуваарилах голын байрлалын уялдаа алдагдсан (эгнээ 1, мэдрэгч A)
+    en: Crankshaft Position - Camshaft Position Correlation (Bank 1 Sensor A)
+  description:
+    mn:
+      Тахир голын болон хийн хуваарилах голын дохио хоорондоо таарахгүй байна. Цагийн гинж/оосор сунасан, шүд
+      үсэрсэн байж болзошгүй — үргэлжлүүлэн явбал хөдөлгүүр ноцтой гэмтэх эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Цагийн гинж сунасан эсвэл оосор/гинж шүд үсэрсэн
+      likelihood: high
+    - text:
+        mn: Тос дутуу/хуучирсанаас хувьсах фазын механизм буруу ажиллаж байна
+      likelihood: medium
+    - text:
+        mn: CKP/CMP мэдрэгч эсвэл шүдтэй дугуй гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн оосор/гинж солиход тэмдэг буруу тааруулсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, чанарыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүрээс гинж шажигнах чимээ гарч байгаа эсэхийг сонсох (ялангуяа асаах үед)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data / осциллографаар CKP ба CMP дохионы харьцааг шалгах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+        - осциллограф
+    - step:
+        mn: Цагийн тэмдгүүдийг шалгах, гинжний суналтыг хэмжих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0017
+  system: powertrain
+  title:
+    mn: Тахир гол ба хийн хуваарилах голын байрлалын уялдаа алдагдсан (эгнээ 1, мэдрэгч B)
+    en: Crankshaft Position - Camshaft Position Correlation (Bank 1 Sensor B)
+  description:
+    mn:
+      Тахир голын болон хийн хуваарилах голын дохио хоорондоо таарахгүй байна. Цагийн гинж/оосор сунасан, шүд
+      үсэрсэн байж болзошгүй — үргэлжлүүлэн явбал хөдөлгүүр ноцтой гэмтэх эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Цагийн гинж сунасан эсвэл оосор/гинж шүд үсэрсэн
+      likelihood: high
+    - text:
+        mn: Тос дутуу/хуучирсанаас хувьсах фазын механизм буруу ажиллаж байна
+      likelihood: medium
+    - text:
+        mn: CKP/CMP мэдрэгч эсвэл шүдтэй дугуй гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн оосор/гинж солиход тэмдэг буруу тааруулсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, чанарыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүрээс гинж шажигнах чимээ гарч байгаа эсэхийг сонсох (ялангуяа асаах үед)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data / осциллографаар CKP ба CMP дохионы харьцааг шалгах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+        - осциллограф
+    - step:
+        mn: Цагийн тэмдгүүдийг шалгах, гинжний суналтыг хэмжих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0018
+  system: powertrain
+  title:
+    mn: Тахир гол ба хийн хуваарилах голын байрлалын уялдаа алдагдсан (эгнээ 2, мэдрэгч A)
+    en: Crankshaft Position - Camshaft Position Correlation (Bank 2 Sensor A)
+  description:
+    mn:
+      Тахир голын болон хийн хуваарилах голын дохио хоорондоо таарахгүй байна. Цагийн гинж/оосор сунасан, шүд
+      үсэрсэн байж болзошгүй — үргэлжлүүлэн явбал хөдөлгүүр ноцтой гэмтэх эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Цагийн гинж сунасан эсвэл оосор/гинж шүд үсэрсэн
+      likelihood: high
+    - text:
+        mn: Тос дутуу/хуучирсанаас хувьсах фазын механизм буруу ажиллаж байна
+      likelihood: medium
+    - text:
+        mn: CKP/CMP мэдрэгч эсвэл шүдтэй дугуй гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн оосор/гинж солиход тэмдэг буруу тааруулсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, чанарыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүрээс гинж шажигнах чимээ гарч байгаа эсэхийг сонсох (ялангуяа асаах үед)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data / осциллографаар CKP ба CMP дохионы харьцааг шалгах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+        - осциллограф
+    - step:
+        mn: Цагийн тэмдгүүдийг шалгах, гинжний суналтыг хэмжих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0019
+  system: powertrain
+  title:
+    mn: Тахир гол ба хийн хуваарилах голын байрлалын уялдаа алдагдсан (эгнээ 2, мэдрэгч B)
+    en: Crankshaft Position - Camshaft Position Correlation (Bank 2 Sensor B)
+  description:
+    mn:
+      Тахир голын болон хийн хуваарилах голын дохио хоорондоо таарахгүй байна. Цагийн гинж/оосор сунасан, шүд
+      үсэрсэн байж болзошгүй — үргэлжлүүлэн явбал хөдөлгүүр ноцтой гэмтэх эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Цагийн гинж сунасан эсвэл оосор/гинж шүд үсэрсэн
+      likelihood: high
+    - text:
+        mn: Тос дутуу/хуучирсанаас хувьсах фазын механизм буруу ажиллаж байна
+      likelihood: medium
+    - text:
+        mn: CKP/CMP мэдрэгч эсвэл шүдтэй дугуй гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн оосор/гинж солиход тэмдэг буруу тааруулсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, чанарыг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хөдөлгүүрээс гинж шажигнах чимээ гарч байгаа эсэхийг сонсох (ялангуяа асаах үед)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data / осциллографаар CKP ба CMP дохионы харьцааг шалгах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+        - осциллограф
+    - step:
+        mn: Цагийн тэмдгүүдийг шалгах, гинжний суналтыг хэмжих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0020
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах голын хувьсах фазын идэвхжүүлэгч A (ихэвчлэн сорох) — хэлхээний алдаа (эгнээ 2)
+    en: '"A" Camshaft Position Actuator Circuit/Open (Bank 2)'
+  description:
+    mn:
+      Хувьсах хавхлагын (VVT) тосны хяналтын соленоидын цахилгаан хэлхээнд алдаа илэрсэн. Хөдөлгүүрийн хүч, сул
+      эргэлт, түлшний хэмнэлт муудна.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Соленоидын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын ороомгийн эсэргүүцлийг хэмжих (ихэвчлэн 6–13 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидод түр 12 В өгч дуугарах эсэхийг шалгах
+      difficulty: medium
+      tools:
+        - туршилтын утас
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа соленоидыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0021
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах гол A (ихэвчлэн сорох) — фаз хэт урагшилсан эсвэл гүйцэтгэл муу (эгнээ 2)
+    en: '"A" Camshaft Position - Timing Over-Advanced or System Performance (Bank 2)'
+  description:
+    mn: Хийн хуваарилах голын бодит байрлал удирдлагын блокийн зорилтоос зөрж байна. Ихэнхдээ тосны асуудлаас
+      үүсдэг. Сул эргэлт тогтворгүй болж, хүч сулрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хөдөлгүүрийн тос дутуу, хуучирсан эсвэл буруу зузаантай
+      likelihood: high
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гацсан, шүүр нь бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Хувьсах фазын механизм (VVT gear) гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн гинж сунасан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, өнгийг шалгах; хугацаа хэтэрсэн бол солих
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хийн хуваарилах голын зорилтот ба бодит өнцгийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тосны хяналтын соленоид болон шүүрийг тайлж цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Цагийн гинж, оддыг шалгах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0022
+  system: powertrain
+  title:
+    mn: Хийн хуваарилах гол A (ихэвчлэн сорох) — фаз хэт хоцорсон (эгнээ 2)
+    en: '"A" Camshaft Position - Timing Over-Retarded (Bank 2)'
+  description:
+    mn: Хийн хуваарилах голын бодит байрлал удирдлагын блокийн зорилтоос зөрж байна. Ихэнхдээ тосны асуудлаас
+      үүсдэг. Сул эргэлт тогтворгүй болж, хүч сулрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хөдөлгүүрийн тос дутуу, хуучирсан эсвэл буруу зузаантай
+      likelihood: high
+    - text:
+        mn: Тосны хяналтын соленоид (OCV) гацсан, шүүр нь бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Хувьсах фазын механизм (VVT gear) гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Цагийн гинж сунасан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшин, өнгийг шалгах; хугацаа хэтэрсэн бол солих
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хийн хуваарилах голын зорилтот ба бодит өнцгийг харьцуулах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тосны хяналтын соленоид болон шүүрийг тайлж цэвэрлэх
+      difficulty: medium
+      tools: []
+    - step:
+        mn: Цагийн гинж, оддыг шалгах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0030
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний алдаа (эгнээ 1, мэдрэгч 1)
+    en: HO2S Heater Control Circuit (Bank 1 Sensor 1)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0031
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио бага (эгнээ 1, мэдрэгч 1)
+    en: HO2S Heater Control Circuit Low (Bank 1 Sensor 1)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0032
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио өндөр (эгнээ 1, мэдрэгч 1)
+    en: HO2S Heater Control Circuit High (Bank 1 Sensor 1)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0036
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний алдаа (эгнээ 1, мэдрэгч 2)
+    en: HO2S Heater Control Circuit (Bank 1 Sensor 2)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0037
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио бага (эгнээ 1, мэдрэгч 2)
+    en: HO2S Heater Control Circuit Low (Bank 1 Sensor 2)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0038
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио өндөр (эгнээ 1, мэдрэгч 2)
+    en: HO2S Heater Control Circuit High (Bank 1 Sensor 2)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0050
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний алдаа (эгнээ 2, мэдрэгч 1)
+    en: HO2S Heater Control Circuit (Bank 2 Sensor 1)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0051
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио бага (эгнээ 2, мэдрэгч 1)
+    en: HO2S Heater Control Circuit Low (Bank 2 Sensor 1)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0052
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио өндөр (эгнээ 2, мэдрэгч 1)
+    en: HO2S Heater Control Circuit High (Bank 2 Sensor 1)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0056
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний алдаа (эгнээ 2, мэдрэгч 2)
+    en: HO2S Heater Control Circuit (Bank 2 Sensor 2)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0057
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио бага (эгнээ 2, мэдрэгч 2)
+    en: HO2S Heater Control Circuit Low (Bank 2 Sensor 2)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0058
+  system: powertrain
+  title:
+    mn: Хүчилтөрөгчийн мэдрэгчийн халаагуур — хэлхээний дохио өндөр (эгнээ 2, мэдрэгч 2)
+    en: HO2S Heater Control Circuit High (Bank 2 Sensor 2)
+  description:
+    mn:
+      Хүчилтөрөгчийн мэдрэгчийн халаагуур ажиллахгүй байна. Хүйтэн үед мэдрэгч оройтож ажилласнаас утаа, түлшний
+      зарцуулалт бага зэрэг нэмэгдэнэ.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Мэдрэгчийн халаагуурын элемент тасарсан
+      likelihood: high
+    - text:
+        mn: Халаагуурын гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн (ялангуяа яндангийн халуунд хайлсан)
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн халаагуурын гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Гал хамгаалагч (предохранитель), релег шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Халаагуурын эсэргүүцлийг хэмжих (ихэвчлэн 2–15 Ом)
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хүчилтөрөгчийн мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0068
+  system: powertrain
+  title:
+    mn: MAP/MAF ба тохируулагч хавхлагын байрлалын уялдаа алдагдсан
+    en: MAP/MAF - Throttle Position Correlation
+  description:
+    mn:
+      Тохируулагч хавхлагын байрлалаас тооцсон агаарын урсгал ба MAP/MAF-ын хэмжилт таарахгүй байна. Хөдөлгүүр
+      хүчгүй горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хавхлагын дараа сорох системд агаар алдаж байна
+      likelihood: high
+    - text:
+        mn: MAF/MAP мэдрэгч бохирдсон эсвэл гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тохируулагч хавхлага бохирдсон
+      likelihood: medium
+  checks:
+    - step:
+        mn: Сорох хоолой, хавчаар, вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар MAF, MAP, TPS утгуудыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тохируулагч хавхлага, MAF-ыг цэвэрлэх
+      difficulty: medium
+      tools:
+        - хавхлагын цэвэрлэгч
+        - MAF цэвэрлэгч шүршигч
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0087
+  system: powertrain
+  title:
+    mn: Түлшний рамп/системийн даралт хэт бага
+    en: Fuel Rail/System Pressure - Too Low
+  description:
+    mn:
+      Түлшний даралт шаардлагатай хэмжээнээс бага байна. Хүч сулрах, ачаалалтай үед тасалдах, асахад хэцүү болох
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Түлшний шүүлтүүр бөглөрсөн
+      likelihood: high
+    - text:
+        mn: Түлшний насос сул
+      likelihood: high
+    - text:
+        mn: Даралтын зохицуулагч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Даралтын мэдрэгч буруу утга өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний шүүлтүүрийн солих хугацааг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар зорилтот ба бодит түлшний даралтыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Түлшний даралтыг манометрээр хэмжих
+      difficulty: medium
+      tools:
+        - түлшний даралтын манометр
+    - step:
+        mn: Түлшний насосны гүйдэл, гаргацыг шалгах
+      difficulty: hard
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0088
+  system: powertrain
+  title:
+    mn: Түлшний рамп/системийн даралт хэт өндөр
+    en: Fuel Rail/System Pressure - Too High
+  description:
+    mn:
+      Түлшний даралт шаардлагатай хэмжээнээс өндөр байна. Хольц баяжиж, хар утаа гарах, шүүлтүүр болон холболт
+      гоожих эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Даралтын зохицуулагч/хяналтын хавхлага гацсан
+      likelihood: high
+    - text:
+        mn: Буцах шугам бөглөрсөн
+      likelihood: medium
+    - text:
+        mn: Даралтын мэдрэгч буруу утга өгч байна
+      likelihood: medium
+  checks:
+    - step:
+        mn: Түлшний шугамын холболтод гоожилт байгаа эсэхийг нүдээр шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар зорилтот ба бодит даралтыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Даралтын зохицуулагч, буцах шугамыг шалгах
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0089
+  system: powertrain
+  title:
+    mn: Түлшний даралтын зохицуулагч 1-ийн гүйцэтгэл муу
+    en: Fuel Pressure Regulator 1 Performance
+  description:
+    mn:
+      Түлшний даралтын зохицуулагч даралтыг зорилтот түвшинд барьж чадахгүй байна. Хөдөлгүүр тасалдах, унтрах
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Даралтын зохицуулагч гэмтсэн эсвэл бохирдсон
+      likelihood: high
+    - text:
+        mn: Түлшний насос сул эсвэл шүүлтүүр бөглөрсөн
+      likelihood: medium
+    - text:
+        mn: Даралтын мэдрэгч буруу утга өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Live data-гаар зорилтот ба бодит даралтыг харьцуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Түлшний даралтыг манометрээр хэмжих
+      difficulty: medium
+      tools:
+        - түлшний даралтын манометр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа зохицуулагчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0090
+  system: powertrain
+  title:
+    mn: Түлшний даралтын зохицуулагч 1-ийн удирдлагын хэлхээ
+    en: Fuel Pressure Regulator 1 Control Circuit
+  description:
+    mn:
+      Түлшний даралтын зохицуулагчийн цахилгаан хэлхээнд алдаа илэрсэн. Түлшний даралт хяналтгүй болж, хөдөлгүүр
+      тасалдах эсвэл унтрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Зохицуулагчийн соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Зохицуулагчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Соленоидын эсэргүүцлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа зохицуулагчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0093
+  system: powertrain
+  title:
+    mn: Түлшний системд их хэмжээний гоожилт илэрсэн
+    en: Fuel System Leak Detected - Large Leak
+  description:
+    mn:
+      Түлшний даралт огцом унасан нь системд их гоожилт байгааг илтгэнэ (ихэвчлэн өндөр даралтын/дизель систем).
+      Түлш гоожих нь гал гарах аюултай — машинаа зогсоож, мэргэжлийн засварчинд хандана уу.
+  severity: 3
+  drive_ok: no
+  safety_topic: fuel
+  professional_required: true
+  common_causes:
+    - text:
+        mn: Өндөр даралтын шугам, холболт гоожиж байна
+      likelihood: high
+    - text:
+        mn: Форсунк дотроо гоожиж байна
+      likelihood: medium
+    - text:
+        mn: Даралтын мэдрэгч буруу утга өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Түлшний үнэр, хөдөлгүүрийн доор гоожилт байгаа эсэхийг нүдээр шалгах (хөдөлгүүр унтраастай)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар түлшний даралтыг шалгах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэргэжлийн засварчнаар өндөр даралтын системийг шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft

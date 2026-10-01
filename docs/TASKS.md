@@ -58,7 +58,8 @@
 ### Мэдлэгийн сан
 - [x] **P1-09 `dtc-kb` schema + build** — zod schema, YAML → SQLite/JSON build, валидаци.
   *Тэмдэглэл:* zod schema (`drive_ok` нь yes/caution/no enum, `sources` заавал, `review` draft/reviewed), агуулгын validator (давхардал, систем, дараалал, severity 3 ↔ drive_ok, аюулгүй байдлын сэдэв → `professional_required`), `build:kb` → JSON + SQL (expo-sqlite-д native dependency-гүй), `createKb().lookup(code, { make })`. Жишээ 5 код (draft). Агуулгын заавар: `docs/specs/dtc-kb.md`.
-- [ ] **P1-10 300 P0 кодын Монгол контент** — өөрийн үгээр бичих; severity, drive_ok, шалтгаанууд, шалгах алхмууд. `[!]` Засварчин 1 хүн хянах.
+- [~] **P1-10 300 P0 кодын Монгол контент** — өөрийн үгээр бичих; severity, drive_ok, шалтгаанууд, шалгах алхмууд. `[!]` Засварчин 1 хүн хянах.
+  *Тэмдэглэл:* 301 P0 код (`packages/dtc-kb/data/P/*.yaml`) — бүгд `review: draft`. Ижил бүлгийн кодууд (мэдрэгчийн хэлхээ бага/өндөр, цилиндр бүрийн misfire/форсунк/ороомог, соленоид г.м.) нийтлэг шалтгаан, шалгах алхамтай. Аюулгүй байдал: P0217/P0218/P0524/P0093/P0AA6 → `drive_ok: no`; P0093 (түлш), P0A7F/P0A80/P0AA6 (өндөр хүчдэл) → `professional_required`. **[!] Засварчны хяналт хүлээгдэж байна** — хянасны дараа `[x]`.
 
 ### Мобайл
 - [ ] **P1-11 App scaffold** — Expo dev build, навигаци, i18n (mn/en), дизайн токенууд, Zustand.

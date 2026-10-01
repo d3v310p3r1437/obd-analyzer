@@ -1,0 +1,2027 @@
+# P07xx — автомат хурдны хайрцаг
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
+
+- code: P0700
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн удирдлагын систем (MIL хүсэлт)
+    en: Transmission Control System (MIL Request)
+  description:
+    mn: Хурдны хайрцгийн удирдлагын блок (TCM) алдаа илрүүлж, MIL асаахыг хүссэн. Дэлгэрэнгүй кодыг TCM-ээс
+      уншина.
+  severity: 1
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: TCM-д тусдаа алдааны код хадгалагдсан
+      likelihood: high
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0705
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн байрлалын (PRNDL) мэдрэгч A — хэлхээний алдаа
+    en: Transmission Range Sensor "A" Circuit
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн байрлалын (PRNDL) мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Машин P/N-ээс өөр байрлалд асах, эсвэл асахгүй байх, шилжилт буруу байх боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Хурдны хайрцгийн байрлалын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн байрлалын (PRNDL) мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар сонгосон байрлалын (P/R/N/D) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа байрлалын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0706
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн байрлалын (PRNDL) мэдрэгч A — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Transmission Range Sensor "A" Circuit Range/Performance
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн байрлалын (PRNDL) мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Машин P/N-ээс өөр байрлалд асах, эсвэл асахгүй байх, шилжилт буруу байх боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн байрлалын мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Шилжүүлэгчийн тросс/холбоос тохиргоо алдагдсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн байрлалын (PRNDL) мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар сонгосон байрлалын (P/R/N/D) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа байрлалын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0710
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн тосны температурын мэдрэгч A — хэлхээний алдаа
+    en: Transmission Fluid Temperature Sensor "A" Circuit
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн тосны температурын мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Хурдны хайрцаг шилжилтийг буруу тохируулж, хатуу шилжих эсвэл хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Хурдны хайрцгийн тосны температурын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн тосны температурын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хурдны хайрцгийн тосны температурын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0711
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн тосны температурын мэдрэгч A — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Transmission Fluid Temperature Sensor "A" Circuit Range/Performance
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн тосны температурын мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Хурдны хайрцаг шилжилтийг буруу тохируулж, хатуу шилжих эсвэл хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тосны температурын мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу, хэт халж байна
+      likelihood: medium
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн тосны температурын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хурдны хайрцгийн тосны температурын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0712
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн тосны температурын мэдрэгч A — хэлхээний дохио хэт бага
+    en: Transmission Fluid Temperature Sensor "A" Circuit Low
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн тосны температурын мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Хурдны хайрцаг шилжилтийг буруу тохируулж, хатуу шилжих эсвэл хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: Хурдны хайрцгийн тосны температурын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн тосны температурын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хурдны хайрцгийн тосны температурын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0713
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн тосны температурын мэдрэгч A — хэлхээний дохио хэт өндөр
+    en: Transmission Fluid Temperature Sensor "A" Circuit High
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн тосны температурын мэдрэгчийн дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Хурдны хайрцаг шилжилтийг буруу тохируулж, хатуу шилжих эсвэл хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Хурдны хайрцгийн тосны температурын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн тосны температурын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар хурдны хайрцгийн тосны температурын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0715
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн оролтын/турбин голын хурдны мэдрэгч A — хэлхээний алдаа
+    en: Input/Turbine Speed Sensor "A" Circuit
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн оролтын (турбин) голын хурдны мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Шилжилт хатуу, хожимдсон болох эсвэл хурдны хайрцаг хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Оролтын голын хурдны мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн оролтын (турбин) голын хурдны мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт,
+          сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар оролтын голын хурдны утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0716
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн оролтын/турбин голын хурдны мэдрэгч A — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Input/Turbine Speed Sensor "A" Circuit Range/Performance
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн оролтын (турбин) голын хурдны мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Шилжилт хатуу, хожимдсон болох эсвэл хурдны хайрцаг хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Оролтын голын хурдны мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн оролтын (турбин) голын хурдны мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт,
+          сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар оролтын голын хурдны утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0717
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн оролтын/турбин голын хурдны мэдрэгч A — дохио ирэхгүй байна
+    en: Input/Turbine Speed Sensor "A" Circuit No Signal
+  description:
+    mn:
+      Удирдлагын блок хурдны хайрцгийн оролтын (турбин) голын хурдны мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Шилжилт хатуу, хожимдсон болох эсвэл хурдны хайрцаг хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Оролтын голын хурдны мэдрэгч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас тасарсан, холбогч салсан
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн үзүүрт металл тоос, бохир наалдсан
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн оролтын (турбин) голын хурдны мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт,
+          сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар оролтын голын хурдны утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0720
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн гаралтын голын хурдны мэдрэгч — хэлхээний алдаа
+    en: Output Speed Sensor Circuit
+  description:
+    mn: Удирдлагын блок хурдны хайрцгийн гаралтын голын хурдны мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Спидометр ажиллахгүй, шилжилт буруу эсвэл хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Гаралтын голын хурдны мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн гаралтын голын хурдны мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар гаралтын голын хурдны утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0721
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн гаралтын голын хурдны мэдрэгч — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Output Speed Sensor Circuit Range/Performance
+  description:
+    mn: Удирдлагын блок хурдны хайрцгийн гаралтын голын хурдны мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Спидометр ажиллахгүй, шилжилт буруу эсвэл хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Гаралтын голын хурдны мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн гаралтын голын хурдны мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар гаралтын голын хурдны утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0722
+  system: powertrain
+  title:
+    mn: Хурдны хайрцгийн гаралтын голын хурдны мэдрэгч — дохио ирэхгүй байна
+    en: Output Speed Sensor Circuit No Signal
+  description:
+    mn: Удирдлагын блок хурдны хайрцгийн гаралтын голын хурдны мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Спидометр ажиллахгүй, шилжилт буруу эсвэл хамгаалалтын горимд орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Гаралтын голын хурдны мэдрэгч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас тасарсан, холбогч салсан
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн үзүүрт металл тоос, бохир наалдсан
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хурдны хайрцгийн гаралтын голын хурдны мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар гаралтын голын хурдны утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0725
+  system: powertrain
+  title:
+    mn: Хөдөлгүүрийн эргэлтийн оролтын хэлхээ
+    en: Engine Speed Input Circuit
+  description:
+    mn: Хурдны хайрцгийн удирдлагын блокт хөдөлгүүрийн эргэлтийн дохио ирэхгүй байна. Шилжилт буруу болох
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: CKP мэдрэгч эсвэл утас гэмтсэн
+      likelihood: high
+    - text:
+        mn: ECM-TCM хоорондын холбоо тасалдсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар хөдөлгүүрийн эргэлт харагдаж байгааг шалгах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Дохионы утсыг шалгах
+      difficulty: medium
+      tools:
+        - мультиметр
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0730
+  system: powertrain
+  title:
+    mn: Арааны харьцаа буруу
+    en: Incorrect Gear Ratio
+  description:
+    mn:
+      Хурдны хайрцгийн бодит харьцаа сонгосон араатай таарахгүй байна — гулсалт байж болзошгүй. Хурдны хайрцгийг
+      гэмтээхгүйн тулд зөөлөн явж, удахгүй засуулна уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0731
+  system: powertrain
+  title:
+    mn: 1-р арааны харьцаа буруу
+    en: Gear 1 Incorrect Ratio
+  description:
+    mn: 1-р араан дахь бодит харьцаа хүлээгдэж буйтай таарахгүй байна — тухайн арааны шүүрэг гулсаж байж
+      болзошгүй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0732
+  system: powertrain
+  title:
+    mn: 2-р арааны харьцаа буруу
+    en: Gear 2 Incorrect Ratio
+  description:
+    mn: 2-р араан дахь бодит харьцаа хүлээгдэж буйтай таарахгүй байна — тухайн арааны шүүрэг гулсаж байж
+      болзошгүй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0733
+  system: powertrain
+  title:
+    mn: 3-р арааны харьцаа буруу
+    en: Gear 3 Incorrect Ratio
+  description:
+    mn: 3-р араан дахь бодит харьцаа хүлээгдэж буйтай таарахгүй байна — тухайн арааны шүүрэг гулсаж байж
+      болзошгүй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0734
+  system: powertrain
+  title:
+    mn: 4-р арааны харьцаа буруу
+    en: Gear 4 Incorrect Ratio
+  description:
+    mn: 4-р араан дахь бодит харьцаа хүлээгдэж буйтай таарахгүй байна — тухайн арааны шүүрэг гулсаж байж
+      болзошгүй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0735
+  system: powertrain
+  title:
+    mn: 5-р арааны харьцаа буруу
+    en: Gear 5 Incorrect Ratio
+  description:
+    mn: 5-р араан дахь бодит харьцаа хүлээгдэж буйтай таарахгүй байна — тухайн арааны шүүрэг гулсаж байж
+      болзошгүй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0740
+  system: powertrain
+  title:
+    mn: Гидротрансформаторын түгжээний (TCC) соленоид
+    en: Torque Converter Clutch Solenoid
+  description:
+    mn:
+      Гидротрансформаторын түгжээний (TCC) соленоид-д алдаа илэрсэн. Түгжээ ажиллахгүй бол хурдан замд эргэлт
+      өндөр, зарцуулалт их; түгжээ гацвал зогсох үед хөдөлгүүр унтрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тос бохир, соленоид гацсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0741
+  system: powertrain
+  title:
+    mn: Гидротрансформаторын түгжээний (TCC) соленоид — гүйцэтгэл муу / унтарсан байдлаар гацсан
+    en: Torque Converter Clutch Solenoid Performance/Stuck Off
+  description:
+    mn:
+      Гидротрансформаторын түгжээний (TCC) соленоид-д алдаа илэрсэн. Түгжээ ажиллахгүй бол хурдан замд эргэлт
+      өндөр, зарцуулалт их; түгжээ гацвал зогсох үед хөдөлгүүр унтрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Хавхлагын блокийн суваг элэгдсэн
+      likelihood: medium
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0742
+  system: powertrain
+  title:
+    mn: Гидротрансформаторын түгжээний (TCC) соленоид — асаалттай байдлаар гацсан
+    en: Torque Converter Clutch Solenoid Stuck On
+  description:
+    mn:
+      Гидротрансформаторын түгжээний (TCC) соленоид-д алдаа илэрсэн. Түгжээ ажиллахгүй бол хурдан замд эргэлт
+      өндөр, зарцуулалт их; түгжээ гацвал зогсох үед хөдөлгүүр унтрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын утас богиносгосон
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0743
+  system: powertrain
+  title:
+    mn: Гидротрансформаторын түгжээний (TCC) соленоид — цахилгааны алдаа
+    en: Torque Converter Clutch Solenoid Electrical
+  description:
+    mn:
+      Гидротрансформаторын түгжээний (TCC) соленоид-д алдаа илэрсэн. Түгжээ ажиллахгүй бол хурдан замд эргэлт
+      өндөр, зарцуулалт их; түгжээ гацвал зогсох үед хөдөлгүүр унтрах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын ороомог тасарсан
+      likelihood: medium
+    - text:
+        mn: TCM-ийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0745
+  system: powertrain
+  title:
+    mn: Даралтын хяналтын соленоид "A"
+    en: Pressure Control Solenoid "A"
+  description:
+    mn:
+      Даралтын хяналтын соленоид "A"-д алдаа илэрсэн. Хурдны хайрцгийн шугамын даралт буруу болж, шилжилт хатуу
+      эсвэл гулсах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тос бохир, соленоид гацсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0746
+  system: powertrain
+  title:
+    mn: Даралтын хяналтын соленоид "A" — гүйцэтгэл муу / унтарсан байдлаар гацсан
+    en: Pressure Control Solenoid "A" Performance/Stuck Off
+  description:
+    mn:
+      Даралтын хяналтын соленоид "A"-д алдаа илэрсэн. Хурдны хайрцгийн шугамын даралт буруу болж, шилжилт хатуу
+      эсвэл гулсах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Хавхлагын блокийн суваг элэгдсэн
+      likelihood: medium
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0747
+  system: powertrain
+  title:
+    mn: Даралтын хяналтын соленоид "A" — асаалттай байдлаар гацсан
+    en: Pressure Control Solenoid "A" Stuck On
+  description:
+    mn:
+      Даралтын хяналтын соленоид "A"-д алдаа илэрсэн. Хурдны хайрцгийн шугамын даралт буруу болж, шилжилт хатуу
+      эсвэл гулсах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын утас богиносгосон
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0748
+  system: powertrain
+  title:
+    mn: Даралтын хяналтын соленоид "A" — цахилгааны алдаа
+    en: Pressure Control Solenoid "A" Electrical
+  description:
+    mn:
+      Даралтын хяналтын соленоид "A"-д алдаа илэрсэн. Хурдны хайрцгийн шугамын даралт буруу болж, шилжилт хатуу
+      эсвэл гулсах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын ороомог тасарсан
+      likelihood: medium
+    - text:
+        mn: TCM-ийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0750
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "A"
+    en: Shift Solenoid "A"
+  description:
+    mn: Шилжүүлэгч соленоид "A"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тос бохир, соленоид гацсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0751
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "A" — гүйцэтгэл муу / унтарсан байдлаар гацсан
+    en: Shift Solenoid "A" Performance/Stuck Off
+  description:
+    mn: Шилжүүлэгч соленоид "A"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Хавхлагын блокийн суваг элэгдсэн
+      likelihood: medium
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0752
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "A" — асаалттай байдлаар гацсан
+    en: Shift Solenoid "A" Stuck On
+  description:
+    mn: Шилжүүлэгч соленоид "A"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын утас богиносгосон
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0753
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "A" — цахилгааны алдаа
+    en: Shift Solenoid "A" Electrical
+  description:
+    mn: Шилжүүлэгч соленоид "A"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын ороомог тасарсан
+      likelihood: medium
+    - text:
+        mn: TCM-ийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0755
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "B"
+    en: Shift Solenoid "B"
+  description:
+    mn: Шилжүүлэгч соленоид "B"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тос бохир, соленоид гацсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0756
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "B" — гүйцэтгэл муу / унтарсан байдлаар гацсан
+    en: Shift Solenoid "B" Performance/Stuck Off
+  description:
+    mn: Шилжүүлэгч соленоид "B"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Хавхлагын блокийн суваг элэгдсэн
+      likelihood: medium
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0757
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "B" — асаалттай байдлаар гацсан
+    en: Shift Solenoid "B" Stuck On
+  description:
+    mn: Шилжүүлэгч соленоид "B"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын утас богиносгосон
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0758
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "B" — цахилгааны алдаа
+    en: Shift Solenoid "B" Electrical
+  description:
+    mn: Шилжүүлэгч соленоид "B"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын ороомог тасарсан
+      likelihood: medium
+    - text:
+        mn: TCM-ийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0760
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "C"
+    en: Shift Solenoid "C"
+  description:
+    mn: Шилжүүлэгч соленоид "C"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тос бохир, соленоид гацсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0761
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "C" — гүйцэтгэл муу / унтарсан байдлаар гацсан
+    en: Shift Solenoid "C" Performance/Stuck Off
+  description:
+    mn: Шилжүүлэгч соленоид "C"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тос бохирдож соленоид гацсан
+      likelihood: high
+    - text:
+        mn: Хавхлагын блокийн суваг элэгдсэн
+      likelihood: medium
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0763
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "C" — цахилгааны алдаа
+    en: Shift Solenoid "C" Electrical
+  description:
+    mn: Шилжүүлэгч соленоид "C"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Соленоидын ороомог тасарсан
+      likelihood: medium
+    - text:
+        mn: TCM-ийн гаралт гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0765
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "D"
+    en: Shift Solenoid "D"
+  description:
+    mn: Шилжүүлэгч соленоид "D"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тос бохир, соленоид гацсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0770
+  system: powertrain
+  title:
+    mn: Шилжүүлэгч соленоид "E"
+    en: Shift Solenoid "E"
+  description:
+    mn: Шилжүүлэгч соленоид "E"-д алдаа илэрсэн. Тодорхой араа руу шилжихгүй эсвэл хурдны хайрцаг хамгаалалтын
+      горимд (нэг араанд) орох боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Соленоид гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Тос бохир, соленоид гацсан
+      likelihood: medium
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Соленоидын эсэргүүцлийг хурдны хайрцгийн холбогч дээрээс хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Соленоидын солих (ихэвчлэн хурдны хайрцгийн тосны тавиурыг авна)
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0780
+  system: powertrain
+  title:
+    mn: Араа шилжилтийн алдаа
+    en: Shift Error
+  description:
+    mn: Хурдны хайрцаг тушаасан араа руу зөв шилжиж чадахгүй байна.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0781
+  system: powertrain
+  title:
+    mn: 1–2 араа шилжилтийн алдаа
+    en: 1-2 Shift
+  description:
+    mn: 1–2 шилжилт хугацаандаа эсвэл зөв явагдахгүй байна. Шилжилт хатуу, хожимдох эсвэл гулсах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0782
+  system: powertrain
+  title:
+    mn: 2–3 араа шилжилтийн алдаа
+    en: 2-3 Shift
+  description:
+    mn: 2–3 шилжилт хугацаандаа эсвэл зөв явагдахгүй байна. Шилжилт хатуу, хожимдох эсвэл гулсах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0783
+  system: powertrain
+  title:
+    mn: 3–4 араа шилжилтийн алдаа
+    en: 3-4 Shift
+  description:
+    mn: 3–4 шилжилт хугацаандаа эсвэл зөв явагдахгүй байна. Шилжилт хатуу, хожимдох эсвэл гулсах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн тос дутуу эсвэл хуучирсан
+      likelihood: high
+    - text:
+        mn: Шүүрэг (фрикцион) элэгдэж гулсаж байна
+      likelihood: medium
+    - text:
+        mn: Шилжүүлэгч/даралтын соленоид гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Хурдны мэдрэгч буруу дохио өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Хурдны хайрцгийн тосны түвшин, өнгө, түлэгдсэн үнэрийг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Хурдны хайрцгийн удирдлагын блокоос (TCM) нэмэлт кодуудыг уншуулах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Live data-гаар оролтын ба гаралтын голын хурдны харьцааг харах
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Хурдны хайрцгийг задалж шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft

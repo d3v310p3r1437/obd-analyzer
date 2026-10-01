@@ -1,0 +1,41 @@
+# P08xx — хурдны хайрцаг (нэмэлт)
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
+
+- code: P0850
+  system: powertrain
+  title:
+    mn: Парк/Нейтраль (P/N) унтраалгын оролтын хэлхээ
+    en: Park/Neutral Switch Input Circuit
+  description:
+    mn:
+      P/N байрлалын дохио хэвийн бус байна. Сул эргэлт тогтворгүй болох, машин асахгүй эсвэл буруу байрлалд асах
+      боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны хайрцгийн байрлалын унтраалга тохиргоо алдагдсан эсвэл гэмтсэн
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Live data-гаар P/N төлөв байрлалтай таарч байгааг шалгах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Унтраалгын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Унтраалгын тохиргоог засах
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft

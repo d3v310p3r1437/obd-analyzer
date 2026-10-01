@@ -1,0 +1,948 @@
+# P05xx — хурд, сул эргэлт, тосны даралт, системийн хүчдэл
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаж батлаагүй (P1-10).
+# Засварлахдаа docs/specs/dtc-kb.md-ийн дүрмийг баримтална.
+
+- code: P0500
+  system: powertrain
+  title:
+    mn: Машины хурдны мэдрэгч A — хэлхээний алдаа
+    en: Vehicle Speed Sensor "A" Circuit
+  description:
+    mn:
+      Удирдлагын блок машины хурдны мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Спидометр, хурдны
+      хайрцгийн шилжилт, круиз контроль буруу ажиллах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Хурдны мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn: Машины хурдны мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар машины хурдны (км/ц) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хурдны мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0501
+  system: powertrain
+  title:
+    mn: Машины хурдны мэдрэгч A — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Vehicle Speed Sensor "A" Circuit Range/Performance
+  description:
+    mn:
+      Удирдлагын блок машины хурдны мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Спидометр, хурдны
+      хайрцгийн шилжилт, круиз контроль буруу ажиллах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Хурдны мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: ABS-ийн дугуйн хурдны мэдрэгчийн асуудал (зарим машинд хурдыг ABS-ээс авдаг)
+      likelihood: medium
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Машины хурдны мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар машины хурдны (км/ц) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хурдны мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0502
+  system: powertrain
+  title:
+    mn: Машины хурдны мэдрэгч A — хэлхээний дохио хэт бага
+    en: Vehicle Speed Sensor "A" Circuit Low
+  description:
+    mn:
+      Удирдлагын блок машины хурдны мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Спидометр, хурдны
+      хайрцгийн шилжилт, круиз контроль буруу ажиллах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: Хурдны мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Машины хурдны мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар машины хурдны (км/ц) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хурдны мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0503
+  system: powertrain
+  title:
+    mn: Машины хурдны мэдрэгч A — хэлхээ тасалдалтай
+    en: Vehicle Speed Sensor "A" Circuit Intermittent
+  description:
+    mn:
+      Удирдлагын блок машины хурдны мэдрэгч A-ийн дохиог хэвийн хязгаараас гадуур илрүүлсэн. Спидометр, хурдны
+      хайрцгийн шилжилт, круиз контроль буруу ажиллах боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Холбогч сул, утас чичиргээнээс болж үрэгдсэн
+      likelihood: high
+    - text:
+        mn: Хурдны мэдрэгч үе үе тасалдаж байна
+      likelihood: medium
+  checks:
+    - step:
+        mn: Машины хурдны мэдрэгч A-ийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар машины хурдны (км/ц) утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа хурдны мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0504
+  system: powertrain
+  title:
+    mn: Тоормосны унтраалга A/B-ийн уялдаа алдагдсан
+    en: Brake Switch "A"/"B" Correlation
+  description:
+    mn: Тоормосны унтраалгын хоёр дохио хоорондоо таарахгүй байна. Тоормосны гэрэл асахгүй, круиз контроль
+      ажиллахгүй, зарим машинд P-ээс шилжихгүй байж болно.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тоормосны дөрөөний унтраалга гэмтсэн эсвэл тохиргоо алдагдсан
+      likelihood: high
+    - text:
+        mn: Гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Тоормос дарахад арын тоормосны гэрэл асаж байгааг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар тоормосны унтраалгын төлөв өөрчлөгдөж байгааг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Унтраалгын тохиргоог засах эсвэл солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0505
+  system: powertrain
+  title:
+    mn: Сул эргэлтийн агаарын хяналтын систем
+    en: Idle Air Control System
+  description:
+    mn: Сул эргэлтийг хянах систем зорилтот эргэлтийг барьж чадахгүй байна. Сул эргэлт хэлбэлзэх, унтрах
+      боломжтой.
+  severity: 1
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тохируулагч хавхлага эсвэл сул эргэлтийн хавхлага (IAC) тортгоор бохирдсон
+      likelihood: high
+    - text:
+        mn: Вакуумын алдалт
+      likelihood: medium
+    - text:
+        mn: IAC мотор/хавхлага гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Тохируулагч хавхлага, IAC хавхлагыг цэвэрлэх
+      difficulty: easy
+      tools:
+        - хавхлагын цэвэрлэгч
+    - step:
+        mn: Вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Батарей салгасны эсвэл цэвэрлэсний дараа сул эргэлтийн суралцуулалт хийх
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа IAC хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0506
+  system: powertrain
+  title:
+    mn: Сул эргэлт хүлээгдэж буйгаас бага
+    en: Idle Air Control System RPM Lower Than Expected
+  description:
+    mn: Сул эргэлт хэт бага байна. Кондиционер асаах эсвэл гэрлээр зогсоход хөдөлгүүр унтрах боломжтой.
+  severity: 1
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тохируулагч хавхлага эсвэл сул эргэлтийн хавхлага (IAC) тортгоор бохирдсон
+      likelihood: high
+    - text:
+        mn: Вакуумын алдалт
+      likelihood: medium
+    - text:
+        mn: IAC мотор/хавхлага гэмтсэн
+      likelihood: medium
+  checks:
+    - step:
+        mn: Тохируулагч хавхлага, IAC хавхлагыг цэвэрлэх
+      difficulty: easy
+      tools:
+        - хавхлагын цэвэрлэгч
+    - step:
+        mn: Вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Батарей салгасны эсвэл цэвэрлэсний дараа сул эргэлтийн суралцуулалт хийх
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа IAC хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0507
+  system: powertrain
+  title:
+    mn: Сул эргэлт хүлээгдэж буйгаас өндөр
+    en: Idle Air Control System RPM Higher Than Expected
+  description:
+    mn: Сул эргэлт хэт өндөр байна. Ихэвчлэн вакуумын алдалт эсвэл бохир хавхлагаас үүснэ.
+  severity: 1
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Вакуумын алдалт
+      likelihood: high
+    - text:
+        mn: Тохируулагч хавхлага/IAC бохирдсон
+      likelihood: medium
+    - text:
+        mn: Хурдасгуурын тросс гацсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Тохируулагч хавхлага, IAC хавхлагыг цэвэрлэх
+      difficulty: easy
+      tools:
+        - хавхлагын цэвэрлэгч
+    - step:
+        mn: Вакуумын хоолойг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Батарей салгасны эсвэл цэвэрлэсний дараа сул эргэлтийн суралцуулалт хийх
+      difficulty: medium
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа IAC хавхлагыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0520
+  system: powertrain
+  title:
+    mn: Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалга — хэлхээний алдаа
+    en: Engine Oil Pressure Sensor/Switch Circuit
+  description:
+    mn:
+      Удирдлагын блок хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Тосны даралтын хяналт найдваргүй болсон. Бодит даралт бага байж болзошгүй тул тосны түвшинг нэн даруй
+      шалгана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Тосны даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар тосны даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа тосны даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0521
+  system: powertrain
+  title:
+    mn: Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалга — хэмжилт/гүйцэтгэл хэвийн бус
+    en: Engine Oil Pressure Sensor/Switch Circuit Range/Performance
+  description:
+    mn:
+      Удирдлагын блок хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Тосны даралтын хяналт найдваргүй болсон. Бодит даралт бага байж болзошгүй тул тосны түвшинг нэн даруй
+      шалгана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тосны даралтын мэдрэгч хуучирч буруу утга өгч байна
+      likelihood: high
+    - text:
+        mn: Тосны түвшин бага эсвэл тосны насос сул (бодит даралт бага)
+      likelihood: medium
+    - text:
+        mn: Утас, холбогчийн эсэргүүцэл ихэссэн
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар тосны даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Тосны түвшинг шалгаж, механик манометрээр бодит даралтыг хэмжих
+      difficulty: medium
+      tools:
+        - тосны даралтын манометр
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа тосны даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0522
+  system: powertrain
+  title:
+    mn: Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалга — хэлхээний дохио хэт бага
+    en: Engine Oil Pressure Sensor/Switch Circuit Low
+  description:
+    mn:
+      Удирдлагын блок хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Тосны даралтын хяналт найдваргүй болсон. Бодит даралт бага байж болзошгүй тул тосны түвшинг нэн даруй
+      шалгана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: Тосны даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар тосны даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа тосны даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0523
+  system: powertrain
+  title:
+    mn: Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалга — хэлхээний дохио хэт өндөр
+    en: Engine Oil Pressure Sensor/Switch Circuit High
+  description:
+    mn:
+      Удирдлагын блок хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын дохиог хэвийн хязгаараас гадуур илрүүлсэн.
+      Тосны даралтын хяналт найдваргүй болсон. Бодит даралт бага байж болзошгүй тул тосны түвшинг нэн даруй
+      шалгана уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Тосны даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Хөдөлгүүрийн тосны даралтын мэдрэгч/унтраалгын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар тосны даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа тосны даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0524
+  system: powertrain
+  title:
+    mn: Хөдөлгүүрийн тосны даралт хэт бага
+    en: Engine Oil Pressure Too Low
+  description:
+    mn:
+      Хөдөлгүүрийн тосны даралт аюултай бага байна. Үргэлжлүүлэн явбал хөдөлгүүр хэдхэн минутад ноцтой гэмтэнэ.
+      Нэн даруй зогсоож, хөдөлгүүрийг унтраана уу.
+  severity: 3
+  drive_ok: no
+  common_causes:
+    - text:
+        mn: Тосны түвшин хэт бага (гоожилт, тос шатаалт)
+      likelihood: high
+    - text:
+        mn: Тосны шүүлтүүр бөглөрсөн эсвэл буруу шүүлтүүр
+      likelihood: medium
+    - text:
+        mn: Тосны насос элэгдсэн
+      likelihood: medium
+    - text:
+        mn: Тосны даралтын мэдрэгч буруу утга өгч байна
+      likelihood: low
+  checks:
+    - step:
+        mn: Тосны түвшинг нэн даруй шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Тос, шүүлтүүрийн солих хугацааг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Механик манометрээр бодит тосны даралтыг хэмжих
+      difficulty: medium
+      tools:
+        - тосны даралтын манометр
+    - step:
+        mn: Тосны насос, холхивчийн элэгдлийг шалгуулах
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0530
+  system: powertrain
+  title:
+    mn: Кондиционерийн хөргөгч бодисын даралтын мэдрэгч A — хэлхээний алдаа
+    en: A/C Refrigerant Pressure Sensor "A" Circuit
+  description:
+    mn: Удирдлагын блок кондиционерийн хөргөгч бодисын даралтын мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Кондиционер ажиллахгүй байж болно. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Утас, холбогч гэмтсэн эсвэл салсан
+      likelihood: high
+    - text:
+        mn: Кондиционерийн даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Удирдлагын блокийн (ECU) тэжээл/газардуулгын асуудал
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Кондиционерийн хөргөгч бодисын даралтын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар кондиционерийн даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0532
+  system: powertrain
+  title:
+    mn: Кондиционерийн хөргөгч бодисын даралтын мэдрэгч A — хэлхээний дохио хэт бага
+    en: A/C Refrigerant Pressure Sensor "A" Circuit Low
+  description:
+    mn: Удирдлагын блок кондиционерийн хөргөгч бодисын даралтын мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Кондиционер ажиллахгүй байж болно. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Дохионы утас газардуулгад богиносгосон эсвэл тасарсан
+      likelihood: high
+    - text:
+        mn: Кондиционерийн даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Мэдрэгчийн 5 В-ын тэжээл ирэхгүй байна
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Кондиционерийн хөргөгч бодисын даралтын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар кондиционерийн даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0533
+  system: powertrain
+  title:
+    mn: Кондиционерийн хөргөгч бодисын даралтын мэдрэгч A — хэлхээний дохио хэт өндөр
+    en: A/C Refrigerant Pressure Sensor "A" Circuit High
+  description:
+    mn: Удирдлагын блок кондиционерийн хөргөгч бодисын даралтын мэдрэгчийн дохиог хэвийн хязгаараас гадуур
+      илрүүлсэн. Кондиционер ажиллахгүй байж болно. Жолоодлогод нөлөөгүй.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Газардуулгын утас тасарсан эсвэл дохионы утас тэжээлд богиносгосон
+      likelihood: high
+    - text:
+        mn: Кондиционерийн даралтын мэдрэгч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Холбогч исэлдсэн, ус орсон
+      likelihood: low
+  checks:
+    - step:
+        mn:
+          Кондиционерийн хөргөгч бодисын даралтын мэдрэгчийн холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул
+          холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар кондиционерийн даралтын утга бодит нөхцөлтэй тохирч байгаа эсэхийг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Мэдрэгчийн тэжээл (ихэвчлэн 5 В), газардуулга, дохионы хүчдэлийг хэмжих
+      difficulty: medium
+      tools:
+        - мультиметр
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа даралтын мэдрэгчийг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0551
+  system: powertrain
+  title:
+    mn: Жолооны хүрдний даралтын мэдрэгч/унтраалгын хүрээ/гүйцэтгэл
+    en: Power Steering Pressure Sensor/Switch Circuit Range/Performance
+  description:
+    mn: Гидравлик жолооны даралтын мэдрэгчийн дохио хэвийн бус байна. Жолоо огцом эргүүлэхэд сул эргэлт унах
+      боломжтой.
+  severity: 1
+  drive_ok: yes
+  common_causes:
+    - text:
+        mn: Даралтын унтраалга гэмтсэн эсвэл гоожиж байна
+      likelihood: high
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: medium
+    - text:
+        mn: Жолооны тос дутуу
+      likelihood: low
+  checks:
+    - step:
+        mn: Жолооны тосны түвшинг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Унтраалгын холбогч, утсыг нүдээр шалгах (хугарал, исэлдэлт, сул холболт)
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Бусад шалтгааныг үгүйсгэсний дараа даралтын унтраалгыг солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0560
+  system: powertrain
+  title:
+    mn: Системийн хүчдэл
+    en: System Voltage
+  description:
+    mn:
+      Удирдлагын блок системийн хүчдэлийг хэвийн бус гэж илрүүлсэн. Электрон системүүд буруу ажиллах, хөдөлгүүр
+      асахгүй байх боломжтой.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Генератор (динамо) сул цэнэглэж байна
+      likelihood: high
+    - text:
+        mn: Батарей хуучирсан
+      likelihood: high
+    - text:
+        mn: Батарейн клемм исэлдсэн, сул
+      likelihood: medium
+    - text:
+        mn: Генераторын оосор суларсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарейн клеммийг цэвэрлэж чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: "Хөдөлгүүр асаалттай үед батарейн хүчдэлийг хэмжих: 13.5–14.7 В байх ёстой"
+      difficulty: easy
+      tools:
+        - мультиметр
+    - step:
+        mn: Батарейн ачааллын туршилт хийх
+      difficulty: medium
+      tools:
+        - батарейн тестер
+    - step:
+        mn: Генераторыг шалгуулах/солих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0562
+  system: powertrain
+  title:
+    mn: Системийн хүчдэл бага
+    en: System Voltage Low
+  description:
+    mn:
+      Системийн хүчдэл хэт бага байна. Батарей цэнэггүй болж, хөдөлгүүр асахгүй байх эрсдэлтэй. Монголын хүйтэнд
+      батарейн чадал буурдгийг анхаарна уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Генератор (динамо) сул цэнэглэж байна
+      likelihood: high
+    - text:
+        mn: Батарей хуучирсан
+      likelihood: high
+    - text:
+        mn: Батарейн клемм исэлдсэн, сул
+      likelihood: medium
+    - text:
+        mn: Генераторын оосор суларсан
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарейн клеммийг цэвэрлэж чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: "Хөдөлгүүр асаалттай үед батарейн хүчдэлийг хэмжих: 13.5–14.7 В байх ёстой"
+      difficulty: easy
+      tools:
+        - мультиметр
+    - step:
+        mn: Батарейн ачааллын туршилт хийх
+      difficulty: medium
+      tools:
+        - батарейн тестер
+    - step:
+        mn: Генераторыг шалгуулах/солих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0563
+  system: powertrain
+  title:
+    mn: Системийн хүчдэл өндөр
+    en: System Voltage High
+  description:
+    mn: Системийн хүчдэл хэт өндөр байна. Батарей хэт цэнэглэгдэж, электрон төхөөрөмж гэмтэх эрсдэлтэй.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Генераторын хүчдэлийн зохицуулагч гэмтсэн
+      likelihood: high
+    - text:
+        mn: Батарейн клемм/газардуулгын холболт муу
+      likelihood: medium
+    - text:
+        mn: Гадны цэнэглэгч холбосон
+      likelihood: low
+  checks:
+    - step:
+        mn: Батарейн клеммийг цэвэрлэж чангалах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: "Хөдөлгүүр асаалттай үед батарейн хүчдэлийг хэмжих: 13.5–14.7 В байх ёстой"
+      difficulty: easy
+      tools:
+        - мультиметр
+    - step:
+        mn: Батарейн ачааллын туршилт хийх
+      difficulty: medium
+      tools:
+        - батарейн тестер
+    - step:
+        mn: Генераторыг шалгуулах/солих
+      difficulty: hard
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
+- code: P0571
+  system: powertrain
+  title:
+    mn: Тоормосны унтраалга A-ийн хэлхээ
+    en: Brake Switch "A" Circuit
+  description:
+    mn: Тоормосны унтраалгын хэлхээнд алдаа илэрсэн. Тоормосны гэрэл ажиллахгүй байж болох тул арын машинд
+      аюултай.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text:
+        mn: Тоормосны дөрөөний унтраалга гэмтсэн эсвэл тохиргоо алдагдсан
+      likelihood: high
+    - text:
+        mn: Гал хамгаалагч шатсан
+      likelihood: medium
+    - text:
+        mn: Утас, холбогч гэмтсэн
+      likelihood: low
+  checks:
+    - step:
+        mn: Тоормос дарахад арын тоормосны гэрэл асаж байгааг шалгах
+      difficulty: easy
+      tools: []
+    - step:
+        mn: Live data-гаар тоормосны унтраалгын төлөв өөрчлөгдөж байгааг харах
+      difficulty: easy
+      tools:
+        - OBD адаптер
+    - step:
+        mn: Унтраалгын тохиргоог засах эсвэл солих
+      difficulty: medium
+      tools: []
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн. Засварчин хянаагүй (draft).
+  review:
+    status: draft
