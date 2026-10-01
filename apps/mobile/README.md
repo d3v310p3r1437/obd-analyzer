@@ -13,6 +13,7 @@ src/components/     Дахин ашиглах UI (Screen, Label, Card, Button, S
 src/i18n/           Орчуулга: locales/mn.json, locales/en.json
 src/store/          Zustand store-ууд (settings, garage)
 src/theme/          Дизайн токенууд (өнгө, зай, бичвэр, DTC severity өнгө)
+src/ble/            BLE: react-native-ble-plx → @obda/core BleLink, зөвшөөрөл, скан
 ```
 
 UI-ийн бүх текст `src/i18n/locales/*.json`-д байна — дэлгэц дотор шууд текст бичихгүй.
@@ -28,8 +29,16 @@ pnpm --filter @obda/mobile typecheck
 pnpm --filter @obda/mobile bundle:check        # Metro-оор Android bundle үүсгэж шалгах
 ```
 
-Одоогоор Expo Go-оор нээж болно. BLE (P1-12) нэмэгдсэний дараа **dev build** шаардлагатай:
+BLE (react-native-ble-plx) нь Expo Go-д байхгүй тул **dev build** шаардлагатай:
 `npx expo run:android` (Android Studio) эсвэл `npx eas-cli@latest build --profile development`.
+
+## BLE
+
+- Зөвшөөрөл: Android 12+ — `BLUETOOTH_SCAN` (`neverForLocation`) + `BLUETOOTH_CONNECT`; Android 11 ба түүнээс доош —
+  `ACCESS_FINE_LOCATION`; iOS — системийн асуулт (текст нь `app.json`-д).
+- GATT профайл (`@obda/core` `selectGattProfile`): мэдэгдэж буй адаптерууд (FFF0, FFE0, Vgate iCar) — бүгд
+  `verified: false`, бодит адаптераар (P0-07) шалгах хэрэгтэй; бусдад heuristic.
+- `neverForLocation` нь ble-plx-ийн туршилтын тохиргоо — бодит Android 12+ утсан дээр шалгах.
 
 ## Тэмдэглэл
 

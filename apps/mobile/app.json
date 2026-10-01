@@ -24,7 +24,19 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["expo-router", "expo-localization"],
+    "plugins": [
+      "expo-router",
+      "expo-localization",
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false,
+          "modes": [],
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "OBD адаптертай холбогдохын тулд Bluetooth ашиглана. / Uses Bluetooth to connect to your OBD adapter."
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": true
     }
