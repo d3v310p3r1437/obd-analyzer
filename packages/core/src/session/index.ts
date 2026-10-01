@@ -2,6 +2,9 @@ export {
   DiagnosticSession,
   effectiveHz,
   type AllDtcs,
+  type ClearDtcsOptions,
+  type ClearDtcsOutcome,
+  type ClearDtcsRefusal,
   type FreezeFrame,
   type ObdRequester,
   type PidSample,
@@ -10,3 +13,4 @@ export {
   type StepError,
   type VehicleScan,
 } from "./session.js";
+export { WriteGate } from "./write-gate.js";

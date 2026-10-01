@@ -14,6 +14,7 @@ export {
   type AdapterInfo,
   type CommandOptions,
   type ElmDriverOptions,
+  type WriteGateLike,
   type InitializeOptions,
   type InitializeResult,
 } from "./driver.js";

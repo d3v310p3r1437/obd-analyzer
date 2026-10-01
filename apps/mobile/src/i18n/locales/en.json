@@ -134,5 +134,37 @@
       "not_connected": "No adapter connected.",
       "read_failed": "Could not read trouble codes. Please try again."
     }
+  },
+  "clear": {
+    "open": "Clear trouble codes",
+    "title": "Clear trouble codes",
+    "intro": "Clearing codes does not fix the fault — it only erases the stored information.",
+    "consequences": {
+      "fault": "If the fault is not fixed, the code will come back soon.",
+      "readiness": "Emission readiness monitors are reset — it takes several days of driving to complete them again, and the car may fail an inspection meanwhile.",
+      "freezeFrame": "Freeze frames and fault history are erased — save a report first if a mechanic should see them.",
+      "permanent": "Permanent codes cannot be cleared this way."
+    },
+    "conditions": "Conditions: ignition on, engine off, vehicle stopped.",
+    "acknowledge": "I understand, and the fault has been repaired or is about to be.",
+    "next": "Continue",
+    "confirmTitle": "Are you sure?",
+    "confirmBody": "Stored and pending codes will be cleared on all ECUs. This cannot be undone.",
+    "confirm": "Yes, clear",
+    "cancel": "Cancel",
+    "clearing": "Clearing…",
+    "done": "Codes cleared. Codes were read again.",
+    "ecuCleared": "cleared",
+    "ecuRefused": "refused",
+    "liveDisabled": "Writing to real vehicles is disabled in this build (EXPO_PUBLIC_OBDA_LIVE). Try with the simulator.",
+    "refusals": {
+      "not_confirmed": "Confirmation is missing.",
+      "live_writes_disabled": "Writing to real vehicles is disabled in this build.",
+      "no_write_gate": "The connection is not ready for write operations. Please reconnect.",
+      "engine_running": "The engine is running. Turn the engine off, keep the ignition on, and try again.",
+      "vehicle_moving": "The vehicle is moving. Stop and try again.",
+      "precondition_unknown": "Could not read engine speed or vehicle speed — not clearing, for safety."
+    },
+    "error": "Something went wrong while clearing. Please try again."
   }
 }

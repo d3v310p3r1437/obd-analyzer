@@ -1,12 +1,27 @@
 // Trouble-code reading and the list view model (logic only; screens subscribe).
 
-import { describeEcu, type AllDtcs, type DtcKind, type FreezeFrame, type StepError } from "@obda/core";
+import {
+  describeEcu,
+  type AllDtcs,
+  type ClearDtcsOptions,
+  type ClearDtcsOutcome,
+  type ClearDtcsRefusal,
+  type ClearResult,
+  type DtcKind,
+  type FreezeFrame,
+  type StepError,
+} from "@obda/core";
 import type { DtcKb, LocalizedText } from "@obda/dtc-kb";
 import { createStore } from "zustand";
 
 export interface DtcReader {
   readAllDtcs(): Promise<AllDtcs & { errors: StepError[] }>;
   readFreezeFrame(): Promise<FreezeFrame[]>;
+}
+
+/** Core DiagnosticSession.clearDtcs; it performs every safety check itself. */
+export interface DtcClearer {
+  clearDtcs(opts: ClearDtcsOptions): Promise<ClearDtcsOutcome>;
 }
 
 export interface DtcItem {
@@ -95,7 +110,13 @@ export interface DtcState {
   sections: DtcSection[];
   freezeFrames: FreezeFrame[];
   readAt: number | null;
+  clearStatus: "idle" | "clearing" | "done" | "refused" | "error";
+  clearRefusal: ClearDtcsRefusal | null;
+  clearResults: ClearResult[];
   read(): Promise<void>;
+  /** Clears DTCs after the user's confirmation; core enforces the safety preconditions. */
+  clear(opts: { userConfirmed: boolean }): Promise<void>;
+  resetClear(): void;
   freezeFramesFor(code: string): FreezeFrame[];
   reset(): void;
 }
@@ -106,10 +127,22 @@ export interface DtcDeps {
   kb: DtcKb;
   getMake?(): string | undefined;
   now?(): number;
+  /** Null when not connected. */
+  getClearer?(): { clearer: DtcClearer; isSimulator: boolean } | null;
+  /** Build flag EXPO_PUBLIC_OBDA_LIVE=1 (CLAUDE.md hard rule 1). Default false. */
+  liveWritesEnabled?: boolean;
 }
 
 export function createDtcStore(deps: DtcDeps) {
-  const initial = { status: "idle" as const, error: null, sections: [], freezeFrames: [], readAt: null };
+  const initialClear = { clearStatus: "idle" as const, clearRefusal: null, clearResults: [] };
+  const initial = {
+    status: "idle" as const,
+    error: null,
+    sections: [],
+    freezeFrames: [],
+    readAt: null,
+    ...initialClear,
+  };
   return createStore<DtcState>()((set, get) => ({
     ...initial,
     async read() {
@@ -134,6 +167,34 @@ export function createDtcStore(deps: DtcDeps) {
         freezeFrames,
         readAt: (deps.now ?? Date.now)(),
       });
+    },
+    async clear({ userConfirmed }) {
+      const target = deps.getClearer?.();
+      if (!target) {
+        set({ clearStatus: "error", clearRefusal: null, clearResults: [] });
+        return;
+      }
+      set({ clearStatus: "clearing", clearRefusal: null, clearResults: [] });
+      let outcome: ClearDtcsOutcome;
+      try {
+        outcome = await target.clearer.clearDtcs({
+          userConfirmed,
+          liveWritesEnabled: deps.liveWritesEnabled ?? false,
+          isSimulator: target.isSimulator,
+        });
+      } catch {
+        set({ clearStatus: "error" });
+        return;
+      }
+      if (!outcome.ok) {
+        set({ clearStatus: "refused", clearRefusal: outcome.reason });
+        return;
+      }
+      set({ clearStatus: "done", clearResults: outcome.results });
+      await get().read();
+    },
+    resetClear() {
+      set(initialClear);
     },
     freezeFramesFor(code) {
       return get().freezeFrames.filter((f) => f.dtc === code);

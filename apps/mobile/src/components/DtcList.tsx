@@ -48,6 +48,9 @@ export function DtcList() {
           <Label>{t("dtc.none")}</Label>
         </Card>
       )}
+      {sections.some((s) => s.kind !== "permanent") && (
+        <Button title={t("clear.open")} onPress={() => router.push("/clear-dtcs")} />
+      )}
       {sections.map((section) => (
         <Card key={section.kind}>
           <Label variant="heading">

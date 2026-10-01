@@ -2,7 +2,13 @@ import { ElmError } from "../elm/errors.js";
 import type { ObdResponse } from "../elm/parse.js";
 import type { ProtocolInfo } from "../elm/protocols.js";
 import type { CommandOptions } from "../elm/driver.js";
-import { groupDtcsByEcu, type DtcKind, type EcuDtcs } from "../obd2/dtcs.js";
+import {
+  groupDtcsByEcu,
+  parseClearDtcResponse,
+  type ClearResult,
+  type DtcKind,
+  type EcuDtcs,
+} from "../obd2/dtcs.js";
 import { readMode09, type Mode09Item, type Mode09Result } from "../obd2/mode09.js";
 import {
   decodeMode01Response,
@@ -20,6 +26,7 @@ import {
 } from "../obd2/readiness.js";
 import { TransportAbortError } from "../transport/errors.js";
 import { clearTimer, now, setTimer, type AbortSignalLike } from "../util/env.js";
+import type { WriteGate } from "./write-gate.js";
 
 /** What the session needs from a driver. `ElmDriver` implements it. */
 export interface ObdRequester {
@@ -33,7 +40,32 @@ export interface SessionOptions {
    * 0 is allowed only for tests and trace replay.
    */
   minIntervalMs?: number;
+  /** Required for clearDtcs; must be the same gate the driver was created with. */
+  writeGate?: WriteGate;
 }
+
+export interface ClearDtcsOptions {
+  /** The user went through the warning and the second confirmation. */
+  userConfirmed: boolean;
+  /** Build allows writes to real vehicles (OBDA_LIVE, CLAUDE.md hard rule 1). */
+  liveWritesEnabled: boolean;
+  /** Connected to the simulator rather than a real vehicle. */
+  isSimulator: boolean;
+  signal?: AbortSignalLike;
+}
+
+export type ClearDtcsRefusal =
+  | "not_confirmed"
+  | "live_writes_disabled"
+  | "no_write_gate"
+  | "engine_running"
+  | "vehicle_moving"
+  | "precondition_unknown";
+
+export type ClearDtcsOutcome = { ok: true; results: ClearResult[] } | { ok: false; reason: ClearDtcsRefusal };
+
+/** Window in which the single Mode 04 request must be sent once the checks pass. */
+const CLEAR_WINDOW_MS = 5000;
 
 export interface StepError {
   step: string;
@@ -150,10 +182,13 @@ export class DiagnosticSession {
   private readonly minIntervalMs: number;
   private lastRequestAt = Number.NEGATIVE_INFINITY;
 
+  private readonly writeGate: WriteGate | undefined;
+
   constructor(
     private readonly requester: ObdRequester,
     options: SessionOptions = {},
   ) {
+    this.writeGate = options.writeGate;
     const interval = options.minIntervalMs ?? 1000 / MAX_REQUESTS_PER_SECOND;
     if (interval !== 0 && interval < 1000 / MAX_REQUESTS_PER_SECOND) {
       throw new RangeError(`minIntervalMs must be 0 (tests) or >= ${1000 / MAX_REQUESTS_PER_SECOND}`);
@@ -194,6 +229,49 @@ export class DiagnosticSession {
     const pending = await read("pending", 0x07);
     const permanent = await read("permanent", 0x0a);
     return { stored, pending, permanent, errors };
+  }
+
+  /** First numeric value of a Mode 01 PID from the lowest-addressed ECU, or null if unknown. */
+  private async readPidValue(pid: number, signal?: AbortSignalLike): Promise<number | null> {
+    const responses = (await this.send([0x01, pid], signal)).sort((a, b) => compareEcu(a.ecu, b.ecu));
+    for (const { payload } of responses) {
+      if (payload[0] !== 0x41 || payload[1] !== pid) continue;
+      try {
+        const v = decodeMode01Response(payload)[0]?.fields[0]?.value;
+        if (typeof v === "number") return v;
+      } catch {
+        // malformed -> treated as unknown
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Clears stored/pending DTCs (Mode 04) — the only state-changing operation in the session.
+   * Checks, in order: user confirmation, live-write permission (or simulator), write gate,
+   * engine off (rpm 0) and vehicle stopped (speed 0); unknown values refuse (fail-safe,
+   * SECURITY.md §2). Then opens the gate for exactly one request.
+   */
+  async clearDtcs(opts: ClearDtcsOptions): Promise<ClearDtcsOutcome> {
+    const refuse = (reason: ClearDtcsRefusal): ClearDtcsOutcome => ({ ok: false, reason });
+    if (!opts.userConfirmed) return refuse("not_confirmed");
+    if (!opts.isSimulator && !opts.liveWritesEnabled) return refuse("live_writes_disabled");
+    const gate = this.writeGate;
+    if (!gate) return refuse("no_write_gate");
+
+    const rpm = await this.readPidValue(0x0c, opts.signal);
+    const speed = await this.readPidValue(0x0d, opts.signal);
+    if (rpm === null || speed === null) return refuse("precondition_unknown");
+    if (rpm > 0) return refuse("engine_running");
+    if (speed > 0) return refuse("vehicle_moving");
+
+    gate.open(1, CLEAR_WINDOW_MS);
+    try {
+      const responses = await this.send([0x04], opts.signal);
+      return { ok: true, results: parseClearDtcResponse(responses) };
+    } finally {
+      gate.close();
+    }
   }
 
   /**

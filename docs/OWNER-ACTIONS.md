@@ -16,6 +16,10 @@
   1. CLAUDE.md дүрэм 5-д үл хамаарал нэмж, firmware-д libsodium эсвэл Monocypher-ийн Ed25519 verify ашиглах;
   2. MQTT гарын үсгийг ECDSA P-256 болгох (mbedTLS дэмждэг; spec, вектор, TS кодыг өөрчилнө).
 
+- [ ] **P1-15 — DTC арилгах урсгалын хяналт** (`packages/core/src/session/` `clearDtcs`, `WriteGate`;
+  `apps/mobile/src/app/clear-dtcs.tsx`). Бодит машин руу бичих анхны үйлдэл. Мөн бодит хэрэглэгчдэд
+  гаргах build-д `EXPO_PUBLIC_OBDA_LIVE=1`-ийг хэзээ идэвхжүүлэхийг шийдэх (bench/машин дээр туршсаны дараа).
+
 ## Hardware ба өгөгдөл
 
 - [ ] **P0-07 Hardware худалдан авалт**

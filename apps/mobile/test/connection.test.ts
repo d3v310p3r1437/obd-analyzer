@@ -81,6 +81,10 @@ describe("connecting", () => {
       ["7E9", "transmission"],
     ]);
     expect(s.vin).toEqual({ vin: "1D4GP00R55B123456", valid17: true });
+    // A closed write gate is attached to the driver; writes stay blocked until clearDtcs opens it.
+    expect(s.transportKind).toBe("ble");
+    expect(s.writeGate?.tryConsume()).toBe(false);
+    await expect(s.driver?.request("04")).rejects.toMatchObject({ code: "WRITE_BLOCKED" });
     expect(garage.getState().vehicles).toHaveLength(1);
     expect(garage.getState().vehicles[0]?.vinMasked).toBe("***********123456");
     expect(s.vehicleId).toBe(garage.getState().vehicles[0]?.id);

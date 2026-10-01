@@ -32,6 +32,10 @@ function sleep(ms: number): Promise<void> {
 /** ELM327 accepts at most 7 data bytes per request on CAN single frames. */
 const MAX_REQUEST_BYTES = 7;
 
+export interface WriteGateLike {
+  tryConsume(): boolean;
+}
+
 export interface ElmDriverOptions {
   /** Per-command timeout (default 5000 ms). OBD requests on slow K-Line buses can take seconds. */
   timeoutMs?: number;
@@ -43,6 +47,11 @@ export interface ElmDriverOptions {
   protocol?: number;
   /** Allow services in WRITE_SERVICES. Default false. */
   allowWriteServices?: boolean;
+  /**
+   * Alternative to allowWriteServices: a write request passes only if this gate lets it through
+   * (see WriteGate; opened briefly by DiagnosticSession.clearDtcs after its safety checks).
+   */
+  writeGate?: WriteGateLike;
 }
 
 export interface AdapterInfo {
@@ -200,7 +209,11 @@ export class ElmDriver {
     if (bytes.length === 0 || bytes.length > MAX_REQUEST_BYTES) {
       throw new ElmError("INVALID_REQUEST", `request must be 1..${MAX_REQUEST_BYTES} bytes`);
     }
-    if (WRITE_SERVICES.has(bytes[0] as number) && !this.options.allowWriteServices) {
+    if (
+      WRITE_SERVICES.has(bytes[0] as number) &&
+      !this.options.allowWriteServices &&
+      !this.options.writeGate?.tryConsume()
+    ) {
       throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(bytes.slice(0, 1))} changes ECU state`);
     }
     return bytes;

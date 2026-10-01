@@ -6,6 +6,7 @@ import {
   DEFAULT_RETRY,
   ElmDriver,
   ElmError,
+  WriteGate,
   connectWithRetry,
   describeEcu,
   isLikelyObdAdapter,
@@ -62,6 +63,10 @@ export interface ConnectionState {
   vehicleId: string | null;
   /** Live driver for diagnostics screens (P1-14+). */
   driver: ElmDriver | null;
+  /** Closed by default; only DiagnosticSession.clearDtcs opens it for one request. */
+  writeGate: WriteGate | null;
+  /** "simulator" arrives with P1-18; writes are always allowed there. */
+  transportKind: "ble" | "simulator" | null;
   startScan(): Promise<void>;
   stopScan(): void;
   /**
@@ -84,6 +89,8 @@ const IDLE = {
   vin: null,
   vehicleId: null,
   driver: null,
+  writeGate: null,
+  transportKind: null,
 };
 
 function sortDevices(devices: BleDeviceInfo[]): BleDeviceInfo[] {
@@ -157,10 +164,11 @@ export function createConnectionStore(deps: ConnectionDeps) {
         } catch (e) {
           return fail("connect_failed", (e as Error).message);
         }
-        const driver = new ElmDriver(transport);
+        const writeGate = new WriteGate();
+        const driver = new ElmDriver(transport, { writeGate });
         try {
           const info = await driver.initialize({ probeVehicle: ignitionOn, protocolFallback: [5, 4, 3] });
-          set({ adapter: info.adapter, protocol: info.protocol, driver });
+          set({ adapter: info.adapter, protocol: info.protocol, driver, writeGate, transportKind: "ble" });
           if (!ignitionOn) {
             set({ phase: "connected", warning: "ignition_not_confirmed" });
             return;
@@ -189,7 +197,7 @@ export function createConnectionStore(deps: ConnectionDeps) {
           set({ phase: "connected", ecus, vin, vehicleId });
         } catch (e) {
           await closeTransport();
-          set({ driver: null });
+          set({ driver: null, writeGate: null, transportKind: null });
           if (e instanceof ElmError && e.code === "NOT_ELM") return fail("not_elm", e.message);
           return fail("unknown", (e as Error).message);
         }

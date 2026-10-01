@@ -1,7 +1,13 @@
 import type { AllDtcs, FreezeFrame } from "@obda/core";
 import { createKb, type DtcEntryInput } from "@obda/dtc-kb";
 import { describe, expect, it } from "vitest";
-import { buildDtcSections, createDtcStore, localized, type DtcReader } from "../src/dtc/dtc-store";
+import {
+  buildDtcSections,
+  createDtcStore,
+  localized,
+  type DtcClearer,
+  type DtcReader,
+} from "../src/dtc/dtc-store";
 
 const entry = (code: string, severity: number, drive_ok: "yes" | "caution" | "no"): DtcEntryInput => ({
   code,
@@ -106,6 +112,70 @@ describe("dtc store", () => {
     });
     await store.getState().read();
     expect(store.getState()).toMatchObject({ status: "error", error: "read_failed" });
+  });
+
+  describe("clear", () => {
+    function clearer(outcome: Awaited<ReturnType<DtcClearer["clearDtcs"]>>) {
+      const calls: Parameters<DtcClearer["clearDtcs"]>[0][] = [];
+      const c: DtcClearer = {
+        clearDtcs: async (opts) => {
+          calls.push(opts);
+          return outcome;
+        },
+      };
+      return { c, calls };
+    }
+
+    it("passes the confirmation and live-write context to core and re-reads codes on success", async () => {
+      const { c, calls } = clearer({ ok: true, results: [{ ecu: "7E8", cleared: true }] });
+      let reads = 0;
+      const store = createDtcStore({
+        getReader: () => reader({ readAllDtcs: async () => (reads++, { ...DTCS, errors: [] }) }),
+        getClearer: () => ({ clearer: c, isSimulator: false }),
+        liveWritesEnabled: false,
+        kb,
+      });
+      await store.getState().clear({ userConfirmed: true });
+      expect(calls).toEqual([{ userConfirmed: true, liveWritesEnabled: false, isSimulator: false }]);
+      expect(store.getState().clearStatus).toBe("done");
+      expect(store.getState().clearResults).toEqual([{ ecu: "7E8", cleared: true }]);
+      expect(reads).toBe(1);
+    });
+
+    it("shows the refusal reason and does not re-read", async () => {
+      const { c } = clearer({ ok: false, reason: "engine_running" });
+      let reads = 0;
+      const store = createDtcStore({
+        getReader: () => reader({ readAllDtcs: async () => (reads++, { ...DTCS, errors: [] }) }),
+        getClearer: () => ({ clearer: c, isSimulator: true }),
+        liveWritesEnabled: true,
+        kb,
+      });
+      await store.getState().clear({ userConfirmed: true });
+      expect(store.getState()).toMatchObject({ clearStatus: "refused", clearRefusal: "engine_running" });
+      expect(reads).toBe(0);
+    });
+
+    it("not connected / failure", async () => {
+      const store = createDtcStore({
+        getReader: () => null,
+        getClearer: () => null,
+        liveWritesEnabled: true,
+        kb,
+      });
+      await store.getState().clear({ userConfirmed: true });
+      expect(store.getState()).toMatchObject({ clearStatus: "error" });
+
+      const failing: DtcClearer = { clearDtcs: async () => Promise.reject(new Error("BUS BUSY")) };
+      const s2 = createDtcStore({
+        getReader: () => reader(),
+        getClearer: () => ({ clearer: failing, isSimulator: false }),
+        liveWritesEnabled: true,
+        kb,
+      });
+      await s2.getState().clear({ userConfirmed: true });
+      expect(s2.getState()).toMatchObject({ clearStatus: "error" });
+    });
   });
 
   it("freeze frames for a specific code", async () => {
