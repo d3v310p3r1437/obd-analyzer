@@ -4,7 +4,14 @@ import type { ProtocolInfo } from "../elm/protocols.js";
 import type { CommandOptions } from "../elm/driver.js";
 import { groupDtcsByEcu, type DtcKind, type EcuDtcs } from "../obd2/dtcs.js";
 import { readMode09, type Mode09Item, type Mode09Result } from "../obd2/mode09.js";
-import { decodeMode01Response, decodePid, decodeSupportedPids, type DecodedPid } from "../obd2/pids.js";
+import {
+  decodeMode01Response,
+  decodeMode02Response,
+  decodePid,
+  decodeSupportedPids,
+  type DecodedFreezeFrame,
+  type DecodedPid,
+} from "../obd2/pids.js";
 import {
   assessRecentClear,
   decodeReadiness,
@@ -63,6 +70,14 @@ export interface VehicleScan {
   ecuName: Mode09Result<"ecu_name">[];
   dtcs: AllDtcs;
   errors: StepError[];
+}
+
+export interface FreezeFrame {
+  ecu: string;
+  frame: number;
+  /** DTC that caused the freeze frame to be stored (Mode 02 PID 02), null if none. */
+  dtc: string | null;
+  pids: DecodedFreezeFrame[];
 }
 
 export interface PidSample {
@@ -179,6 +194,49 @@ export class DiagnosticSession {
     const pending = await read("pending", 0x07);
     const permanent = await read("permanent", 0x0a);
     return { stored, pending, permanent, errors };
+  }
+
+  /**
+   * Reads freeze frame `frame` (default 0): supported PIDs (02 00), the DTC that stored it (02 02)
+   * and up to `maxPids` supported PIDs from the first range (01-1F), grouped per ECU.
+   */
+  async readFreezeFrame(
+    opts: { frame?: number; maxPids?: number; signal?: AbortSignalLike } = {},
+  ): Promise<FreezeFrame[]> {
+    const { signal } = opts;
+    const frame = opts.frame ?? 0;
+    const maxPids = opts.maxPids ?? 16;
+    const frames = new Map<string, FreezeFrame>();
+    const wanted = new Set<number>();
+
+    for (const { ecu, payload } of await this.send([0x02, 0x00, frame], signal)) {
+      if (payload[0] !== 0x42 || payload[1] !== 0x00 || payload.length < 7) continue;
+      const supported = decodeSupportedPids(0, payload.subarray(3, 7));
+      if (supported.length === 0) continue;
+      frames.set(ecu, { ecu, frame, dtc: null, pids: [] });
+      for (const pid of supported) if (pid !== 0x02 && pid % 0x20 !== 0) wanted.add(pid);
+    }
+    if (frames.size === 0) return [];
+
+    for (const { ecu, payload } of await this.send([0x02, 0x02, frame], signal)) {
+      const f = frames.get(ecu);
+      if (!f || payload[0] !== 0x42 || payload[1] !== 0x02 || payload.length < 5) continue;
+      const v = decodeMode02Response(payload).fields[0]?.value;
+      f.dtc = typeof v === "string" ? v : null;
+    }
+
+    for (const pid of [...wanted].sort((a, b) => a - b).slice(0, maxPids)) {
+      for (const { ecu, payload } of await this.send([0x02, pid, frame], signal)) {
+        const f = frames.get(ecu);
+        if (!f || payload[0] !== 0x42 || payload[1] !== pid) continue;
+        try {
+          f.pids.push(decodeMode02Response(payload));
+        } catch {
+          // Truncated or unknown data for one PID should not lose the rest of the frame.
+        }
+      }
+    }
+    return [...frames.values()].sort((a, b) => compareEcu(a.ecu, b.ecu));
   }
 
   async scanVehicle(opts: { signal?: AbortSignalLike } = {}): Promise<VehicleScan> {

@@ -85,5 +85,54 @@
     "engine": "Engine",
     "transmission": "Transmission",
     "other": "Other module"
+  },
+  "dtc": {
+    "read": "Read trouble codes",
+    "reading": "Reading…",
+    "none": "No trouble codes found.",
+    "readAt": "Read at",
+    "kinds": {
+      "stored": "Stored",
+      "pending": "Pending",
+      "permanent": "Permanent"
+    },
+    "kindHints": {
+      "stored": "Confirmed faults that turn on the MIL (check engine).",
+      "pending": "Detected once, not yet confirmed.",
+      "permanent": "Cannot be cleared until repaired and the system re-tested."
+    },
+    "driveOk": {
+      "yes": "OK to drive",
+      "caution": "Drive gently, short distances",
+      "no": "Do not drive — stop"
+    },
+    "likelihood": {
+      "high": "Common",
+      "medium": "Possible",
+      "low": "Rare"
+    },
+    "difficulty": {
+      "easy": "Easy",
+      "medium": "Moderate",
+      "hard": "Hard"
+    },
+    "causes": "Possible causes",
+    "checks": "What to check",
+    "tools": "Tools",
+    "professional": "Safety related — please see a professional mechanic.",
+    "draft": "This explanation has not been reviewed by a mechanic yet (draft).",
+    "unknown": "We do not have an explanation for this code yet.",
+    "manufacturerCode": "Manufacturer-specific code — check the brand's service information.",
+    "system": {
+      "powertrain": "Engine / transmission",
+      "chassis": "Chassis",
+      "body": "Body",
+      "network": "Network"
+    },
+    "freezeFrame": "Data at the time of the fault (freeze frame)",
+    "errors": {
+      "not_connected": "No adapter connected.",
+      "read_failed": "Could not read trouble codes. Please try again."
+    }
   }
 }

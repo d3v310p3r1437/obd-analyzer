@@ -5,13 +5,13 @@
   "description": "OBD Assistant mobile app (Expo)",
   "main": "expo-router/entry",
   "scripts": {
-    "start": "expo start",
+    "start": "pnpm --filter @obda/dtc-kb build:kb && expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "bundle:check": "expo export --platform android --output-dir .expo-export --clear"
+    "bundle:check": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform android --output-dir .expo-export --clear"
   },
   "dependencies": {
     "@obda/core": "workspace:*",
@@ -30,7 +30,8 @@
     "react-native-ble-plx": "^3.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.2",
-    "zustand": "^5.0.15"
+    "zustand": "^5.0.15",
+    "@obda/dtc-kb": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",

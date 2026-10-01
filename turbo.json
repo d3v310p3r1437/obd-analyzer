@@ -5,6 +5,17 @@
     "typecheck": {},
     "test": {
       "env": ["OBDSIM_HOST", "OBDSIM_PORT", "OBDSIM_KLINE_PORT"]
+    },
+    "build:kb": {
+      "outputs": ["dist/**"],
+      "inputs": ["data/**", "src/**", "scripts/**"]
+    },
+    "@obda/mobile#typecheck": {
+      "dependsOn": ["@obda/dtc-kb#build:kb"]
+    },
+    "@obda/mobile#test": {
+      "dependsOn": ["@obda/dtc-kb#build:kb"],
+      "env": ["OBDSIM_HOST", "OBDSIM_PORT", "OBDSIM_KLINE_PORT"]
     }
   }
 }

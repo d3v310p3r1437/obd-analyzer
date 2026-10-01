@@ -2,6 +2,7 @@ export {
   DiagnosticSession,
   effectiveHz,
   type AllDtcs,
+  type FreezeFrame,
   type ObdRequester,
   type PidSample,
   type ScanCounters,

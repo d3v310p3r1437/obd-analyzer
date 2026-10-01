@@ -135,6 +135,41 @@ describe("DiagnosticSession.scanVehicle", () => {
   });
 });
 
+describe("readFreezeFrame", () => {
+  const FF = {
+    // Mode 02 PID 00 frame 0: supported 02, 05, 0C, 0D
+    "020000": ["7E8:42000048180000"],
+    "020200": ["7E8:4202000133"],
+    "020500": ["7E8:4205007B"],
+    "020C00": ["7E8:420C001AF8"],
+    "020D00": ["7E8:420D0032"],
+  };
+
+  it("reads the stored DTC and supported freeze-frame PIDs per ECU", async () => {
+    const r = new FakeRequester(FF);
+    const frames = await new DiagnosticSession(r, { minIntervalMs: 0 }).readFreezeFrame();
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({ ecu: "7E8", frame: 0, dtc: "P0133" });
+    expect(frames[0]!.pids.map((p) => [p.key, p.fields[0]?.value])).toEqual([
+      ["coolant_temp", 83],
+      ["engine_rpm", 1726],
+      ["vehicle_speed", 50],
+    ]);
+    expect(r.requests).toEqual(["020000", "020200", "020500", "020C00", "020D00"]);
+  });
+
+  it("returns [] when no freeze frame is stored", async () => {
+    const frames = await new DiagnosticSession(new FakeRequester({}), { minIntervalMs: 0 }).readFreezeFrame();
+    expect(frames).toEqual([]);
+  });
+
+  it("limits the number of PIDs read", async () => {
+    const r = new FakeRequester({ "020000": ["7E8:420000FFFFFFFE"] });
+    await new DiagnosticSession(r, { minIntervalMs: 0 }).readFreezeFrame({ maxPids: 3 });
+    expect(r.requests).toEqual(["020000", "020200", "020100", "020300", "020400"]);
+  });
+});
+
 describe("rate limiting (SECURITY.md: at most 10 requests per second)", () => {
   it("spaces requests by minIntervalMs (default 100 ms)", async () => {
     vi.useFakeTimers();

@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
+import { DtcList } from "../../components/DtcList";
 import { Button, Card, Label, Screen } from "../../components/ui";
 import { connectionStore, useConnection } from "../../connection";
 import { useGarage } from "../../store/garage";
@@ -71,6 +72,7 @@ export default function DiagnosticsScreen() {
           ))}
         </Card>
       )}
+      {!warning && <DtcList />}
       <Button
         title={t("diagnostics.disconnect")}
         onPress={() => void connectionStore.getState().disconnect()}
