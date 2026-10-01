@@ -171,3 +171,10 @@ def test_multiple_ecus_respond():
     assert cmd(elm, "03") == "7E9 04 43 01 07 00\r\r>"
     cmd(elm, "ATSH7DF")
     assert cmd(elm, "03").count("\r7E") == 1
+
+
+def test_obdsim_identification_command(elm):
+    """AT#OBDSIM lets the app tell the simulator apart from a real Wi-Fi ELM327 (which answers '?')."""
+    quiet(elm)
+    assert cmd(elm, "AT#OBDSIM") == "OBDSIM v0.1\r\r>"
+    assert cmd(elm, "at #obdsim") == "OBDSIM v0.1\r\r>"

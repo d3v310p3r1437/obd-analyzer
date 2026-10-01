@@ -29,15 +29,18 @@ jobs:
       - name: Start obdsim (ELM327 emulator) for end-to-end tests
         run: |
           pip install ./tools/simulator
-          python -m obdsim --host 127.0.0.1 --elm-port 35000 &
+          python -m obdsim --host 127.0.0.1 --elm-port 35000 --ws-port 35080 &
           python -m obdsim --host 127.0.0.1 --elm-port 35001 --config tools/simulator/obdsim/configs/kline-kwp.yaml &
-          for p in 35000 35001; do
+          python -m obdsim --host 127.0.0.1 --elm-port 35002 --ws-port 35082 --config tools/simulator/obdsim/configs/engine-off.yaml &
+          for p in 35000 35001 35002 35080 35082; do
             for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && break; sleep 0.5; done
           done
       - run: pnpm -w test
         env:
           OBDSIM_PORT: "35000"
           OBDSIM_KLINE_PORT: "35001"
+          OBDSIM_WS_PORT: "35080"
+          OBDSIM_ENGINE_OFF_WS_PORT: "35082"
       - name: Mobile app bundles with Metro
         run: pnpm --filter @obda/mobile bundle:check
         env:

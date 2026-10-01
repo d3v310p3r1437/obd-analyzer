@@ -74,7 +74,8 @@
   *Тэмдэглэл:* core `WriteGate` (хаалттай анхдагч; зөвхөн `clearDtcs` 5 сек-д 1 хүсэлтэд нээнэ) + `DiagnosticSession.clearDtcs` (хэрэглэгчийн баталгаажуулалт → `EXPO_PUBLIC_OBDA_LIVE=1` эсвэл симулятор → хөдөлгүүр унтраалттай (rpm 0) → машин зогссон (хурд 0); утга тодорхойгүй бол татгалзана). Апп: үр дагаврын тайлбар → ойлгосноо баталгаажуулах → 2 дахь баталгаажуулалт → ECU тус бүрийн үр дүн → кодыг дахин унших. Анхдагч build-д бодит машин руу бичих идэвхгүй. **SECURITY-REVIEW хүлээгдэж байна.**
 - [ ] **P1-16 Live data** — PID сонгох, 1–10 Hz, график (skia), бичлэг хийх → SQLite.
 - [ ] **P1-17 Тайлан** — PDF (expo-print) + хуваалцах.
-- [ ] **P1-18 Симулятор горим апп-д** — dev/demo-д TCP эмулятор руу холбогдох.
+- [x] **P1-18 Симулятор горим апп-д** — dev/demo-д TCP эмулятор руу холбогдох.
+  *Тэмдэглэл:* Апп obdsim руу **WebSocket**-ээр холбогдоно (`--ws-port 35080`; RN-ийн build-in WebSocket — native модульгүй. `react-native-tcp-socket` нь New Architecture дээр туршигдаагүй тул хассан). core `SocketTransport` + `ElmDriver.isSimulator()`; obdsim `AT#OBDSIM` handshake амжилттай бол л `transportKind: "simulator"` — бусад сүлжээний холболтыг бодит машин гэж үзэж DTC арилгахад `EXPO_PUBLIC_OBDA_LIVE` шаардана. Симуляторын хэсэг dev build эсвэл инженерийн горимд. Шинэ `engine-off.yaml`. E2E (аппын store + жинхэнэ WebSocket connector ↔ obdsim): мотор ажиллаж байхад арилгахаас татгалзана, унтраалттай үед арилгана — CI-д ажиллана.
 - [!] **P1-19 5 машин дээрх хүлээн авах туршилт**, crash reporting (Sentry).
 
 ## P2 — Pro (10 долоо хоног)

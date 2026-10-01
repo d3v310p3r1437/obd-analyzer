@@ -2,9 +2,10 @@ import { isLikelyObdAdapter } from "@obda/core";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Pressable, Switch, View } from "react-native";
+import { ActivityIndicator, Pressable, Switch, TextInput, View } from "react-native";
 import { Button, Card, Label, Screen } from "../components/ui";
 import { connectionStore, useConnection } from "../connection";
+import { useSettings } from "../store/settings";
 import { useTheme } from "../theme/useTheme";
 
 export default function ConnectScreen() {
@@ -15,7 +16,21 @@ export default function ConnectScreen() {
   const devices = useConnection((s) => s.devices);
   const error = useConnection((s) => s.error);
   const warning = useConnection((s) => s.warning);
-  const { startScan, stopScan, connect } = connectionStore.getState();
+  const { startScan, stopScan, connect, connectSimulator } = connectionStore.getState();
+  const engineerMode = useSettings((s) => s.engineerMode);
+  const simHost = useSettings((s) => s.simHost);
+  const simPort = useSettings((s) => s.simPort);
+  const setSimulator = useSettings((s) => s.setSimulator);
+  // Simulator mode: development builds, or engineer mode for demos.
+  const showSimulator = __DEV__ || engineerMode;
+  const inputStyle = {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.sm,
+    padding: theme.spacing.sm,
+    color: theme.colors.text,
+    backgroundColor: theme.colors.background,
+  };
 
   useEffect(() => () => stopScan(), [stopScan]);
 
@@ -63,6 +78,34 @@ export default function ConnectScreen() {
           {phase === "scanning" && devices.length === 0 && <Label muted>{t("connect.scanning")}</Label>}
           {phase !== "scanning" && devices.length === 0 && !error && (
             <Label muted>{t("connect.noDevices")}</Label>
+          )}
+          {showSimulator && (
+            <Card>
+              <Label variant="heading">{t("simulator.title")}</Label>
+              <Label variant="caption" muted>
+                {t("simulator.hint")}
+              </Label>
+              <TextInput
+                accessibilityLabel={t("simulator.host")}
+                value={simHost}
+                onChangeText={(h) => setSimulator(h.trim(), simPort)}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={inputStyle}
+              />
+              <TextInput
+                accessibilityLabel={t("simulator.port")}
+                value={String(simPort)}
+                onChangeText={(p) => setSimulator(simHost, Number(p.replace(/\D/g, "")) || 0)}
+                keyboardType="number-pad"
+                style={inputStyle}
+              />
+              <Button
+                title={t("simulator.connect")}
+                disabled={!simHost || simPort <= 0 || simPort > 65535}
+                onPress={() => void connectSimulator({ host: simHost, port: simPort, ignitionOn })}
+              />
+            </Card>
           )}
           {devices.map((d) => (
             <Pressable

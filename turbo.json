@@ -4,7 +4,13 @@
     "lint": {},
     "typecheck": {},
     "test": {
-      "env": ["OBDSIM_HOST", "OBDSIM_PORT", "OBDSIM_KLINE_PORT"]
+      "env": [
+        "OBDSIM_HOST",
+        "OBDSIM_PORT",
+        "OBDSIM_KLINE_PORT",
+        "OBDSIM_WS_PORT",
+        "OBDSIM_ENGINE_OFF_WS_PORT"
+      ]
     },
     "build:kb": {
       "outputs": ["dist/**"],
@@ -15,7 +21,13 @@
     },
     "@obda/mobile#test": {
       "dependsOn": ["@obda/dtc-kb#build:kb"],
-      "env": ["OBDSIM_HOST", "OBDSIM_PORT", "OBDSIM_KLINE_PORT"]
+      "env": [
+        "OBDSIM_HOST",
+        "OBDSIM_PORT",
+        "OBDSIM_KLINE_PORT",
+        "OBDSIM_WS_PORT",
+        "OBDSIM_ENGINE_OFF_WS_PORT"
+      ]
     }
   }
 }

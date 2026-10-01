@@ -40,6 +40,15 @@ BLE (react-native-ble-plx) нь Expo Go-д байхгүй тул **dev build** �
   `verified: false`, бодит адаптераар (P0-07) шалгах хэрэгтэй; бусдад heuristic.
 - `neverForLocation` нь ble-plx-ийн туршилтын тохиргоо — бодит Android 12+ утсан дээр шалгах.
 
+## Симулятор горим (P1-18)
+
+Dev build эсвэл засварын инженерийн горимд "Адаптер холбох" дэлгэцэнд симуляторын хэсэг гарна.
+Компьютер дээр obdsim-ийг WebSocket-тэй асаагаад (`python -m obdsim --host 0.0.0.0 --ws-port 35080`) хаягийг
+оруулна: Android эмулятороос `10.0.2.2:35080`, бодит утаснаас компьютерийн LAN IP. Апп нь React Native-ийн
+буилт-ин WebSocket-ийг ашигладаг тул нэмэлт native модуль шаардахгүй (Expo Go-д ч ажиллана).
+Release build-д Android cleartext (ws://) хаалттай тул симулятор горим зөвхөн dev build-д зориулагдсан. DTC арилгах урсгалыг `engine-off.yaml` тохиргоотой
+simulator дээр бүрэн туршиж болно. Апп симуляторыг `AT#OBDSIM` handshake-аар таньдаг.
+
 ## Тэмдэглэл
 
 - `metro.config.js`: `packages/*`-ийн TS эх код `./file.js` хэлбэрээр импорт хийдэг тул Metro-д `.js`

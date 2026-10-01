@@ -276,6 +276,17 @@ describe("ElmDriver.request", () => {
   });
 });
 
+describe("ElmDriver.isSimulator", () => {
+  it("true only when the adapter answers the obdsim handshake", async () => {
+    const sim = await connected({ responses: { "AT#OBDSIM": "OBDSIM v0.1" } });
+    await expect(sim.d.isSimulator()).resolves.toBe(true);
+    const real = await connected({ responses: { "AT#OBDSIM": "?" } });
+    await expect(real.d.isSimulator()).resolves.toBe(false);
+    const garbage = await connected({ responses: { "AT#OBDSIM": "OK" } });
+    await expect(garbage.d.isSimulator()).resolves.toBe(false);
+  });
+});
+
 describe("ElmDriver.readVoltage", () => {
   it("parses ATRV", async () => {
     const { d } = await connected();

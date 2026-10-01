@@ -185,6 +185,15 @@ export class ElmDriver {
     return assembleResponses(c.lines, protocol);
   }
 
+  /**
+   * True only if the adapter is the obdsim emulator (answers `AT#OBDSIM`; a real ELM327 replies
+   * "?"). Used to allow test writes against the simulator without the live-write flag.
+   */
+  async isSimulator(opts: CommandOptions = {}): Promise<boolean> {
+    const lines = await this.raw("AT#OBDSIM", opts);
+    return lines.some((l) => /^OBDSIM v/.test(l));
+  }
+
   /** Battery voltage at the OBD port (ATRV), or null if the adapter cannot tell. */
   async readVoltage(opts: CommandOptions = {}): Promise<number | null> {
     const lines = await this.raw("ATRV", opts);

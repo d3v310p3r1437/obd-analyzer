@@ -48,6 +48,7 @@ docker run --rm -v "$PWD:/src:ro" python:3.11-slim \
 python -m obdsim                                   # ELM327, 127.0.0.1:35000
 python -m obdsim --config my-car.yaml              # өөрийн машины тохиргоо
 python -m obdsim --config obdsim/configs/kline-kwp.yaml --elm-port 35001   # K-Line (KWP) машин
+python -m obdsim --host 0.0.0.0 --ws-port 35080      # + WebSocket (мобайл аппын симулятор горим)
 python -m obdsim --trace traces/example/synthetic-basic.log
 python -m obdsim --can vcan0                       # ELM TCP + vcan0 дээр ECU
 python -m obdsim --can vcan0 --no-elm              # зөвхөн vcan0 дээр ECU
@@ -69,6 +70,15 @@ ELM327 v1.5
 - `vehicle.ignition` — `false` бол OBD хүсэлт `UNABLE TO CONNECT` / `CAN ERROR` буцаана.
 - `vehicle.battery_voltage` — `ATRV`-ийн хариу.
 - `vehicle.protocol` — 6 (CAN, анхдагч), 3, 4, 5 (K-Line). Жишээ: `obdsim/configs/kline-kwp.yaml`.
+
+Бэлэн тохиргоонууд: `default.yaml` (мотор ажиллаж байгаа), `kline-kwp.yaml` (K-Line), `engine-off.yaml`
+(гал асаалттай, мотор унтраалттай — DTC арилгах туршилтад).
+
+## Симуляторыг таних (`AT#OBDSIM`)
+
+obdsim нь `AT#OBDSIM` командад `OBDSIM v0.1` гэж хариулна; бодит ELM327 `?` буцаана. Апп энэ
+handshake амжилттай бол л холболтыг "симулятор" гэж үзэж, DTC арилгах туршилтыг `EXPO_PUBLIC_OBDA_LIVE`-гүйгээр
+зөвшөөрнө. Бодит Wi-Fi адаптер ч TCP 35000 дээр ажилладаг тул ердийн TCP холболтыг бодит машин гэж үзнэ.
 - `ecus[]` — ECU бүрт `name`, `tx`, `rx`, `vin`, `pids` (`engine_coolant_temp_c`, `engine_rpm`,
   `vehicle_speed_kph`), `dtcs`.
 

@@ -1,6 +1,7 @@
 import { useStore } from "zustand";
 import { ensureBlePermissions } from "../ble/permissions";
 import { PlxLink, scanDevices, watchBluetoothState, type BluetoothState } from "../ble/plx-link";
+import { createSimulatorTransport } from "../sim/ws-connector";
 import { garageStore } from "../store/garage";
 import { createConnectionStore, type ConnectionState } from "./connection-store";
 
@@ -26,6 +27,7 @@ export const connectionStore = createConnectionStore({
   bluetoothState: () => currentBluetoothState(),
   scan: scanDevices,
   createLink: () => new PlxLink(),
+  createSocketTransport: createSimulatorTransport,
   garage: garageStore,
 });
 

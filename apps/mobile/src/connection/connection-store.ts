@@ -17,6 +17,7 @@ import {
   type EcuDescription,
   type ProtocolInfo,
   type RetryPolicy,
+  type Transport,
   type VinResult,
 } from "@obda/core";
 import { createStore, type StoreApi } from "zustand";
@@ -30,6 +31,8 @@ export interface ConnectionDeps {
   bluetoothState(): Promise<BluetoothState>;
   scan(onDevice: (d: BleDeviceInfo) => void, onError: (e: Error) => void): () => void;
   createLink(): BleLink;
+  /** Network transport to the obdsim emulator (WebSocket in the app, see sim/ws-connector). */
+  createSocketTransport?(host: string, port: number): Transport;
   garage: StoreApi<GarageState>;
   retry?: RetryPolicy;
 }
@@ -65,8 +68,11 @@ export interface ConnectionState {
   driver: ElmDriver | null;
   /** Closed by default; only DiagnosticSession.clearDtcs opens it for one request. */
   writeGate: WriteGate | null;
-  /** "simulator" arrives with P1-18; writes are always allowed there. */
-  transportKind: "ble" | "simulator" | null;
+  /**
+   * "simulator" only after the obdsim handshake (AT#OBDSIM) succeeds; any other network
+   * connection is "network" and treated as a real vehicle (it could bridge to a real adapter).
+   */
+  transportKind: "ble" | "network" | "simulator" | null;
   startScan(): Promise<void>;
   stopScan(): void;
   /**
@@ -74,6 +80,8 @@ export interface ConnectionState {
    * sleeping ECUs are not woken up (CLAUDE.md hard rule 4).
    */
   connect(deviceId: string, opts: { ignitionOn: boolean }): Promise<void>;
+  /** Development/demo: connect to the obdsim ELM327 emulator over the network (P1-18). */
+  connectSimulator(opts: { host: string; port: number; ignitionOn: boolean }): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -102,7 +110,7 @@ function sortDevices(devices: BleDeviceInfo[]): BleDeviceInfo[] {
 
 export function createConnectionStore(deps: ConnectionDeps) {
   let stopScanner: (() => void) | null = null;
-  let transport: BleTransport | null = null;
+  let transport: Transport | null = null;
 
   return createStore<ConnectionState>()((set, get) => {
     const fail = (error: ConnectionError, detail?: string) =>
@@ -117,6 +125,46 @@ export function createConnectionStore(deps: ConnectionDeps) {
       const t = transport;
       transport = null;
       await t?.close().catch(() => undefined);
+    };
+
+    /** Shared flow once a transport is open: ELM init -> (handshake) -> identify -> garage. */
+    const setup = async (t: Transport, kind: "ble" | "network", ignitionOn: boolean) => {
+      const writeGate = new WriteGate();
+      const driver = new ElmDriver(t, { writeGate });
+      try {
+        const info = await driver.initialize({ probeVehicle: ignitionOn, protocolFallback: [5, 4, 3] });
+        const transportKind = kind === "network" && (await driver.isSimulator()) ? "simulator" : kind;
+        set({ adapter: info.adapter, protocol: info.protocol, driver, writeGate, transportKind });
+        if (!ignitionOn) {
+          set({ phase: "connected", warning: "ignition_not_confirmed" });
+          return;
+        }
+        if (!info.vehicleResponded) {
+          set({ phase: "connected", warning: "no_vehicle_response" });
+          return;
+        }
+        set({ phase: "identifying" });
+        const ecuIds = [...new Set((await driver.request("0100")).map((r) => r.ecu))];
+        const ecus = ecuIds.map(describeEcu).sort((a, b) => a.ecu.localeCompare(b.ecu));
+        const vinResults = readMode09(await driver.request("0902"), "vin", {
+          can: info.protocol?.can ?? true,
+        });
+        const found = vinResults.find(
+          (r): r is { ecu: string; value: VinResult } => "value" in r && r.value.vin !== null,
+        );
+        const vin = found?.value ?? null;
+
+        const garage = deps.garage.getState();
+        const existing = vin?.vin ? garage.vehicles.find((v) => v.vin === vin.vin?.toUpperCase()) : undefined;
+        const vehicleId = existing?.id ?? garage.addVehicle({ vin: vin?.vin ?? null, name: null });
+        deps.garage.getState().select(vehicleId);
+        set({ phase: "connected", ecus, vin, vehicleId });
+      } catch (e) {
+        await closeTransport();
+        set({ driver: null, writeGate: null, transportKind: null });
+        if (e instanceof ElmError && e.code === "NOT_ELM") return fail("not_elm", e.message);
+        return fail("unknown", (e as Error).message);
+      }
     };
 
     return {
@@ -164,43 +212,22 @@ export function createConnectionStore(deps: ConnectionDeps) {
         } catch (e) {
           return fail("connect_failed", (e as Error).message);
         }
-        const writeGate = new WriteGate();
-        const driver = new ElmDriver(transport, { writeGate });
-        try {
-          const info = await driver.initialize({ probeVehicle: ignitionOn, protocolFallback: [5, 4, 3] });
-          set({ adapter: info.adapter, protocol: info.protocol, driver, writeGate, transportKind: "ble" });
-          if (!ignitionOn) {
-            set({ phase: "connected", warning: "ignition_not_confirmed" });
-            return;
-          }
-          if (!info.vehicleResponded) {
-            set({ phase: "connected", warning: "no_vehicle_response" });
-            return;
-          }
-          set({ phase: "identifying" });
-          const ecuIds = [...new Set((await driver.request("0100")).map((r) => r.ecu))];
-          const ecus = ecuIds.map(describeEcu).sort((a, b) => a.ecu.localeCompare(b.ecu));
-          const vinResults = readMode09(await driver.request("0902"), "vin", {
-            can: info.protocol?.can ?? true,
-          });
-          const found = vinResults.find(
-            (r): r is { ecu: string; value: VinResult } => "value" in r && r.value.vin !== null,
-          );
-          const vin = found?.value ?? null;
+        await setup(transport, "ble", ignitionOn);
+      },
 
-          const garage = deps.garage.getState();
-          const existing = vin?.vin
-            ? garage.vehicles.find((v) => v.vin === vin.vin?.toUpperCase())
-            : undefined;
-          const vehicleId = existing?.id ?? garage.addVehicle({ vin: vin?.vin ?? null, name: null });
-          deps.garage.getState().select(vehicleId);
-          set({ phase: "connected", ecus, vin, vehicleId });
+      async connectSimulator({ host, port, ignitionOn }) {
+        stopScan();
+        await closeTransport();
+        set({ ...IDLE, devices: get().devices, phase: "connecting", deviceId: `${host}:${port}` });
+        if (!deps.createSocketTransport) return fail("connect_failed", "network transport is not available");
+        const t = deps.createSocketTransport(host, port);
+        try {
+          await t.open({ timeoutMs: 5000 });
         } catch (e) {
-          await closeTransport();
-          set({ driver: null, writeGate: null, transportKind: null });
-          if (e instanceof ElmError && e.code === "NOT_ELM") return fail("not_elm", e.message);
-          return fail("unknown", (e as Error).message);
+          return fail("connect_failed", (e as Error).message);
         }
+        transport = t;
+        await setup(t, "network", ignitionOn);
       },
 
       async disconnect() {

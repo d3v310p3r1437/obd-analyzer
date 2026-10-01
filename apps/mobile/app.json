@@ -9,7 +9,13 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "mn.obda.assistant"
+      "bundleIdentifier": "mn.obda.assistant",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Хөгжүүлэлтийн симуляторт холбогдоход ашиглана. / Used to connect to the development simulator.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "android": {
       "package": "mn.obda.assistant",

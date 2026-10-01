@@ -9,12 +9,13 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "lint": "eslint .",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "bundle:check": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform android --output-dir .expo-export --clear"
   },
   "dependencies": {
     "@obda/core": "workspace:*",
+    "@obda/dtc-kb": "workspace:*",
     "expo": "~57.0.26",
     "expo-constants": "~57.0.20",
     "expo-dev-client": "~57.0.19",
@@ -30,8 +31,7 @@
     "react-native-ble-plx": "^3.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.2",
-    "zustand": "^5.0.15",
-    "@obda/dtc-kb": "workspace:*"
+    "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",

@@ -19,6 +19,7 @@ from .isotp import segment
 
 VERSION = "ELM327 v1.5"
 DEVICE_DESCRIPTION = "OBDII to RS232 Interpreter"
+SIM_IDENT = "OBDSIM v0.1"
 FUNCTIONAL_HEADER = 0x7DF
 
 CAN_PROTOCOL = 6  # ISO 15765-4 CAN (11 bit ID, 500 kbaud)
@@ -90,6 +91,10 @@ class Elm327:
             return ["OK"]
         if c == "I":
             return [VERSION]
+        if c == "#OBDSIM":
+            # Simulator-only identification; a real ELM327 answers "?". The app allows test writes
+            # (clear DTCs) only after this handshake, never on a plain TCP adapter.
+            return [SIM_IDENT]
         if c == "@1":
             return [DEVICE_DESCRIPTION]
         if c == "RV":

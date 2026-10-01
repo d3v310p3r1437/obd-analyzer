@@ -166,5 +166,14 @@
       "precondition_unknown": "Could not read engine speed or vehicle speed — not clearing, for safety."
     },
     "error": "Something went wrong while clearing. Please try again."
+  },
+  "simulator": {
+    "title": "Simulator (development)",
+    "hint": "Connects to obdsim running on your computer (WebSocket, `--ws-port 35080`). From the Android emulator the computer is 10.0.2.2.",
+    "host": "Host",
+    "port": "Port",
+    "connect": "Connect to simulator",
+    "badge": "Simulator",
+    "networkWarning": "This network device is not the simulator — treated as a real vehicle."
   }
 }

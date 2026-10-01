@@ -1,0 +1,15 @@
+# Synthetic vehicle with ignition ON and engine OFF (0 rpm, stopped) — the state in which
+# clearing DTCs is allowed (SECURITY.md §2). Used by the app's end-to-end test. Not a real car.
+vehicle:
+  ignition: true
+  battery_voltage: 12.4
+ecus:
+  - name: engine
+    tx: 0x7E0
+    rx: 0x7E8
+    vin: "1D4GP00R55B123456"
+    pids:
+      engine_coolant_temp_c: 40
+      engine_rpm: 0
+      vehicle_speed_kph: 0
+    dtcs: ["P0301", "P0420"]

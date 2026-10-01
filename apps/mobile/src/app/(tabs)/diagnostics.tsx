@@ -13,6 +13,7 @@ export default function DiagnosticsScreen() {
   const ecus = useConnection((s) => s.ecus);
   const warning = useConnection((s) => s.warning);
   const vehicleId = useConnection((s) => s.vehicleId);
+  const transportKind = useConnection((s) => s.transportKind);
   const vehicle = useGarage((s) => s.vehicles.find((v) => v.id === vehicleId));
 
   if (phase !== "connected") {
@@ -36,7 +37,13 @@ export default function DiagnosticsScreen() {
           {adapter?.chip} {adapter?.version}
           {adapter?.stn ? ` (${adapter.stn})` : ""}
         </Label>
-        {adapter?.suspectedClone && (
+        {transportKind === "simulator" && <Label variant="caption">{t("simulator.badge")}</Label>}
+        {transportKind === "network" && (
+          <Label variant="caption" muted>
+            {t("simulator.networkWarning")}
+          </Label>
+        )}
+        {adapter?.suspectedClone && transportKind !== "simulator" && (
           <Label variant="caption" muted>
             {t("diagnostics.cloneWarning")}
           </Label>

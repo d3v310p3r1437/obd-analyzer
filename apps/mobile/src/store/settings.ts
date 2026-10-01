@@ -9,7 +9,11 @@ export interface SettingsState {
   /** Mechanic mode: multi-graph live data, CSV export, ... (P2-09). */
   engineerMode: boolean;
   onboarded: boolean;
+  /** obdsim WebSocket address (P1-18). 10.0.2.2 = the host PC from the Android emulator. */
+  simHost: string;
+  simPort: number;
   setLanguage(language: Language): void;
+  setSimulator(host: string, port: number): void;
   setTheme(theme: ThemePreference): void;
   setEngineerMode(on: boolean): void;
   completeOnboarding(): void;
@@ -22,7 +26,10 @@ export function createSettingsStore() {
     theme: "system",
     engineerMode: false,
     onboarded: false,
+    simHost: "10.0.2.2",
+    simPort: 35080,
     setLanguage: (language) => set({ language }),
+    setSimulator: (simHost, simPort) => set({ simHost, simPort }),
     setTheme: (theme) => set({ theme }),
     setEngineerMode: (engineerMode) => set({ engineerMode }),
     completeOnboarding: () => set({ onboarded: true }),

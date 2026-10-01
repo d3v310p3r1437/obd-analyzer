@@ -8,3 +8,10 @@ export {
 export { ChunkQueue } from "./chunk-queue.js";
 export { BufferedReader, type ReadUntilOptions } from "./buffered-reader.js";
 export { MemoryTransport, type MemoryResponder } from "./memory-transport.js";
+export {
+  SocketTransport,
+  type SocketConnection,
+  type SocketConnector,
+  type SocketHandlers,
+  type SocketTransportOptions,
+} from "./socket-transport.js";
