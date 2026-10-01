@@ -38,6 +38,10 @@ jobs:
         env:
           OBDSIM_PORT: "35000"
           OBDSIM_KLINE_PORT: "35001"
+      - name: Mobile app bundles with Metro
+        run: pnpm --filter @obda/mobile bundle:check
+        env:
+          CI: "1"
 
   simulator:
     runs-on: ubuntu-latest

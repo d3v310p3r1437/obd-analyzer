@@ -3,7 +3,16 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["**/dist/**", "**/coverage/**", "**/node_modules/**", "**/.turbo/**", "tools/simulator/**"],
+    ignores: [
+      "**/dist/**",
+      "**/coverage/**",
+      "**/node_modules/**",
+      "**/.turbo/**",
+      "tools/simulator/**",
+      "**/.expo/**",
+      "**/.expo-export/**",
+      "**/expo-env.d.ts",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.strict,
@@ -23,6 +32,17 @@ export default tseslint.config(
         { name: "Buffer", message: "Use Uint8Array + bytes helpers (RN compatibility)." },
       ],
       "no-restricted-imports": ["error", { patterns: ["node:*"] }],
+    },
+  },
+  {
+    // CommonJS tool configs (e.g. Expo's metro.config.js).
+    files: ["**/metro.config.js"],
+    languageOptions: {
+      sourceType: "commonjs",
+      globals: { require: "readonly", module: "writable", __dirname: "readonly" },
+    },
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
     },
   },
   {

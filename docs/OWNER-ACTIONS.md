@@ -28,6 +28,12 @@
   бүрээс VIN, DTC, 20 PID-ийн лог бичиж `tools/simulator/traces/<make>/<id>/`-д хадгална.
   Trace-ийн формат: `tools/simulator/README.md`. P1-08-ийн golden тестүүд эдгээрээс хамаарна.
 
+## Мобайл апп
+
+- [ ] Аппын нэр болон ID-г батлах — одоогоор түр `OBD Туслах`, `mn.obda.assistant` (дэлгүүрт гаргасны дараа ID солих боломжгүй).
+- [ ] Apple Developer ($99/жил) болон Google Play ($25) бүртгэл; build хийхэд Expo (EAS) бүртгэл.
+- [ ] Апп турших Android/iOS утас (BLE-тэй, Android 12+).
+
 ## Бизнесийн нээлттэй шийдвэрүүд (PLAN §11)
 
 - [ ] Эхний 5 туршилтын загвар (Toyota гибрид, Land Cruiser гэх мэт)

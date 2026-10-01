@@ -1,15 +1,37 @@
 {
   "name": "@obda/mobile",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "Mobile app (placeholder until P1-11)",
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
-  },
+  "description": "OBD Assistant mobile app (Expo)",
+  "main": "expo-router/entry",
   "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "lint": "eslint .",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "bundle:check": "expo export --platform android --output-dir .expo-export --clear"
+  },
+  "dependencies": {
+    "expo": "~57.0.26",
+    "expo-constants": "~57.0.20",
+    "expo-dev-client": "~57.0.19",
+    "expo-linking": "~57.0.11",
+    "expo-localization": "~57.0.2",
+    "expo-router": "~57.0.24",
+    "expo-status-bar": "~57.0.1",
+    "i18next": "^26.4.2",
+    "react": "19.2.3",
+    "react-i18next": "^17.0.15",
+    "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.2",
+    "zustand": "^5.0.15",
+    "@obda/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.2",
+    "typescript": "~6.0.3"
   }
 }

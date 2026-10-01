@@ -62,7 +62,8 @@
   *Тэмдэглэл:* 301 P0 код (`packages/dtc-kb/data/P/*.yaml`) — бүгд `review: draft`. Ижил бүлгийн кодууд (мэдрэгчийн хэлхээ бага/өндөр, цилиндр бүрийн misfire/форсунк/ороомог, соленоид г.м.) нийтлэг шалтгаан, шалгах алхамтай. Аюулгүй байдал: P0217/P0218/P0524/P0093/P0AA6 → `drive_ok: no`; P0093 (түлш), P0A7F/P0A80/P0AA6 (өндөр хүчдэл) → `professional_required`. **[!] Засварчны хяналт хүлээгдэж байна** — хянасны дараа `[x]`.
 
 ### Мобайл
-- [ ] **P1-11 App scaffold** — Expo dev build, навигаци, i18n (mn/en), дизайн токенууд, Zustand.
+- [x] **P1-11 App scaffold** — Expo dev build, навигаци, i18n (mn/en), дизайн токенууд, Zustand.
+  *Тэмдэглэл:* Expo SDK 57 (blank-typescript загвараас), expo-router (onboarding + 4 таб), i18next (mn үндсэн/en, төхөөрөмжийн хэлээр), дизайн токен (цайвар/бараан, WCAG AA тодрол, DTC severity өнгө), Zustand (settings, garage — VIN-ийг маскалж харуулна). `metro.config.js` нь `packages/*`-ийн `.js` импортыг шийднэ. Шалгалт: Vitest (логик), tsc, expo-doctor 21/21, Metro Android bundle (CI-д). Төхөөрөмж дээр ажиллуулж үзээгүй. Тохиргоо санах ойд л хадгалагдана.
 - [ ] **P1-12 BLE transport** — `react-native-ble-plx`, адаптер хайх, GATT service/characteristic автоматаар тодорхойлох, дахин холбогдох, зөвшөөрлийн урсгал (Android 12+, iOS).
 - [ ] **P1-13 Гараж + холболтын урсгал** — VIN-ээр машин үүсгэх, протокол/ECU-ийн жагсаалт.
 - [ ] **P1-14 Алдаанууд дэлгэц** — ECU-ээр бүлэглэх, severity өнгө, KB тайлбар, freeze frame.

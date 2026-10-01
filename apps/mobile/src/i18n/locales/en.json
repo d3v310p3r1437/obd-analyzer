@@ -1,0 +1,47 @@
+{
+  "app": {
+    "name": "OBD Assistant"
+  },
+  "tabs": {
+    "garage": "Garage",
+    "diagnostics": "Diagnostics",
+    "live": "Live data",
+    "settings": "Settings"
+  },
+  "onboarding": {
+    "title": "Welcome to OBD Assistant",
+    "body": "Plug a BLE adapter into your car's OBD port and read trouble codes with clear explanations.",
+    "safety": "Do not use the app while driving. Brakes, airbags and high-voltage problems belong with a professional mechanic.",
+    "start": "Get started"
+  },
+  "garage": {
+    "title": "My vehicles",
+    "empty": "No vehicles yet. Connecting an adapter adds the car automatically by its VIN.",
+    "noVin": "No VIN"
+  },
+  "diagnostics": {
+    "title": "Diagnostics",
+    "notConnected": "No adapter connected.",
+    "connect": "Connect adapter"
+  },
+  "live": {
+    "title": "Live data",
+    "notConnected": "Connect an adapter to see live data."
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "theme": "Appearance",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "engineerMode": "Mechanic mode",
+    "engineerModeHint": "Advanced tools such as multi-graph live data and CSV export."
+  },
+  "severity": {
+    "0": "Info",
+    "1": "Low",
+    "2": "Medium",
+    "3": "Critical"
+  }
+}

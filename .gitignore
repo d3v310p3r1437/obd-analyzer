@@ -13,3 +13,10 @@ __pycache__/
 .env.*
 obd-assistant.zip
 firmware/build/
+
+# Expo
+.expo/
+.expo-export/
+expo-env.d.ts
+apps/mobile/android/
+apps/mobile/ios/

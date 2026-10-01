@@ -42,6 +42,7 @@ cd tools/simulator && python -m obdsim --trace traces/<file>.log   # симул�
 cd tools/simulator && python -m obdsim                 # ELM327 эмулятор, tcp://127.0.0.1:35000
 cd tools/simulator && pip install -e '.[dev]' && pytest   # симуляторын тест (Python байхгүй бол README-ийн Docker заавар)
 pnpm --filter @obda/dtc-kb build:kb                    # DTC мэдлэгийн сан: data/**/*.yaml шалгаад dist/ JSON + SQL
+pnpm --filter @obda/mobile start                       # мобайл апп (Expo dev server); bundle:check = Metro Android bundle
 pnpm --filter @obda/cli obda vin                       # CLI (зөвхөн унших): vin | dtc | pid 0C, --host/--port/--json
 OBDSIM_PORT=35000 OBDSIM_KLINE_PORT=35001 pnpm -w test   # obdsim (CAN + K-Line) ажиллаж байхад end-to-end тест
 ```
