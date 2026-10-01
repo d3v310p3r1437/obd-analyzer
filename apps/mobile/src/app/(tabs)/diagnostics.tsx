@@ -1,16 +1,80 @@
+import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Button, Card, Label, Screen } from "../../components/ui";
+import { connectionStore, useConnection } from "../../connection";
+import { useGarage } from "../../store/garage";
 
-// Adapter connection arrives with P1-12 (BLE transport) and P1-13 (connection flow).
 export default function DiagnosticsScreen() {
   const { t } = useTranslation();
+  const phase = useConnection((s) => s.phase);
+  const adapter = useConnection((s) => s.adapter);
+  const protocol = useConnection((s) => s.protocol);
+  const ecus = useConnection((s) => s.ecus);
+  const warning = useConnection((s) => s.warning);
+  const vehicleId = useConnection((s) => s.vehicleId);
+  const vehicle = useGarage((s) => s.vehicles.find((v) => v.id === vehicleId));
+
+  if (phase !== "connected") {
+    return (
+      <Screen>
+        <Label variant="title">{t("diagnostics.title")}</Label>
+        <Card>
+          <Label muted>{t("diagnostics.notConnected")}</Label>
+          <Button title={t("diagnostics.connect")} onPress={() => router.push("/connect")} />
+        </Card>
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       <Label variant="title">{t("diagnostics.title")}</Label>
       <Card>
-        <Label muted>{t("diagnostics.notConnected")}</Label>
-        <Button title={t("diagnostics.connect")} onPress={() => undefined} disabled />
+        <Label variant="heading">{t("diagnostics.adapter")}</Label>
+        <Label>
+          {adapter?.chip} {adapter?.version}
+          {adapter?.stn ? ` (${adapter.stn})` : ""}
+        </Label>
+        {adapter?.suspectedClone && (
+          <Label variant="caption" muted>
+            {t("diagnostics.cloneWarning")}
+          </Label>
+        )}
       </Card>
+      {warning && (
+        <Card>
+          <Label muted>{t(`connect.warnings.${warning}`)}</Label>
+        </Card>
+      )}
+      {protocol && (
+        <Card>
+          <Label variant="heading">{t("diagnostics.protocol")}</Label>
+          <Label>{protocol.name}</Label>
+        </Card>
+      )}
+      {vehicle && (
+        <Card>
+          <Label variant="heading">{t("diagnostics.vin")}</Label>
+          <Label>{vehicle.vinMasked ?? t("garage.noVin")}</Label>
+        </Card>
+      )}
+      {ecus.length > 0 && (
+        <Card>
+          <Label variant="heading">{t("diagnostics.ecus")}</Label>
+          {ecus.map((e) => (
+            <Label key={e.ecu}>
+              {e.ecu} — {t(`ecuRole.${e.typicalRole ?? "other"}`)}{" "}
+              <Label variant="caption" muted>
+                {t("diagnostics.roleUnverified")}
+              </Label>
+            </Label>
+          ))}
+        </Card>
+      )}
+      <Button
+        title={t("diagnostics.disconnect")}
+        onPress={() => void connectionStore.getState().disconnect()}
+      />
     </Screen>
   );
 }

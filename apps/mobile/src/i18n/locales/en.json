@@ -17,12 +17,21 @@
   "garage": {
     "title": "My vehicles",
     "empty": "No vehicles yet. Connecting an adapter adds the car automatically by its VIN.",
-    "noVin": "No VIN"
+    "noVin": "No VIN",
+    "unnamed": "Unnamed vehicle"
   },
   "diagnostics": {
     "title": "Diagnostics",
     "notConnected": "No adapter connected.",
-    "connect": "Connect adapter"
+    "connect": "Connect adapter",
+    "connected": "Connected",
+    "disconnect": "Disconnect",
+    "adapter": "Adapter",
+    "protocol": "Protocol",
+    "ecus": "Responding ECUs",
+    "vin": "VIN",
+    "cloneWarning": "This adapter may be a clone ELM327 — some features may be unreliable.",
+    "roleUnverified": "(typical role, not verified)"
   },
   "live": {
     "title": "Live data",
@@ -43,5 +52,38 @@
     "1": "Low",
     "2": "Medium",
     "3": "Critical"
+  },
+  "connect": {
+    "title": "Connect adapter",
+    "ignition": "Ignition is on (key in ON position)",
+    "ignitionHint": "With the ignition off the app only talks to the adapter, so the car modules are not woken up and the battery is not drained.",
+    "scan": "Scan",
+    "stopScan": "Stop",
+    "scanning": "Looking for adapters…",
+    "noDevices": "No devices found. Check that the adapter is plugged into the OBD port and the ignition is on.",
+    "likely": "OBD adapter",
+    "unknownName": "Unnamed device",
+    "connecting": "Connecting…",
+    "identifying": "Identifying the vehicle…",
+    "done": "Done",
+    "errors": {
+      "permission_denied": "Bluetooth permission was not granted.",
+      "permission_blocked": "Please enable the Bluetooth permission in system settings.",
+      "bluetooth_off": "Bluetooth is turned off.",
+      "bluetooth_unsupported": "This phone does not support Bluetooth LE.",
+      "scan_failed": "Scanning failed.",
+      "connect_failed": "Could not connect to the adapter. Re-plug it and try again.",
+      "not_elm": "This device is not an OBD (ELM327) adapter.",
+      "unknown": "An unknown error occurred."
+    },
+    "warnings": {
+      "ignition_not_confirmed": "Adapter connected. Turn the ignition on and reconnect to read the vehicle.",
+      "no_vehicle_response": "Adapter connected, but the vehicle does not respond. Check that the ignition is on."
+    }
+  },
+  "ecuRole": {
+    "engine": "Engine",
+    "transmission": "Transmission",
+    "other": "Other module"
   }
 }

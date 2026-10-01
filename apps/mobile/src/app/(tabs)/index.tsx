@@ -14,7 +14,7 @@ export default function GarageScreen() {
       ) : (
         vehicles.map((v) => (
           <Card key={v.id}>
-            <Label variant="heading">{v.name}</Label>
+            <Label variant="heading">{v.name ?? t("garage.unnamed")}</Label>
             <Label variant="caption" muted>
               {v.vinMasked ?? t("garage.noVin")}
             </Label>

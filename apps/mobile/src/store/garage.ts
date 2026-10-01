@@ -3,7 +3,8 @@ import { createStore, useStore } from "zustand";
 
 export interface Vehicle {
   id: string;
-  name: string;
+  /** User-given name; null until the user names it (UI shows a fallback). */
+  name: string | null;
   /** Full VIN stays on the device; never log it (CLAUDE.md rule 6). Null for JDM cars without one. */
   vin: string | null;
   vinMasked: string | null;
@@ -12,7 +13,7 @@ export interface Vehicle {
 export interface GarageState {
   vehicles: Vehicle[];
   selectedId: string | null;
-  addVehicle(input: { vin: string | null; name: string }): string;
+  addVehicle(input: { vin: string | null; name: string | null }): string;
   removeVehicle(id: string): void;
   select(id: string): void;
 }

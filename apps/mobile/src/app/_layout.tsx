@@ -25,6 +25,7 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.colors.background } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="onboarding" options={{ presentation: "modal" }} />
+          <Stack.Screen name="connect" options={{ presentation: "modal" }} />
         </Stack>
       </SafeAreaProvider>
     </I18nextProvider>
