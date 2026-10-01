@@ -16,6 +16,7 @@
 | `docs/OWNER-ACTIONS.md` | Эзэмшигчээс хүлээгдэж буй шийдвэр/хяналт — шинэ зүйл гарвал энд нэм |
 | `docs/specs/command-protocol.md` | Алсын командын протокол (MQTT + SMS) |
 | `docs/specs/vehicle-profile.md` | Машины профайлын schema |
+| `docs/specs/dtc-kb.md` | DTC мэдлэгийн сангийн агуулгын заавар |
 
 ## Monorepo бүтэц
 ```
@@ -40,6 +41,7 @@ cd firmware/test/host && cmake -B build && cmake --build build && ctest --test-d
 cd tools/simulator && python -m obdsim --trace traces/<file>.log   # симулятор
 cd tools/simulator && python -m obdsim                 # ELM327 эмулятор, tcp://127.0.0.1:35000
 cd tools/simulator && pip install -e '.[dev]' && pytest   # симуляторын тест (Python байхгүй бол README-ийн Docker заавар)
+pnpm --filter @obda/dtc-kb build:kb                    # DTC мэдлэгийн сан: data/**/*.yaml шалгаад dist/ JSON + SQL
 pnpm --filter @obda/cli obda vin                       # CLI (зөвхөн унших): vin | dtc | pid 0C, --host/--port/--json
 OBDSIM_PORT=35000 OBDSIM_KLINE_PORT=35001 pnpm -w test   # obdsim (CAN + K-Line) ажиллаж байхад end-to-end тест
 ```

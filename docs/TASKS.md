@@ -56,7 +56,8 @@
   *Тэмдэглэл:* `packages/core/src/session/` — `DiagnosticSession` (зөвхөн унших 01/03/07/09/0A; хүсэлт хооронд ≥100 мс = SECURITY §2-ын 10 хүсэлт/сек), `scanVehicle` (алхам бүр алдаанд тэсвэртэй, `errors`-д бүртгэнэ), `readAllDtcs`, `streamPids` (1–10 Hz, CAN дээр 6 PID/хүсэлт, `effectiveHz`). `src/trace/` — TS trace parser + `TraceRequester`; `tools/simulator/traces/**/*.log` бүрийг `.golden.json`-тай харьцуулна. **Одоогоор зөвхөн зохиомол trace бий — P0-08-ийн бодит бичлэгийг нэмж golden тест болгоно.**
 
 ### Мэдлэгийн сан
-- [ ] **P1-09 `dtc-kb` schema + build** — zod schema, YAML → SQLite/JSON build, валидаци.
+- [x] **P1-09 `dtc-kb` schema + build** — zod schema, YAML → SQLite/JSON build, валидаци.
+  *Тэмдэглэл:* zod schema (`drive_ok` нь yes/caution/no enum, `sources` заавал, `review` draft/reviewed), агуулгын validator (давхардал, систем, дараалал, severity 3 ↔ drive_ok, аюулгүй байдлын сэдэв → `professional_required`), `build:kb` → JSON + SQL (expo-sqlite-д native dependency-гүй), `createKb().lookup(code, { make })`. Жишээ 5 код (draft). Агуулгын заавар: `docs/specs/dtc-kb.md`.
 - [ ] **P1-10 300 P0 кодын Монгол контент** — өөрийн үгээр бичих; severity, drive_ok, шалтгаанууд, шалгах алхмууд. `[!]` Засварчин 1 хүн хянах.
 
 ### Мобайл

@@ -1,0 +1,88 @@
+# P03xx — асаалтын систем ба тэсрэлт алдагдах (misfire).
+# Агуулгыг өөрсдийн үгээр бичсэн. review: draft — засварчин хянаагүй (P1-10).
+
+- code: P0300
+  system: powertrain
+  title:
+    mn: Санамсаргүй / олон цилиндрт тэсрэлт алдагдаж байна
+    en: Random/multiple cylinder misfire detected
+  description:
+    mn: >-
+      Хэд хэдэн цилиндрт түлш зөв шатахгүй байна. Хөдөлгүүр чичирч, хүч сулардаг. Шатаагүй
+      түлш катализаторыг хэт халааж гэмтээх тул MIL анивчиж байвал машинаа зогсоож, засварт
+      хандана уу.
+  severity: 3
+  drive_ok: caution
+  common_causes:
+    - text: { mn: "Лаанууд элэгдсэн эсвэл буруу завсартай" }
+      likelihood: high
+    - text: { mn: "Вакуумын алдалт — бүх цилиндрийн хольц ядуурна" }
+      likelihood: medium
+    - text: { mn: "Түлшний даралт бага (насос, шүүлтүүр)" }
+      likelihood: medium
+    - text: { mn: "Асаалтын ороомог / утас гэмтсэн" }
+      likelihood: medium
+    - text: { mn: "Шахалт (компресс) бага — хавхлага, поршены цагираг" }
+      likelihood: low
+  checks:
+    - step: { mn: "Аль цилиндрт алдагдаж байгааг live data / Mode 06-аар тодорхойлох" }
+      difficulty: easy
+      tools: [OBD адаптер]
+    - step: { mn: "Түлшний засвар (STFT, LTFT)-ыг харж вакуумын алдалт сэжиглэх эсэхийг шийдэх" }
+      difficulty: easy
+      tools: [OBD адаптер]
+    - step: { mn: "Лааг тайлж элэгдэл, өнгө, завсрыг шалгах" }
+      difficulty: medium
+      tools: [лааны түлхүүр, завсар хэмжигч]
+    - step: { mn: "Түлшний даралтыг хэмжих" }
+      difficulty: medium
+      tools: [түлшний даралтын манометр]
+    - step: { mn: "Цилиндр бүрийн шахалтыг хэмжих" }
+      difficulty: hard
+      tools: [компрессометр]
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн.
+  review: { status: draft }
+
+- code: P0301
+  system: powertrain
+  title:
+    mn: 1-р цилиндрт тэсрэлт алдагдаж байна
+    en: Cylinder 1 misfire detected
+  description:
+    mn: >-
+      1-р цилиндрт түлш зөв шатахгүй байна. Нэг цилиндрт хязгаарлагдсан тул ихэвчлэн тухайн
+      цилиндрийн лаа, ороомог эсвэл форсунктай холбоотой. MIL анивчиж байвал катализатор
+      гэмтэхээс сэргийлж машинаа зогсооно уу.
+  severity: 2
+  drive_ok: caution
+  common_causes:
+    - text: { mn: "1-р цилиндрийн лаа элэгдсэн" }
+      likelihood: high
+    - text: { mn: "1-р цилиндрийн асаалтын ороомог гэмтсэн" }
+      likelihood: high
+    - text: { mn: "1-р цилиндрийн форсунк бөглөрсөн эсвэл ажиллахгүй" }
+      likelihood: medium
+    - text: { mn: "1-р цилиндрийн шахалт бага" }
+      likelihood: low
+  checks:
+    - step: { mn: "Ороомгийн холбогчийг шалгах" }
+      difficulty: easy
+      tools: []
+    - step: { mn: "1-р цилиндрийн ороомгийг өөр цилиндрийнхтэй солиод алдаа дагаж шилжих эсэхийг харах" }
+      difficulty: medium
+      tools: [түлхүүрийн иж бүрдэл, OBD адаптер]
+    - step: { mn: "Лааг тайлж шалгах, шаардлагатай бол солих" }
+      difficulty: medium
+      tools: [лааны түлхүүр]
+    - step: { mn: "Форсункийн эсэргүүцэл, дохиог шалгах" }
+      difficulty: medium
+      tools: [мультиметр]
+    - step: { mn: "1-р цилиндрийн шахалтыг хэмжих" }
+      difficulty: hard
+      tools: [компрессометр]
+  sources:
+    - title: SAE J2012 — кодын стандарт нэршил
+      note: Нэршлийг стандартаас; шалтгаан, шалгах алхмыг өөрсдийн үгээр бичсэн.
+  review: { status: draft }
