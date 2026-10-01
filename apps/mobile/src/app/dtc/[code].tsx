@@ -13,6 +13,15 @@ function formatValue(value: unknown, unit: string): string {
   return String(value);
 }
 
+/** Null for malformed codes (e.g. a bad deep link). */
+function safeLookup(code: string): ReturnType<typeof dtcKb.lookup> | null {
+  try {
+    return dtcKb.lookup(code);
+  } catch {
+    return null;
+  }
+}
+
 export default function DtcDetailScreen() {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
@@ -21,12 +30,7 @@ export default function DtcDetailScreen() {
   const frames = allFrames.filter((f) => f.dtc === code);
   if (!code) return null;
 
-  let info: ReturnType<typeof dtcKb.lookup> | null = null;
-  try {
-    info = dtcKb.lookup(code);
-  } catch {
-    info = null;
-  }
+  const info = safeLookup(code);
   const lang = i18n.language;
 
   return (
