@@ -191,5 +191,38 @@
     "connect": "Connect to simulator",
     "badge": "Simulator",
     "networkWarning": "This network device is not the simulator — treated as a real vehicle."
+  },
+  "report": {
+    "title": "Diagnostic report",
+    "generatedAt": "Generated: {{date}}",
+    "vehicle": "Vehicle",
+    "summary": "Summary",
+    "totalCodes": "Trouble codes",
+    "worstSeverity": "Highest severity",
+    "milOn": "On (check engine)",
+    "milOff": "Off",
+    "codes": "Trouble codes",
+    "readiness": "Emission readiness monitors",
+    "readinessSummary": "{{complete}} of {{supported}} monitors complete.",
+    "complete": "Complete",
+    "incomplete": "Incomplete",
+    "recentClear": {
+      "title": "Were codes cleared recently?",
+      "likely": "Likely cleared recently",
+      "possible": "Possibly cleared recently",
+      "unlikely": "No signs of a recent clear",
+      "unknown": "Unknown (not enough data)",
+      "note": "An estimate based on counters and monitor status. Disconnecting the battery looks the same."
+    },
+    "notes": "Notes",
+    "disclaimer": "This report shows data read over OBD and general explanations; it does not replace a professional diagnosis. Brakes, airbags, high-voltage and fuel-system problems belong with a professional mechanic.",
+    "generate": "Create report (PDF)",
+    "generating": "Preparing the report…",
+    "includeFullVin": "Include the full VIN (for a mechanic)",
+    "done": "Report ready.",
+    "errors": {
+      "not_connected": "No adapter connected.",
+      "failed": "Could not create the report. Please try again."
+    }
   }
 }

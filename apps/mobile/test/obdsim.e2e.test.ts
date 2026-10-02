@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createConnectionStore } from "../src/connection/connection-store";
 import { createDtcStore } from "../src/dtc/dtc-store";
 import { createLiveStore } from "../src/live/live-store";
+import { createReportStore } from "../src/report/report-store";
 import { createSimulatorTransport } from "../src/sim/ws-connector";
 import { createGarageStore } from "../src/store/garage";
 
@@ -90,6 +91,33 @@ describe("app flow <-> obdsim", () => {
       expect(live.getState().series["7E8:12:value"]?.v.length).toBeGreaterThanOrEqual(3);
       expect(live.getState().series["7E8:12:value"]?.v[0]).toBe(1726);
       expect(live.getState().latest["7E8:13"]?.pid.fields[0]?.value).toBe(0);
+    },
+    30000,
+  );
+
+  it.skipIf(!runningPort)(
+    "report: real scan from the simulator renders with a masked VIN",
+    async () => {
+      current = stores();
+      const { conn } = current;
+      await conn.getState().connectSimulator({ host, port: Number(runningPort), ignitionOn: true });
+      const html: string[] = [];
+      const report = createReportStore({
+        getScanner: () => new DiagnosticSession(conn.getState().driver!),
+        kb: createKb([]),
+        getVehicleName: () => "Sim",
+        getAdapter: () => "obdsim",
+        t: () => (key: string) => key,
+        getLanguage: () => "mn",
+        print: async (h) => (html.push(h), "file:///r.pdf"),
+        share: async () => undefined,
+      });
+      await report.getState().generate({ includeFullVin: false });
+      expect(report.getState().status).toBe("done");
+      expect(html[0]).toContain("***********123456");
+      expect(html[0]).not.toContain("1D4GP00R55B123456");
+      expect(html[0]).toContain("P0301");
+      expect(html[0]).toContain("ISO 15765-4");
     },
     30000,
   );

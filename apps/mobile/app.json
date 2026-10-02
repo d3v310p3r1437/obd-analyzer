@@ -41,7 +41,8 @@
           "neverForLocation": true,
           "bluetoothAlwaysPermission": "OBD адаптертай холбогдохын тулд Bluetooth ашиглана. / Uses Bluetooth to connect to your OBD adapter."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true
