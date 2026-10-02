@@ -35,7 +35,23 @@
   },
   "live": {
     "title": "Live data",
-    "notConnected": "Connect an adapter to see live data."
+    "notConnected": "Connect an adapter to see live data.",
+    "drivingWarning": "Do not look at the screen while driving. Let a passenger watch, or record and review later.",
+    "selectPids": "Choose values (up to {{max}})",
+    "loading": "Reading supported values…",
+    "noSupported": "The vehicle does not report any live values.",
+    "hz": "Rate",
+    "start": "Start",
+    "stop": "Stop",
+    "effectiveHz": "Actual rate: {{hz}} Hz (at most 10 requests per second)",
+    "record": "Record",
+    "recording": "Recording — {{count}} values",
+    "errors": {
+      "not_connected": "No adapter connected.",
+      "no_selection": "Choose at least one value.",
+      "stream_failed": "Live data stopped. Please start again.",
+      "load_failed": "Could not read the supported values."
+    }
   },
   "settings": {
     "title": "Settings",

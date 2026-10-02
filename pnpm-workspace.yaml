@@ -3,6 +3,10 @@ packages:
   - "packages/*"
   - "tools/cli"
 
-# esbuild (via tsx, used by the obda CLI) verifies its platform binary in postinstall.
+# Allowed install scripts (reviewed):
+# - esbuild (via tsx): verifies its platform binary.
+# - @shopify/react-native-skia: copies prebuilt Skia libraries from its own npm
+#   companion packages (react-native-skia-android / -apple-*) into libs/; no network access.
 allowBuilds:
   esbuild: true
+  "@shopify/react-native-skia": true

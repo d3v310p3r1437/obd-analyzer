@@ -8,6 +8,7 @@ import { createKb } from "@obda/dtc-kb";
 import { afterEach, describe, expect, it } from "vitest";
 import { createConnectionStore } from "../src/connection/connection-store";
 import { createDtcStore } from "../src/dtc/dtc-store";
+import { createLiveStore } from "../src/live/live-store";
 import { createSimulatorTransport } from "../src/sim/ws-connector";
 import { createGarageStore } from "../src/store/garage";
 
@@ -66,6 +67,29 @@ describe("app flow <-> obdsim", () => {
       expect(dtc.getState()).toMatchObject({ clearStatus: "refused", clearRefusal: "engine_running" });
       await dtc.getState().read();
       expect(storedCodes(dtc)).toEqual(["P0301", "P0420"]);
+    },
+    30000,
+  );
+
+  it.skipIf(!runningPort)(
+    "live data: streams RPM and speed from the simulator",
+    async () => {
+      current = stores();
+      const { conn } = current;
+      await conn.getState().connectSimulator({ host, port: Number(runningPort), ignitionOn: true });
+      const live = createLiveStore({ getStreamer: () => new DiagnosticSession(conn.getState().driver!) });
+      await live.getState().loadSupported();
+      expect(live.getState().supported).toEqual([0x05, 0x0c, 0x0d]);
+      live.getState().toggle(0x0c);
+      live.getState().toggle(0x0d);
+      live.getState().setHz(10);
+      const run = live.getState().start();
+      await new Promise((r) => setTimeout(r, 600));
+      await live.getState().stop();
+      await run;
+      expect(live.getState().series["7E8:12:value"]?.v.length).toBeGreaterThanOrEqual(3);
+      expect(live.getState().series["7E8:12:value"]?.v[0]).toBe(1726);
+      expect(live.getState().latest["7E8:13"]?.pid.fields[0]?.value).toBe(0);
     },
     30000,
   );

@@ -317,26 +317,37 @@ export class DiagnosticSession {
     return [...frames.values()].sort((a, b) => compareEcu(a.ecu, b.ecu));
   }
 
+  /**
+   * Mode 01 PIDs supported by any ECU: follows the 00 -> 20 -> 40 ... chain while the "next
+   * range" bit is set. `ecus` are the ECUs that answered 01 00, sorted.
+   */
+  async readSupportedPids(
+    opts: { signal?: AbortSignalLike } = {},
+  ): Promise<{ ecus: string[]; pids: number[] }> {
+    const ecus = new Set<string>();
+    const supported = new Set<number>();
+    for (const base of SUPPORTED_BASES) {
+      if (base !== 0 && !supported.has(base)) break;
+      for (const { ecu, payload } of await this.send([0x01, base], opts.signal)) {
+        if (payload[0] !== 0x41 || payload[1] !== base || payload.length < 6) continue;
+        if (base === 0) ecus.add(ecu);
+        for (const pid of decodeSupportedPids(base, payload.subarray(2, 6))) supported.add(pid);
+      }
+    }
+    return { ecus: [...ecus].sort(compareEcu), pids: [...supported].sort((a, b) => a - b) };
+  }
+
   async scanVehicle(opts: { signal?: AbortSignalLike } = {}): Promise<VehicleScan> {
     const { signal } = opts;
     if (signal?.aborted) throw new TransportAbortError(signal.reason);
     const errors: StepError[] = [];
 
-    // 1. Supported PIDs: follow the 00 -> 20 -> 40 ... chain while the "next range" bit is set.
-    const ecus = new Set<string>();
-    const supported = new Set<number>();
-    await this.step("supported_pids", errors, undefined, async () => {
-      for (const base of SUPPORTED_BASES) {
-        if (base !== 0 && !supported.has(base)) break;
-        const responses = await this.send([0x01, base], signal);
-        for (const { ecu, payload } of responses) {
-          if (payload[0] !== 0x41 || payload[1] !== base || payload.length < 6) continue;
-          if (base === 0) ecus.add(ecu);
-          for (const pid of decodeSupportedPids(base, payload.subarray(2, 6))) supported.add(pid);
-        }
-      }
-    });
-    const ecuList = [...ecus].sort(compareEcu);
+    // 1. Supported PIDs.
+    const supportedResult = await this.step("supported_pids", errors, { ecus: [], pids: [] }, () =>
+      this.readSupportedPids(signal ? { signal } : {}),
+    );
+    const supported = new Set(supportedResult.pids);
+    const ecuList = supportedResult.ecus;
     const primary = ecuList[0];
 
     // 2. Readiness per ECU (PID 01).

@@ -128,3 +128,14 @@ def test_load_config_rejects_invalid(tmp_path, yaml_text):
     p.write_text(yaml_text)
     with pytest.raises(ValueError):
         load_config(p)
+
+
+def test_mode01_multi_pid_request():
+    # CAN ECUs answer up to 6 PIDs in one request: 41 <pid> <data> <pid> <data> ...
+    ecu = make_ecu()
+    assert ecu.handle(bytes([0x01, 0x0C, 0x0D, 0x05])) == bytes([0x41, 0x0C, 0x1A, 0xF8, 0x0D, 42, 0x05, 130])
+    # Unsupported PIDs are left out; nothing supported -> no response.
+    assert ecu.handle(bytes([0x01, 0x42, 0x0D])) == bytes([0x41, 0x0D, 42])
+    assert ecu.handle(bytes([0x01, 0x42, 0x43])) is None
+    # More than 6 PIDs is not a valid request.
+    assert ecu.handle(bytes([0x01, 0x05, 0x0C, 0x0D, 0x05, 0x0C, 0x0D, 0x05])) is None

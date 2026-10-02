@@ -101,15 +101,18 @@ class EcuModel:
         return bytes([0x7F, sid, 0x11])  # serviceNotSupported
 
     def _mode01(self, request: bytes) -> bytes | None:
-        if len(request) != 2:
+        # CAN ECUs accept up to 6 PIDs per request and answer the supported ones in order.
+        pids = request[1:]
+        if not 1 <= len(pids) <= 6:
             return None
-        pid = request[1]
         values = self._pid_values()
-        if pid == 0x00:
-            return bytes([0x41, 0x00]) + _supported_bitmap(set(values), 0x00)
-        if pid in values:
-            return bytes([0x41, pid]) + _encode_pid(pid, values[pid])
-        return None
+        out = bytearray([0x41])
+        for pid in pids:
+            if pid == 0x00:
+                out += bytes([0x00]) + _supported_bitmap(set(values), 0x00)
+            elif pid in values:
+                out += bytes([pid]) + _encode_pid(pid, values[pid])
+        return bytes(out) if len(out) > 1 else None
 
     def _mode09(self, request: bytes) -> bytes | None:
         if len(request) != 2 or self.config.vin is None:

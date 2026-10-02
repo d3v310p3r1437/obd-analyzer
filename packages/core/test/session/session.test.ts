@@ -135,6 +135,23 @@ describe("DiagnosticSession.scanVehicle", () => {
   });
 });
 
+describe("readSupportedPids", () => {
+  it("follows the 00 -> 20 -> 40 chain and merges ECUs", async () => {
+    const r = new FakeRequester(CAN_CAR);
+    const result = await new DiagnosticSession(r, { minIntervalMs: 0 }).readSupportedPids();
+    expect(result.ecus).toEqual(["7E8", "7E9"]);
+    expect(result.pids).toEqual([0x01, 0x04, 0x05, 0x0c, 0x0d, 0x20, 0x21, 0x30, 0x31, 0x40, 0x4d, 0x4e]);
+    expect(r.requests).toEqual(["0100", "0120", "0140"]);
+  });
+
+  it("empty when the vehicle does not answer", async () => {
+    const result = await new DiagnosticSession(new FakeRequester({}), {
+      minIntervalMs: 0,
+    }).readSupportedPids();
+    expect(result).toEqual({ ecus: [], pids: [] });
+  });
+});
+
 describe("readFreezeFrame", () => {
   const FF = {
     // Mode 02 PID 00 frame 0: supported 02, 05, 0C, 0D
