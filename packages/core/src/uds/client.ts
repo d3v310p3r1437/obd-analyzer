@@ -78,6 +78,9 @@ export interface UdsRequestOptions {
 
 const MAX_REQUESTS_PER_SECOND = 10;
 
+/** Upper bound for a P2 value adopted from an ECU's session response (ms). */
+const MAX_ADOPTED_P2_MS = 5000;
+
 type FinalAnswer =
   { kind: "positive"; payload: Uint8Array } | { kind: "negative"; nrc: number } | { kind: "none" };
 
@@ -102,6 +105,11 @@ function positiveInt(name: string, value: number): number {
   return value;
 }
 
+function nonNegativeInt(name: string, value: number): number {
+  if (!Number.isInteger(value) || value < 0) throw new RangeError(`${name} must be an integer >= 0`);
+  return value;
+}
+
 /**
  * UDS (ISO 14229-1) client for one ECU: ReadDTCInformation (0x19), ReadDataByIdentifier (0x22),
  * TesterPresent (0x3E) and, behind a write gate, DiagnosticSessionControl (0x10). Handles negative
@@ -111,6 +119,7 @@ function positiveInt(name: string, value: number): number {
 export class UdsClient {
   private p2Ms: number;
   private p2StarMs: number;
+  private readonly defaultTiming: { p2Ms: number; p2StarMs: number };
   private readonly maxPendingMs: number;
   private readonly busyRetries: number;
   private readonly busyRetryDelayMs: number;
@@ -126,17 +135,21 @@ export class UdsClient {
     this.p2Ms = positiveInt("p2Ms", options.p2Ms ?? 2000);
     this.p2StarMs = positiveInt("p2StarMs", options.p2StarMs ?? 5000);
     this.maxPendingMs = positiveInt("maxPendingMs", options.maxPendingMs ?? 30000);
-    this.busyRetries = options.busyRetries ?? 3;
-    this.busyRetryDelayMs = options.busyRetryDelayMs ?? 200;
+    this.defaultTiming = { p2Ms: this.p2Ms, p2StarMs: this.p2StarMs };
+    this.busyRetries = nonNegativeInt("busyRetries", options.busyRetries ?? 3);
+    this.busyRetryDelayMs = nonNegativeInt("busyRetryDelayMs", options.busyRetryDelayMs ?? 200);
     this.writeGate = options.writeGate;
-    const interval = options.minIntervalMs ?? 1000 / MAX_REQUESTS_PER_SECOND;
+    const interval = nonNegativeInt("minIntervalMs", options.minIntervalMs ?? 1000 / MAX_REQUESTS_PER_SECOND);
     if (interval !== 0 && interval < 1000 / MAX_REQUESTS_PER_SECOND) {
       throw new RangeError(`minIntervalMs must be 0 (tests) or >= ${1000 / MAX_REQUESTS_PER_SECOND}`);
     }
     this.minIntervalMs = interval;
   }
 
-  /** Current client timeouts (raised to the ECU's values after a session change). */
+  /**
+   * Current client timeouts: raised to the ECU's values (P2 at most 5000 ms, P2* at most maxPendingMs)
+   * after a switch to the extended session, back to the constructor values after the default session.
+   */
   get timing(): { p2Ms: number; p2StarMs: number } {
     return { p2Ms: this.p2Ms, p2StarMs: this.p2StarMs };
   }
@@ -159,8 +172,12 @@ export class UdsClient {
     opts: UdsRequestOptions = {},
   ): Promise<DidValue[]> {
     for (const did of dids.slice(0, -1)) {
-      if (lengths[did] === undefined) {
-        throw new UdsError("INVALID_REQUEST", `data length of DID 0x${did.toString(16)} is needed`);
+      const len = lengths[did];
+      if (len === undefined || !Number.isInteger(len) || len < 0) {
+        throw new UdsError(
+          "INVALID_REQUEST",
+          `data length (integer >= 0) of DID 0x${did.toString(16)} is needed`,
+        );
       }
     }
     const payload = await this.requireAnswer(encodeReadDataByIdentifier(dids), opts);
@@ -202,11 +219,12 @@ export class UdsClient {
   }
 
   /**
-   * 0x10: switches the diagnostic session. Changes ECU state, so it needs an open write gate
-   * (CLAUDE.md hard rule 1). Adopts the ECU's P2/P2* timing when it reports them.
+   * 0x10: switches the diagnostic session (only default 0x01 and extended 0x03). Changes ECU state, so
+   * it needs an open write gate (CLAUDE.md hard rule 1). Adopts the ECU's P2/P2* timing when it reports
+   * them (bounded); the default session restores the constructor timing.
    */
   async diagnosticSessionControl(
-    session: DiagnosticSessionName | number,
+    session: Extract<DiagnosticSessionName, "default" | "extended"> | number,
     opts: UdsRequestOptions = {},
   ): Promise<DiagnosticSessionResponse> {
     const id = typeof session === "number" ? session : DIAGNOSTIC_SESSIONS[session];
@@ -215,9 +233,12 @@ export class UdsClient {
       throw new UdsError("WRITE_BLOCKED", `service 0x10 (session 0x${hex2(id)}) changes ECU state`);
     }
     const response = decodeDiagnosticSessionControl(await this.requireAnswer(request, opts), id);
-    if (response.timing) {
-      this.p2Ms = Math.max(this.p2Ms, response.timing.p2Ms);
-      this.p2StarMs = Math.max(this.p2StarMs, response.timing.p2StarMs);
+    if (id === DIAGNOSTIC_SESSIONS.default) {
+      this.p2Ms = this.defaultTiming.p2Ms;
+      this.p2StarMs = this.defaultTiming.p2StarMs;
+    } else if (response.timing) {
+      this.p2Ms = Math.max(this.p2Ms, Math.min(response.timing.p2Ms, MAX_ADOPTED_P2_MS));
+      this.p2StarMs = Math.max(this.p2StarMs, Math.min(response.timing.p2StarMs, this.maxPendingMs));
     }
     return response;
   }
@@ -264,7 +285,9 @@ export class UdsClient {
       const answer = await this.finalAnswer(sid, first, signal);
       if (answer.kind === "positive") return answer.payload;
       if (answer.kind === "none") return null;
-      if (answer.nrc === NRC.busyRepeatRequest && busy < this.busyRetries) {
+      // A gated (state-changing) request used up its gate token; never send it again on "busy".
+      const retryable = sid !== UDS_SERVICES.diagnosticSessionControl;
+      if (answer.nrc === NRC.busyRepeatRequest && retryable && busy < this.busyRetries) {
         await sleep(this.busyRetryDelayMs, signal);
         continue;
       }

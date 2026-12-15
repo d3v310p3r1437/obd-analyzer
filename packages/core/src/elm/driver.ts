@@ -100,6 +100,19 @@ export interface CanTarget {
 
 const CAN11_ID_RE = /^[0-7][0-9A-F]{2}$/;
 
+/** Physical request ids requestTo accepts: the standard OBD/UDS ECU range 7E0..7E7 (answers on +8). */
+const PHYSICAL_TX_MIN = 0x7e0;
+const PHYSICAL_TX_MAX = 0x7e7;
+
+/**
+ * First bytes requestTo may send: ReadDTCInformation (19), ReadDataByIdentifier (22),
+ * TesterPresent (3E) and, only through the write gate, DiagnosticSessionControl (10).
+ */
+const PHYSICAL_SERVICES: ReadonlySet<number> = new Set([0x10, 0x19, 0x22, 0x3e]);
+
+/** Timeout of the header restore after requestTo; it runs without the caller's abort signal. */
+const RESTORE_TIMEOUT_MS = 1000;
+
 /** Header the adapter uses for functionally addressed OBD requests on 11-bit CAN. */
 const FUNCTIONAL_HEADER = "7DF";
 
@@ -206,8 +219,9 @@ export class ElmDriver {
   /**
    * Sends a request physically addressed to one ECU (UDS, manufacturer services): sets the header
    * (ATSH) and receive filter (ATCRA), sends, then restores the functional 7DF header. Only on 11-bit
-   * CAN, after initialize() found the vehicle protocol. State-changing services are gated exactly as in
-   * request(). Returns only the messages of `target.rx`.
+   * CAN, after initialize() found the vehicle protocol, for tx 7E0..7E7 with rx = tx + 8. Only services
+   * 19, 22 and 3E are sent; 10 passes the write gate exactly as in request(); all others are refused.
+   * Returns only the messages of `target.rx`.
    */
   async requestTo(
     target: CanTarget,
@@ -219,8 +233,10 @@ export class ElmDriver {
     if (!CAN11_ID_RE.test(tx) || !CAN11_ID_RE.test(rx)) {
       throw new ElmError("INVALID_REQUEST", "tx/rx must be 11-bit CAN ids (000..7FF)");
     }
-    if (tx === rx) throw new ElmError("INVALID_REQUEST", "tx and rx must differ");
-    const bytes = this.validateRequest(request);
+    const txId = parseInt(tx, 16);
+    if (txId < PHYSICAL_TX_MIN || txId > PHYSICAL_TX_MAX || parseInt(rx, 16) !== txId + 8) {
+      throw new ElmError("INVALID_REQUEST", "tx must be 7E0..7E7 and rx must be tx + 8");
+    }
     if (!this.initialized) throw new ElmError("NOT_INITIALIZED", "call initialize() first");
     const protocol = this.protocolInfo;
     if (!protocol?.can || protocol.idBits !== 11) {
@@ -229,6 +245,12 @@ export class ElmDriver {
         "physically addressed requests need a detected 11-bit CAN protocol (initialize() with the vehicle probe)",
       );
     }
+    // Checked before the write gate so a refused request does not use up a gate token.
+    const sid = this.parseRequest(request)[0] as number;
+    if (!PHYSICAL_SERVICES.has(sid)) {
+      throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(Uint8Array.of(sid))} is not allowed here`);
+    }
+    const bytes = this.validateRequest(request);
     const atOpts: CommandOptions = opts.signal ? { signal: opts.signal } : {};
     return this.exclusive(async () => {
       this.physicalActive = true;
@@ -243,8 +265,9 @@ export class ElmDriver {
         return assembleResponses(c.lines, protocol).filter((r) => r.ecu === rx);
       } finally {
         this.physicalActive = false;
-        // Best effort here; if it fails, the next OBD request restores the headers before sending.
-        await this.restoreHeaders(atOpts).catch(() => undefined);
+        // Without the caller's signal, so an abort does not skip it. Best effort: if it fails, the
+        // next OBD request restores the headers before sending.
+        await this.restoreHeaders({ timeoutMs: RESTORE_TIMEOUT_MS }).catch(() => undefined);
       }
     });
   }
@@ -268,6 +291,19 @@ export class ElmDriver {
   // -- internals ----------------------------------------------------------------------------
 
   private validateRequest(request: Uint8Array | string): Uint8Array {
+    const bytes = this.parseRequest(request);
+    if (
+      WRITE_SERVICES.has(bytes[0] as number) &&
+      !this.options.allowWriteServices &&
+      !this.options.writeGate?.tryConsume()
+    ) {
+      throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(bytes.slice(0, 1))} changes ECU state`);
+    }
+    return bytes;
+  }
+
+  /** Hex/length checks only; does not touch the write gate. */
+  private parseRequest(request: Uint8Array | string): Uint8Array {
     let bytes: Uint8Array;
     if (typeof request === "string") {
       if (!/^[0-9A-Fa-f ]+$/.test(request)) throw new ElmError("INVALID_REQUEST", "request must be hex");
@@ -281,13 +317,6 @@ export class ElmDriver {
     }
     if (bytes.length === 0 || bytes.length > MAX_REQUEST_BYTES) {
       throw new ElmError("INVALID_REQUEST", `request must be 1..${MAX_REQUEST_BYTES} bytes`);
-    }
-    if (
-      WRITE_SERVICES.has(bytes[0] as number) &&
-      !this.options.allowWriteServices &&
-      !this.options.writeGate?.tryConsume()
-    ) {
-      throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(bytes.slice(0, 1))} changes ECU state`);
     }
     return bytes;
   }

@@ -59,6 +59,41 @@ describe("ElmDriver.requestTo", () => {
     expect(t.commands).toEqual([]);
   });
 
+  it("sends only services 10, 19, 22 and 3E", async () => {
+    const { t, d } = await initialized(
+      { responses: { "3E00": "7E8 02 7E 00", "1903FF": "7E8 03 59 03 FF" } },
+      { allowWriteServices: true },
+    );
+    for (const req of ["2EF19001", "1401FFFF", "3101FF00", "2701", "2F010003", "04", "010C", "0902"]) {
+      expect((await elmError(d.requestTo({ tx: "7E0", rx: "7E8" }, req))).code).toBe("WRITE_BLOCKED");
+    }
+    expect(t.commands).toEqual([]);
+    expect(await d.requestTo({ tx: "7E0", rx: "7E8" }, "3E00")).toHaveLength(1);
+    expect(await d.requestTo({ tx: "7E0", rx: "7E8" }, "1903FF")).toHaveLength(1);
+  });
+
+  it("does not use up a gate token on a refused request", async () => {
+    const gate = new WriteGate();
+    const { t, d } = await initialized({ responses: { "1003": "7E8 02 50 03" } }, { writeGate: gate });
+    gate.open(1, 5000);
+    expect((await elmError(d.requestTo({ tx: "7E0", rx: "7E8" }, "2EF19001"))).code).toBe("WRITE_BLOCKED");
+    expect((await elmError(d.requestTo({ tx: "7C0", rx: "7C8" }, "1003"))).code).toBe("INVALID_REQUEST");
+    const fresh = new ElmDriver(fakeElm(), { writeGate: gate });
+    expect((await elmError(fresh.requestTo({ tx: "7E0", rx: "7E8" }, "1003"))).code).toBe("NOT_INITIALIZED");
+    expect(t.commands).toEqual([]);
+    expect(await d.requestTo({ tx: "7E0", rx: "7E8" }, "1003")).toHaveLength(1);
+    expect((await elmError(d.requestTo({ tx: "7E0", rx: "7E8" }, "1003"))).code).toBe("WRITE_BLOCKED");
+  });
+
+  it("restores the headers even when the request is aborted", async () => {
+    const { t, d } = await initialized({ hang: ["22F190"] });
+    const ac = new AbortController();
+    const p = d.requestTo({ tx: "7E0", rx: "7E8" }, "22F190", { signal: ac.signal });
+    setTimeout(() => ac.abort(), 5);
+    await expect(p).rejects.toThrow();
+    expect(t.commands).toEqual(["ATSH7E0", "ATCRA7E8", "22F190", "ATI", "ATCRA", "ATSH7DF"]);
+  });
+
   it("validates ids and needs an 11-bit CAN protocol", async () => {
     const { d } = await initialized();
     for (const target of [
@@ -66,6 +101,10 @@ describe("ElmDriver.requestTo", () => {
       { tx: "7E0", rx: "7E" },
       { tx: "7E0", rx: "7E0" },
       { tx: "18DA10F1", rx: "18DAF110" },
+      { tx: "7C0", rx: "7C8" },
+      { tx: "7DF", rx: "7E7" },
+      { tx: "7E8", rx: "7F0" },
+      { tx: "7E0", rx: "7E9" },
     ]) {
       expect((await elmError(d.requestTo(target, "22F190"))).code).toBe("INVALID_REQUEST");
     }
@@ -122,7 +161,7 @@ describe("ElmUdsLink + UdsClient", () => {
 describe("physicalTarget", () => {
   it("pairs request and response ids", () => {
     expect(physicalTarget(0x7e0)).toEqual({ tx: "7E0", rx: "7E8" });
-    expect(physicalTarget(0x7c0)).toEqual({ tx: "7C0", rx: "7C8" });
-    expect(() => physicalTarget(0x7f8)).toThrow();
+    expect(physicalTarget(0x7e7)).toEqual({ tx: "7E7", rx: "7EF" });
+    for (const tx of [0x7c0, 0x7df, 0x7e8, 0x7f8, 0x7e0 + 0.5]) expect(() => physicalTarget(tx)).toThrow();
   });
 });

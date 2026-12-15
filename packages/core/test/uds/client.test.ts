@@ -41,6 +41,10 @@ describe("UdsClient reads", () => {
     const link = new FakeUdsLink({});
     const e = await failure(client(link).readDataByIdentifiers([0x0100, 0x0101]));
     expect(e.code).toBe("INVALID_REQUEST");
+    for (const len of [-1, 1.5, Number.NaN]) {
+      const bad = await failure(client(link).readDataByIdentifiers([0x0100, 0x0101], { 0x0100: len }));
+      expect(bad.code).toBe("INVALID_REQUEST");
+    }
     expect(link.sent).toEqual([]);
   });
 
@@ -126,6 +130,15 @@ describe("busy, repeat request (NRC 0x21)", () => {
     expect(link.sent).toEqual(["22F190", "22F190", "22F190"]);
   });
 
+  it("does not repeat a gated session request", async () => {
+    const link = new FakeUdsLink({ "1003": [["7F 10 21"], ["50 03"]] });
+    const gate = new WriteGate();
+    gate.open(1, 5000);
+    const e = await failure(client(link, { writeGate: gate }).diagnosticSessionControl("extended"));
+    expect((e as UdsNegativeResponseError).nrc).toBe(0x21);
+    expect(link.sent).toEqual(["1003"]);
+  });
+
   it("gives up after busyRetries", async () => {
     const link = new FakeUdsLink({ "22F190": [["7F 22 21"]] });
     const e = await failure(client(link, { busyRetries: 1 }).readDataByIdentifier(0xf190));
@@ -171,6 +184,48 @@ describe("DiagnosticSessionControl (state-changing)", () => {
     expect(c.timing).toEqual({ p2Ms: 3000, p2StarMs: 10000 });
     // The gate let exactly one request through.
     expect((await failure(c.diagnosticSessionControl("extended"))).code).toBe("WRITE_BLOCKED");
+  });
+});
+
+describe("DiagnosticSessionControl limits", () => {
+  it("allows only the default and extended sessions, before using the gate", async () => {
+    const link = new FakeUdsLink({});
+    const gate = new WriteGate();
+    gate.open(1, 5000);
+    const c = client(link, { writeGate: gate });
+    for (const session of [0x02, 0x04, 0x40]) {
+      expect((await failure(c.diagnosticSessionControl(session))).code).toBe("INVALID_REQUEST");
+    }
+    expect(link.sent).toEqual([]);
+    expect(gate.tryConsume()).toBe(true);
+  });
+
+  it("bounds adopted timing and restores the defaults in the default session", async () => {
+    const link = new FakeUdsLink({ "1003": [["50 03 FF FF FF FF"]], "1001": [["50 01 00 32 01 F4"]] });
+    const gate = new WriteGate();
+    gate.open(2, 5000);
+    const c = client(link, { writeGate: gate, maxPendingMs: 20000 });
+    await c.diagnosticSessionControl("extended");
+    expect(c.timing).toEqual({ p2Ms: 5000, p2StarMs: 20000 });
+    await c.diagnosticSessionControl("default");
+    expect(c.timing).toEqual({ p2Ms: 2000, p2StarMs: 5000 });
+  });
+});
+
+describe("options", () => {
+  it("rejects retry and interval values that are not whole non-negative numbers", () => {
+    for (const opts of [
+      { busyRetries: -1 },
+      { busyRetries: 1.5 },
+      { busyRetries: Number.POSITIVE_INFINITY },
+      { busyRetryDelayMs: -1 },
+      { busyRetryDelayMs: Number.NaN },
+      { minIntervalMs: Number.NaN },
+      { minIntervalMs: -1 },
+      { minIntervalMs: 150.5 },
+    ]) {
+      expect(() => new UdsClient(new FakeUdsLink({}), opts)).toThrow(RangeError);
+    }
   });
 });
 

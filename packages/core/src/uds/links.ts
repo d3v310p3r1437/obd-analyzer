@@ -11,12 +11,13 @@ export interface PhysicalRequester {
 }
 
 /**
- * Standard 11-bit physical pair: the ECU answers on request id + 8 (7E0 -> 7E8). Manufacturer ECUs
- * may use other pairs; take those from the vehicle profile (`verified: false` until traced).
+ * Standard 11-bit physical pair: the ECU answers on request id + 8 (7E0 -> 7E8). Only the OBD/UDS
+ * ECU range 7E0..7E7 is accepted (`ElmDriver.requestTo` enforces the same); other manufacturer pairs
+ * are not supported yet.
  */
 export function physicalTarget(tx: number): CanTarget {
-  if (!Number.isInteger(tx) || tx < 0 || tx > 0x7f7) {
-    throw new UdsError("INVALID_REQUEST", `11-bit request id with room for +8 expected, got ${tx}`);
+  if (!Number.isInteger(tx) || tx < 0x7e0 || tx > 0x7e7) {
+    throw new UdsError("INVALID_REQUEST", `request id 0x7E0..0x7E7 expected, got ${tx}`);
   }
   const hex = (n: number) => n.toString(16).toUpperCase().padStart(3, "0");
   return { tx: hex(tx), rx: hex(tx + 8) };

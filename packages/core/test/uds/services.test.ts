@@ -32,6 +32,7 @@ function code(fn: () => unknown): string | undefined {
 describe("encoders", () => {
   it("builds session, tester present, DID and DTC requests", () => {
     expect(hex(encodeDiagnosticSessionControl(0x03))).toBe("10 03");
+    expect(hex(encodeDiagnosticSessionControl(0x01))).toBe("10 01");
     expect(hex(encodeTesterPresent(true))).toBe("3E 80");
     expect(hex(encodeTesterPresent(false))).toBe("3E 00");
     expect(hex(encodeReadDataByIdentifier([0xf190]))).toBe("22 F1 90");
@@ -44,6 +45,9 @@ describe("encoders", () => {
     expect(code(() => encodeDiagnosticSessionControl(0))).toBe("INVALID_REQUEST");
     expect(code(() => encodeDiagnosticSessionControl(0x83))).toBe("INVALID_REQUEST");
     expect(code(() => encodeDiagnosticSessionControl(0x100))).toBe("INVALID_REQUEST");
+    for (const session of [0x02, 0x04, 0x40, 0x81]) {
+      expect(code(() => encodeDiagnosticSessionControl(session))).toBe("INVALID_REQUEST");
+    }
     expect(code(() => encodeReadDataByIdentifier([]))).toBe("INVALID_REQUEST");
     expect(code(() => encodeReadDataByIdentifier([1, 2, 3, 4]))).toBe("INVALID_REQUEST");
     expect(code(() => encodeReadDataByIdentifier([0x10000]))).toBe("INVALID_REQUEST");
@@ -92,6 +96,16 @@ describe("ReadDataByIdentifier response", () => {
     expect(code(() => decodeReadDataByIdentifier(h("62 01 00 AA 01 01 CC"), [0x0100, 0x0101]))).toBe(
       "INVALID_REQUEST",
     );
+  });
+
+  it("rejects lengths that are not whole non-negative numbers", () => {
+    for (const len of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        code(() =>
+          decodeReadDataByIdentifier(h("62 01 00 AA BB 01 01 CC"), [0x0100, 0x0101], { 0x0100: len }),
+        ),
+      ).toBe("INVALID_REQUEST");
+    }
   });
 
   it("rejects mismatched DIDs and truncated data", () => {

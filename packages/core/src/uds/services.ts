@@ -27,6 +27,12 @@ export const DIAGNOSTIC_SESSIONS = {
 
 export type DiagnosticSessionName = keyof typeof DIAGNOSTIC_SESSIONS;
 
+/** Sessions the client may request: default (0x01) and extended (0x03). */
+export const ALLOWED_DIAGNOSTIC_SESSIONS: ReadonlySet<number> = new Set([
+  DIAGNOSTIC_SESSIONS.default,
+  DIAGNOSTIC_SESSIONS.extended,
+]);
+
 /** ReadDTCInformation (0x19) sub-functions supported by the client. */
 export const DTC_REPORT_TYPES = {
   reportNumberOfDtcByStatusMask: 0x01,
@@ -73,8 +79,8 @@ export function expectPositive(payload: Uint8Array, service: number, subFunction
 
 export function encodeDiagnosticSessionControl(session: number): Uint8Array {
   checkByte("session", session);
-  if (session === 0 || session & SUPPRESS_POSITIVE_RESPONSE) {
-    throw new UdsError("INVALID_REQUEST", `invalid session type 0x${hex2(session)}`);
+  if (!ALLOWED_DIAGNOSTIC_SESSIONS.has(session)) {
+    throw new UdsError("INVALID_REQUEST", `session 0x${hex2(session)} not allowed (only 0x01, 0x03)`);
   }
   return Uint8Array.of(UDS_SERVICES.diagnosticSessionControl, session);
 }
@@ -154,6 +160,12 @@ export function decodeReadDataByIdentifier(
       throw new UdsError(
         "INVALID_REQUEST",
         `data length of DID 0x${did.toString(16)} is needed to split the response`,
+      );
+    }
+    if (!Number.isInteger(len) || len < 0) {
+      throw new UdsError(
+        "INVALID_REQUEST",
+        `data length of DID 0x${did.toString(16)} must be >= 0, got ${len}`,
       );
     }
     if (pos + len > payload.length) throw malformed(`DID 0x${did.toString(16)} data is truncated`);
