@@ -8,4 +8,5 @@ export * from "./obd2/index.js";
 export * from "./session/index.js";
 export * from "./trace/index.js";
 export * from "./ble/index.js";
+export * from "./uds/index.js";
 export type { AbortSignalLike } from "./util/env.js";

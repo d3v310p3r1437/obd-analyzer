@@ -90,6 +90,32 @@ export interface CommandOptions {
   signal?: AbortSignalLike;
 }
 
+/** Physical 11-bit CAN addressing of one ECU, e.g. `{ tx: "7E0", rx: "7E8" }`. */
+export interface CanTarget {
+  /** CAN id the request is sent to (ATSH). */
+  tx: string;
+  /** CAN id the ECU answers from (ATCRA). */
+  rx: string;
+}
+
+const CAN11_ID_RE = /^[0-7][0-9A-F]{2}$/;
+
+/** Physical request ids requestTo accepts: the standard OBD/UDS ECU range 7E0..7E7 (answers on +8). */
+const PHYSICAL_TX_MIN = 0x7e0;
+const PHYSICAL_TX_MAX = 0x7e7;
+
+/**
+ * First bytes requestTo may send: ReadDTCInformation (19), ReadDataByIdentifier (22),
+ * TesterPresent (3E) and, only through the write gate, DiagnosticSessionControl (10).
+ */
+const PHYSICAL_SERVICES: ReadonlySet<number> = new Set([0x10, 0x19, 0x22, 0x3e]);
+
+/** Timeout of the header restore after requestTo; it runs without the caller's abort signal. */
+const RESTORE_TIMEOUT_MS = 1000;
+
+/** Header the adapter uses for functionally addressed OBD requests on 11-bit CAN. */
+const FUNCTIONAL_HEADER = "7DF";
+
 /** Versions never released by Elm Electronics but common on clone firmware. */
 const NON_GENUINE_VERSIONS = new Set(["1.5"]);
 
@@ -107,6 +133,10 @@ export class ElmDriver {
   private queue: Promise<unknown> = Promise.resolve();
   private initialized = false;
   private needsResync = false;
+  /** ATSH/ATCRA were changed for a physical request and not restored yet. */
+  private headersDirty = false;
+  /** Inside requestTo: the custom headers are intended. */
+  private physicalActive = false;
   private protocolInfo: (ProtocolInfo & { auto: boolean }) | null = null;
 
   constructor(
@@ -132,6 +162,7 @@ export class ElmDriver {
     const signal = opts.signal;
     const banner = await this.at("ATZ", { timeoutMs: this.resetTimeoutMs, ...(signal && { signal }) });
     this.reader.clear();
+    this.headersDirty = false; // ATZ restores the default header and receive filter
     if (!banner.some((l) => /ELM327/i.test(l))) {
       throw new ElmError("NOT_ELM", `adapter did not identify as ELM327: ${banner.join(" | ")}`);
     }
@@ -186,6 +217,62 @@ export class ElmDriver {
   }
 
   /**
+   * Sends a request physically addressed to one ECU (UDS, manufacturer services): sets the header
+   * (ATSH) and receive filter (ATCRA), sends, then restores the functional 7DF header. Only on 11-bit
+   * CAN, after initialize() found the vehicle protocol, for tx 7E0..7E7 with rx = tx + 8. Only services
+   * 19, 22 and 3E are sent; 10 passes the write gate exactly as in request(); all others are refused.
+   * Returns only the messages of `target.rx`.
+   */
+  async requestTo(
+    target: CanTarget,
+    request: Uint8Array | string,
+    opts: CommandOptions = {},
+  ): Promise<ObdResponse[]> {
+    const tx = target.tx.toUpperCase();
+    const rx = target.rx.toUpperCase();
+    if (!CAN11_ID_RE.test(tx) || !CAN11_ID_RE.test(rx)) {
+      throw new ElmError("INVALID_REQUEST", "tx/rx must be 11-bit CAN ids (000..7FF)");
+    }
+    const txId = parseInt(tx, 16);
+    if (txId < PHYSICAL_TX_MIN || txId > PHYSICAL_TX_MAX || parseInt(rx, 16) !== txId + 8) {
+      throw new ElmError("INVALID_REQUEST", "tx must be 7E0..7E7 and rx must be tx + 8");
+    }
+    if (!this.initialized) throw new ElmError("NOT_INITIALIZED", "call initialize() first");
+    const protocol = this.protocolInfo;
+    if (!protocol?.can || protocol.idBits !== 11) {
+      throw new ElmError(
+        "INVALID_REQUEST",
+        "physically addressed requests need a detected 11-bit CAN protocol (initialize() with the vehicle probe)",
+      );
+    }
+    // Checked before the write gate so a refused request does not use up a gate token.
+    const sid = this.parseRequest(request)[0] as number;
+    if (!PHYSICAL_SERVICES.has(sid)) {
+      throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(Uint8Array.of(sid))} is not allowed here`);
+    }
+    const bytes = this.validateRequest(request);
+    const atOpts: CommandOptions = opts.signal ? { signal: opts.signal } : {};
+    return this.exclusive(async () => {
+      this.physicalActive = true;
+      try {
+        this.headersDirty = true;
+        await this.expectOkUnlocked(`ATSH${tx}`, atOpts);
+        await this.expectOkUnlocked(`ATCRA${rx}`, atOpts);
+        const lines = await this.rawUnlocked(bytesToHex(bytes, { upper: true }), opts);
+        const c = classifyResponse(lines);
+        if (c.kind === "no-data") return [];
+        if (c.kind === "error") throw new ElmError(c.code, c.message);
+        return assembleResponses(c.lines, protocol).filter((r) => r.ecu === rx);
+      } finally {
+        this.physicalActive = false;
+        // Without the caller's signal, so an abort does not skip it. Best effort: if it fails, the
+        // next OBD request restores the headers before sending.
+        await this.restoreHeaders({ timeoutMs: RESTORE_TIMEOUT_MS }).catch(() => undefined);
+      }
+    });
+  }
+
+  /**
    * True only if the adapter is the obdsim emulator (answers `AT#OBDSIM`; a real ELM327 replies
    * "?"). Used to allow test writes against the simulator without the live-write flag.
    */
@@ -204,6 +291,19 @@ export class ElmDriver {
   // -- internals ----------------------------------------------------------------------------
 
   private validateRequest(request: Uint8Array | string): Uint8Array {
+    const bytes = this.parseRequest(request);
+    if (
+      WRITE_SERVICES.has(bytes[0] as number) &&
+      !this.options.allowWriteServices &&
+      !this.options.writeGate?.tryConsume()
+    ) {
+      throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(bytes.slice(0, 1))} changes ECU state`);
+    }
+    return bytes;
+  }
+
+  /** Hex/length checks only; does not touch the write gate. */
+  private parseRequest(request: Uint8Array | string): Uint8Array {
     let bytes: Uint8Array;
     if (typeof request === "string") {
       if (!/^[0-9A-Fa-f ]+$/.test(request)) throw new ElmError("INVALID_REQUEST", "request must be hex");
@@ -217,13 +317,6 @@ export class ElmDriver {
     }
     if (bytes.length === 0 || bytes.length > MAX_REQUEST_BYTES) {
       throw new ElmError("INVALID_REQUEST", `request must be 1..${MAX_REQUEST_BYTES} bytes`);
-    }
-    if (
-      WRITE_SERVICES.has(bytes[0] as number) &&
-      !this.options.allowWriteServices &&
-      !this.options.writeGate?.tryConsume()
-    ) {
-      throw new ElmError("WRITE_BLOCKED", `service 0x${bytesToHex(bytes.slice(0, 1))} changes ECU state`);
     }
     return bytes;
   }
@@ -256,11 +349,18 @@ export class ElmDriver {
   }
 
   private async expectOk(cmd: string, signal: AbortSignalLike | undefined): Promise<void> {
-    const lines = await this.at(cmd, signal ? { signal } : {});
-    const c = classifyResponse(lines);
-    if (c.kind === "error") throw new ElmError(c.code, `${cmd}: ${c.message}`);
-    if (!lines.includes("OK"))
-      throw new ElmError("MALFORMED_RESPONSE", `${cmd}: expected OK, got ${lines.join(" | ")}`);
+    checkOk(cmd, await this.at(cmd, signal ? { signal } : {}));
+  }
+
+  private async expectOkUnlocked(cmd: string, opts: CommandOptions): Promise<void> {
+    checkOk(cmd, await this.rawUnlocked(cmd, opts));
+  }
+
+  /** Back to functional addressing: default receive filter and the 7DF header. */
+  private async restoreHeaders(opts: CommandOptions): Promise<void> {
+    await this.expectOkUnlocked("ATCRA", opts);
+    await this.expectOkUnlocked(`ATSH${FUNCTIONAL_HEADER}`, opts);
+    this.headersDirty = false;
   }
 
   private at(cmd: string, opts: CommandOptions): Promise<string[]> {
@@ -269,24 +369,33 @@ export class ElmDriver {
 
   /** Serialised write + read-until-prompt. */
   private raw(cmd: string, opts: CommandOptions): Promise<string[]> {
-    const run = async (): Promise<string[]> => {
-      if (this.needsResync) await this.resync();
-      try {
-        await this.transport.write(new Uint8Array([...cmd].map((c) => c.charCodeAt(0)).concat(0x0d)));
-        const raw = await this.reader.readUntil(PROMPT, {
-          timeoutMs: opts.timeoutMs ?? this.timeoutMs,
-          ...(opts.signal && { signal: opts.signal }),
-        });
-        return cleanLines(String.fromCharCode(...raw), cmd);
-      } catch (e) {
-        // A late answer may still arrive; get back to a clean prompt before the next command.
-        this.needsResync = true;
-        throw e;
-      }
-    };
-    const result = this.queue.then(run, run);
+    return this.exclusive(() => this.rawUnlocked(cmd, opts));
+  }
+
+  /** Runs `fn` with the adapter to itself (commands are serialised through one queue). */
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(fn, fn);
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /** Write + read-until-prompt; only call from inside `exclusive`. */
+  private async rawUnlocked(cmd: string, opts: CommandOptions): Promise<string[]> {
+    if (this.needsResync) await this.resync();
+    // A failed restore after requestTo must not send the next OBD request to one ECU only.
+    if (this.headersDirty && !this.physicalActive && !/^AT/i.test(cmd)) await this.restoreHeaders(opts);
+    try {
+      await this.transport.write(new Uint8Array([...cmd].map((c) => c.charCodeAt(0)).concat(0x0d)));
+      const raw = await this.reader.readUntil(PROMPT, {
+        timeoutMs: opts.timeoutMs ?? this.timeoutMs,
+        ...(opts.signal && { signal: opts.signal }),
+      });
+      return cleanLines(String.fromCharCode(...raw), cmd);
+    } catch (e) {
+      // A late answer may still arrive; get back to a clean prompt before the next command.
+      this.needsResync = true;
+      throw e;
+    }
   }
 
   /**
@@ -311,4 +420,11 @@ export class ElmDriver {
     this.needsResync = true;
     throw new ElmError("MALFORMED_RESPONSE", "adapter did not recover after a timeout");
   }
+}
+
+function checkOk(cmd: string, lines: string[]): void {
+  const c = classifyResponse(lines);
+  if (c.kind === "error") throw new ElmError(c.code, `${cmd}: ${c.message}`);
+  if (!lines.includes("OK"))
+    throw new ElmError("MALFORMED_RESPONSE", `${cmd}: expected OK, got ${lines.join(" | ")}`);
 }

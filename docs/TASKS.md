@@ -81,7 +81,8 @@
 - [!] **P1-19 5 машин дээрх хүлээн авах туршилт**, crash reporting (Sentry).
 
 ## P2 — Pro (10 долоо хоног)
-- [ ] P2-01 UDS клиент (0x10/0x19/0x22/0x3E, NRC 0x78) + trace тестүүд
+- [x] **P2-01 UDS клиент** (0x10/0x19/0x22/0x3E, NRC 0x78) + trace тестүүд
+  *Тэмдэглэл:* `packages/core/src/uds/` — `UdsClient` (нэг ECU руу физик хаягаар): 0x19 (01/02/0A, DTC + status бит, J2012 код + failure type), 0x22 (3 хүртэл DID нэг хүсэлтэд), 0x3E (suppress), 0x10 (**write gate шаардана** — хатуу дүрэм 1; ECU-ийн P2/P2*-ийг авна). NRC 0x78 (P2*-аар хүлээнэ, нийт ≤30 сек), 0x21 (3 удаа давтана), бусад NRC → `UdsNegativeResponseError`; ≤10 хүсэлт/сек. `ElmDriver.requestTo` (ATSH/ATCRA → хүсэлт → 7DF руу буцаана; буцааж чадаагүй бол дараагийн OBD хүсэлтийн өмнө сэргээнэ; зөвхөн 11 бит CAN), `ElmUdsLink`, `TraceUdsLink`. Trace тест: `packages/core/test/uds/traces/` (ЗОХИОМОЛ). ELM link нь 0x78-ийн дараа тусад нь сонсож чадахгүй — эцсийн хариу нэг хариунд ирэхгүй бол `RESPONSE_PENDING_TIMEOUT`; бодит адаптер дээр шалгах (P0-07). 29 бит CAN-ыг дэмжээгүй. **SECURITY-REVIEW хүлээгдэж байна** (0x10-ийн gate).
 - [ ] P2-02 Vehicle profile багц: schema, validator, loader, VIN/CALID match
 - [ ] P2-03 Toyota профайлууд (туршилтын загварууд) — `verified` зөвхөн trace-тэй
 - [ ] P2-04 Гибрид батарейн шинжилгээ (блок хүчдэл, зөрүү, SOH оноо) + UI
