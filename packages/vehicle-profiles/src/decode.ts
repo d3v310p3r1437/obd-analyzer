@@ -4,8 +4,7 @@ import { evaluateFormula, formulaBytesNeeded, parseFormula } from "./formula.js"
 import type { Signal, SignalDecode } from "./schema.js";
 
 export type DecodedValue =
-  | { kind: "scalar"; value: number; unit?: string }
-  | { kind: "array"; values: number[]; unit?: string };
+  { kind: "scalar"; value: number; unit?: string } | { kind: "array"; values: number[]; unit?: string };
 
 function need(payload: Uint8Array, end: number, what: string): void {
   if (payload.length < end) {
