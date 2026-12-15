@@ -1,0 +1,94 @@
+import { createMemoryRepositories } from "./adapters/memory.js";
+import { createSmsSender } from "./adapters/sms.js";
+import { OtpService } from "./auth/otp-service.js";
+import { SessionService } from "./auth/session-service.js";
+import type { AppConfig } from "./config.js";
+import type { Repositories } from "./ports/repositories.js";
+import type { SmsSender } from "./ports/sms-sender.js";
+import { PrivacyService } from "./privacy/privacy-service.js";
+import { ReportService } from "./reports/report-service.js";
+import { type Clock, systemClock } from "./shared/clock.js";
+import { type ServerKeys, deriveServerKeys } from "./shared/crypto.js";
+import { type Logger, silentLogger } from "./shared/logger.js";
+import { RecordStore } from "./sync/record-store.js";
+import { SyncService } from "./sync/sync-service.js";
+import { VehicleService } from "./vehicles/vehicle-service.js";
+
+export interface AppServices {
+  config: AppConfig;
+  keys: ServerKeys;
+  clock: Clock;
+  logger: Logger;
+  repos: Repositories;
+  sms: SmsSender;
+  otp: OtpService;
+  sessions: SessionService;
+  vehicles: VehicleService;
+  reports: ReportService;
+  sync: SyncService;
+  privacy: PrivacyService;
+}
+
+export interface CreateServicesOptions {
+  clock?: Clock;
+  logger?: Logger;
+  /** Storage adapters. Default: in-memory (development and tests only). */
+  repositories?: Repositories;
+  /** SMS sender. Default: the one named by `config.smsProvider`. */
+  sms?: SmsSender;
+}
+
+/**
+ * Composition root: wires ports, adapters and services. Framework-free, so tests use the same wiring as
+ * the HTTP server (src/main.ts).
+ */
+export function createServices(config: AppConfig, options: CreateServicesOptions = {}): AppServices {
+  const clock = options.clock ?? systemClock;
+  const logger = options.logger ?? silentLogger;
+  const sms = options.sms ?? createSmsSender(config.smsProvider, config.env, logger);
+  if (config.env === "production" && !sms.productionReady) {
+    // Second line of defence after loadConfig: a dev sender may print codes and must never run in production.
+    throw new Error(`SMS sender "${sms.name}" is not production-ready; refusing to start`);
+  }
+  const keys = deriveServerKeys(config.serverSecret);
+  const repos = options.repositories ?? createMemoryRepositories(clock);
+  const store = new RecordStore(repos.records, clock);
+
+  return {
+    config,
+    keys,
+    clock,
+    logger,
+    repos,
+    sms,
+    otp: new OtpService({
+      users: repos.users,
+      challenges: repos.otpChallenges,
+      limiter: repos.rateLimiter,
+      sms,
+      keys,
+      clock,
+      logger,
+      policy: config.auth,
+    }),
+    sessions: new SessionService({ sessions: repos.sessions, keys, clock, logger, policy: config.auth }),
+    vehicles: new VehicleService(store, keys),
+    reports: new ReportService({
+      store,
+      shareLinks: repos.shareLinks,
+      keys,
+      clock,
+      logger,
+      policy: config.shareLinks,
+    }),
+    sync: new SyncService({
+      store,
+      records: repos.records,
+      shareLinks: repos.shareLinks,
+      keys,
+      clock,
+      logger,
+    }),
+    privacy: new PrivacyService({ repos, clock, logger }),
+  };
+}

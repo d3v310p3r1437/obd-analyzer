@@ -45,6 +45,7 @@ pnpm --filter @obda/dtc-kb build:kb                    # DTC мэдлэгийн 
 pnpm --filter @obda/vehicle-profiles build:profiles   # машины профайл: profiles/**/*.yaml шалгаад dist/vehicle-profiles.json
 pnpm --filter @obda/mobile start                       # мобайл апп (Expo dev server); bundle:check = Metro Android bundle
 pnpm --filter @obda/cli obda vin                       # CLI (зөвхөн унших): vin | dtc | pid 0C, --host/--port/--json
+pnpm --filter @obda/backend start                      # backend API v1 (dev: in-memory, SMS код консолд), http://127.0.0.1:3000
 OBDSIM_PORT=35000 OBDSIM_KLINE_PORT=35001 OBDSIM_WS_PORT=35080 OBDSIM_ENGINE_OFF_WS_PORT=35082 pnpm -w test   # obdsim ажиллаж байхад end-to-end тест (CI-ийн ci.yml-ийг харна уу)
 ```
 Шинэ командыг нэмсэн бол энэ хэсгийг шинэчил.

@@ -1,0 +1,123 @@
+# @obda/backend — Backend API v1
+
+Утасны дугаар + нэг удаагийн кодоор (OTP) нэвтрэх, машин, тайлан, тайлан хуваалцах холбоос, офлайн sync,
+хувийн мэдээллийн эрх (экспорт, бүртгэл устгах). PLAN §6.6.
+
+> **Хөгжүүлэлтийн хувилбар.** Бодит SMS үйлчилгээ болон PostgreSQL адаптер хараахан байхгүй (эзэмшигчийн
+> шийдвэр — `docs/OWNER-ACTIONS.md`). `NODE_ENV=production` үед сервер **эхлэхээс татгалзана**.
+
+## Ажиллуулах
+
+```
+pnpm --filter @obda/backend start      # http://127.0.0.1:3000, SMS код консолд хэвлэгдэнэ (зөвхөн dev)
+pnpm --filter @obda/backend test
+```
+
+## Бүтэц
+
+```
+src/
+  config.ts              Орчны хувьсагч (zod) — production-д dev хэсгүүдийг татгалзана
+  app.ts                 Composition root: порт → адаптер → сервис (framework-гүй)
+  ports/                 Порт (interface): repositories.ts, sms-sender.ts, records.ts
+  adapters/memory.ts     In-memory repository + rate limiter — ЗӨВХӨН dev/тест
+  adapters/sms.ts        OutboxSmsSender (тест), ConsoleSmsSender (dev) — ЗӨВХӨН dev/тест
+  auth/                  OtpService (OTP), SessionService (access/refresh token)
+  vehicles/              VehicleService (VIN-ийг hash + маскаар)
+  reports/               ReportService (тайлан, хуваалцах холбоос)
+  sync/                  RecordStore (хувилбар, optimistic concurrency, tombstone), SyncService (push/pull)
+  privacy/               PrivacyService (экспорт, бүртгэл устгах)
+  shared/                crypto (@noble/hashes), phone, vin, json, errors, clock, logger, client-ip
+  http/                  Api (zod шалгалт + сервис дуудах), http-core (алдааны хариу, bearer token)
+  nest/                  NestJS-ийн нимгэн давхарга: controller, AuthGuard, exception filter, module
+  main.ts                HTTP сервер эхлүүлэх
+prisma/schema.prisma     Төлөвлөсөн DB schema — ЗӨВХӨН баримт (Prisma суулгаагүй)
+```
+
+Бизнесийн логик бүхэлдээ framework-гүй (`src/index.ts`-ээр экспортлоно). NestJS-ийн давхарга зөвхөн
+`Api`-г дуудна, тиймээс тестүүд NestJS-гүйгээр сервис болон `Api`-г шууд шалгана.
+
+## Модулиуд
+
+- **auth (OTP)** — E.164 дугаар (анхдагч +976, зөвшөөрсөн улсын код л), 6 оронтой код CSPRNG-ээс (modulo
+  bias-гүй). Кодыг зөвхөн HMAC-SHA256 (серверийн pepper, HKDF-ээр гаргасан түлхүүр) хэлбэрээр хадгална;
+  constant-time харьцуулалт; 5 минутын хугацаа; 5 буруу оролдлогын дараа хүчингүй; нэг удаа ашиглана;
+  дахин илгээх cooldown; дугаар болон IP-ээр (IPv6 → /64) хязгаар. Хэрэглэгч бүртгэлтэй эсэхийг хариунаас
+  мэдэх боломжгүй (бүх тохиолдолд `invalid_code`). Лог-д код, бүтэн дугаар бичихгүй; дугаарыг өөрийг нь
+  хадгалахгүй (HMAC түлхүүр + `+976****2233` маск).
+- **sessions** — opaque access (15 мин) ба refresh (30 хоног) token, зөвхөн HMAC-аар хадгална. Refresh бүрт
+  эргүүлнэ (rotation); хуучин refresh token дахин ирвэл тухайн session (family)-г бүхэлд нь цуцална.
+  Session-ий дээд нас 90 хоног. Logout, бүх төхөөрөмжөөс гарах.
+- **vehicles** — эзэмшигчээр хязгаарласан CRUD. VIN-ийг бүтнээр нь хадгалах/буцаахгүй: keyed hash (тааруулах)
+  + сүүлийн 6 тэмдэгт. 17 тэмдэгтгүй JDM рамын дугаар зөвшөөрнө. Шинэчлэлт `version` шаардана.
+- **reports** — JSON тайлан (zod, 256 KiB, гүн/зангилааны хязгаар); агуулга дахь VIN төст утгыг маскална.
+  Жагсаах/авах/устгах. Хуваалцах холбоос: санамсаргүй token (зөвхөн hash хадгална), хугацаатай (анхдагч 7,
+  дээд 30 хоног), цуцлах боломжтой; зөвхөн унших, эзэмшигчийн мэдээлэлгүй, VIN маскласан харагдац.
+- **sync** — клиентийн UUID, хувилбар, push-д optimistic concurrency (хуучин `baseVersion` → `conflict` +
+  серверийн хувилбар, хэзээ ч чимээгүй дарж бичихгүй), cursor-оос хойших pull, устгасныг tombstone-оор,
+  ижил push давтахад өөрчлөлтгүй (`unchanged`), хэрэглэгч бүрээр тусгаарласан.
+- **privacy** — `GET /v1/me/export` (бүх өгөгдөл), `DELETE /v1/me` (`{"confirm":"DELETE"}`; бүх session,
+  холбоос, бичлэг, хэрэглэгчийг устгана).
+
+## HTTP API (`/v1`)
+
+Бүх endpoint `Authorization: Bearer <access token>` шаардана (анхдагчаар хаалттай global guard). Үл
+хамаарал (`@Public()`): `POST auth/otp/request`, `POST auth/otp/verify`, `POST auth/refresh` (refresh
+token өөрөө баталгаа), `GET shared/:token`.
+
+| Method | Зам | |
+|---|---|---|
+| POST | `auth/otp/request` · `auth/otp/verify` · `auth/refresh` | нэвтрэх |
+| POST/GET | `auth/logout` · `auth/logout-all` · `auth/sessions` | session |
+| GET/DELETE | `me` · `me/export` | бүртгэл, экспорт, устгах |
+| GET/POST | `vehicles` · `vehicles/match` | |
+| GET/PATCH/DELETE | `vehicles/:id` | |
+| GET/POST | `reports` (`?vehicleId=`) | |
+| GET/DELETE | `reports/:id` | |
+| GET/POST | `reports/:id/share-links` · DELETE `reports/:id/share-links/:linkId` | |
+| GET | `shared/:token` | нийтэд, зөвхөн унших |
+| GET/POST | `sync/pull?cursor=&limit=` · `sync/push` | |
+
+Оролт бүрийг zod-оор шалгана (үл мэдэгдэх талбар татгалзана). Хүсэлтийн биеийн хязгаар 512 KiB (зөвхөн
+JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack trace, дотоод мессеж клиентэд очихгүй.
+Хариунд `Cache-Control: no-store` болон helmet-тэй адил аюулгүй байдлын header.
+
+## Орчны хувьсагч
+
+| Хувьсагч | Анхдагч | Тайлбар |
+|---|---|---|
+| `NODE_ENV` | `development` | `production` бол доорх dev хэсгүүдийг татгалзана |
+| `HOST` / `PORT` | `127.0.0.1` / `3000` | |
+| `TRUST_PROXY_HOPS` | `0` | Урд талын итгэмжлэгдсэн proxy-ийн тоо; 0 бол `X-Forwarded-For`-ийг үл тооно |
+| `SERVER_SECRET` | dev-д санамсаргүй | ≥32 байт; бүх HMAC түлхүүр HKDF-ээр үүнээс гарна. Production-д заавал |
+| `SMS_PROVIDER` | `console` (тест: `outbox`) | Зөвхөн dev илгээгч байгаа; production-д татгалзана |
+| `DATA_STORE` | `memory` | Зөвхөн in-memory байгаа; production-д татгалзана |
+| `OTP_TTL_SECONDS` | `300` | *эзэмшигчийн шийдвэр* |
+| `OTP_MAX_ATTEMPTS` | `5` | *эзэмшигчийн шийдвэр* |
+| `OTP_RESEND_COOLDOWN_SECONDS` | `60` | *эзэмшигчийн шийдвэр* |
+| `OTP_MAX_SENDS_PER_PHONE_PER_HOUR` / `_PER_DAY` | `5` / `10` | *эзэмшигчийн шийдвэр* |
+| `OTP_MAX_SENDS_PER_IP_PER_HOUR` | `20` | *эзэмшигчийн шийдвэр* |
+| `OTP_MAX_VERIFIES_PER_IP_PER_HOUR` | `60` | *эзэмшигчийн шийдвэр* |
+| `OTP_ALLOWED_COUNTRY_CODES` | `976` | SMS pumping-аас сэргийлж гадаад дугаарыг хаана |
+| `ACCESS_TOKEN_TTL_SECONDS` | `900` | *эзэмшигчийн шийдвэр* |
+| `REFRESH_TOKEN_TTL_SECONDS` | `2592000` (30 хоног) | *эзэмшигчийн шийдвэр* |
+| `SESSION_MAX_AGE_SECONDS` | `7776000` (90 хоног) | *эзэмшигчийн шийдвэр* |
+| `SHARE_LINK_DEFAULT_TTL_SECONDS` / `SHARE_LINK_MAX_TTL_SECONDS` | 7 / 30 хоног | |
+
+Тохиргооны алдааны мессеж хувьсагчийн нэрийг л заана, утгыг хэзээ ч хэвлэхгүй.
+
+## Зөвхөн хөгжүүлэлтийн хэсгүүд
+
+- `ConsoleSmsSender` — OTP кодыг консолд хэвлэнэ (дугаар маскласан). `NODE_ENV=production` үед үүсгэх
+  боломжгүй; `loadConfig` болон `createServices` хоёулаа татгалзана.
+- `OutboxSmsSender` — тестэд кодыг санах ойд хадгална.
+- `adapters/memory.ts` — дахин эхлүүлэхэд өгөгдөл алдагдана; rate limit нэг процесс дотор л. Олон instance-д
+  Redis хэрэгтэй (PLAN §4.1).
+- `SERVER_SECRET` өгөөгүй үед санамсаргүй түлхүүр — дахин эхлүүлэхэд бүх session хүчингүй болно.
+
+## Дараагийн алхам (эзэмшигчийн шийдвэрийн дараа)
+
+1. SMS үйлчилгээ үзүүлэгчийн адаптер (`SmsSender`, `productionReady: true`).
+2. PostgreSQL адаптер (`ports/repositories.ts`-ийг хэрэгжүүлнэ; `prisma/schema.prisma` төлөвлөгөө),
+   хуучирсан OTP/token-ийг цэвэрлэх ажил, Redis rate limiter.
+3. Өгөгдөл хадгалах хугацаа (tombstone, цуцлагдсан session, лог) — бодлогын дагуу цэвэрлэгээ.
