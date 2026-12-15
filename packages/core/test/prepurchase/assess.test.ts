@@ -285,6 +285,34 @@ describe("assessPrePurchase: unknown inputs never count as good", () => {
     }
   });
 
+  it("a stored-DTC read that every ECU refused or failed is not checked, never clean", () => {
+    for (const group of [
+      { ecu: "7E8", dtcs: [], negativeResponse: 0x22 },
+      { ecu: "7E8", dtcs: [], error: "NO DATA" },
+    ]) {
+      const a = assessPrePurchase({ ...CLEAN, dtcs: { ...CLEAN.dtcs!, stored: [group] } });
+      expect(a.band).toBe("insufficient_data");
+      expect(a.checks.find((c) => c.area === "dtcs")).toMatchObject({
+        status: "not_checked",
+        reason: "read_failed",
+      });
+    }
+  });
+
+  it("one ECU refusing the stored-DTC read makes DTCs partial", () => {
+    const a = assessPrePurchase({
+      ...CLEAN,
+      dtcs: {
+        ...CLEAN.dtcs!,
+        stored: [
+          { ecu: "7E8", dtcs: [] },
+          { ecu: "7E9", dtcs: [], negativeResponse: 0x11 },
+        ],
+      },
+    });
+    expect(a.checks.find((c) => c.area === "dtcs")).toMatchObject({ status: "ok", partial: true });
+  });
+
   it("missing pending/permanent or an ECU parse error makes DTCs partial", () => {
     const partial = (input: PrePurchaseInput) =>
       assessPrePurchase(input).checks.find((c) => c.area === "dtcs")!;

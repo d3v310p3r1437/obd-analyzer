@@ -102,7 +102,10 @@ describe("pre-purchase translations", () => {
         (s) => `prepurchase.steps.${s}`,
       ),
     ];
-    for (const t of [tMn, tEn]) for (const k of keys) expect(t(k), k).not.toContain("{{");
+    // Look keys up in each resource directly: i18next would hide a missing key behind the fallback language.
+    const lookup = (res: unknown, key: string): unknown =>
+      key.split(".").reduce<unknown>((o, part) => (o as Record<string, unknown> | undefined)?.[part], res);
+    for (const res of [mn, en]) for (const k of keys) expect(typeof lookup(res, k), k).toBe("string");
   });
 });
 

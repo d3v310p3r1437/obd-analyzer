@@ -45,6 +45,11 @@ export interface PrePurchaseInput {
   hybridBattery?: HybridBatteryInput | "not_applicable" | undefined;
 }
 
+/** An ECU's DTC answer that can be trusted as "these are its codes" (no error, no 7F refusal). */
+function usableGroup(g: { error?: string; negativeResponse?: number }): boolean {
+  return g.error === undefined && g.negativeResponse === undefined;
+}
+
 export type PrePurchaseArea =
   "dtcs" | "mil" | "readiness" | "recent_clear" | "odometer" | "monitor_tests" | "hybrid_battery";
 
@@ -272,6 +277,7 @@ export function assessPrePurchase(
   if (!dtcs) notChecked("dtcs", "no_data");
   else if (dtcs.stored === null) notChecked("dtcs", "read_failed");
   else if (dtcs.stored.length === 0) notChecked("dtcs", "no_data");
+  else if (!dtcs.stored.some(usableGroup)) notChecked("dtcs", "read_failed");
   else {
     const stored = codesOf(dtcs.stored);
     if (stored.length > 0) {
@@ -296,7 +302,7 @@ export function assessPrePurchase(
       dtcs.pending.length === 0 ||
       dtcs.permanent.length === 0;
     const ecuError = [dtcs.stored, dtcs.pending ?? [], dtcs.permanent ?? []].some((kind) =>
-      kind.some((g) => g.error !== undefined),
+      kind.some((g) => !usableGroup(g)),
     );
     checked("dtcs", missingKind || ecuError ? "partial" : null);
   }
@@ -439,9 +445,10 @@ export function assessPrePurchase(
     total += w;
     if (c.status !== "not_checked") covered += c.partial ? w / 2 : w;
   }
-  const coverage = total > 0 ? Math.round((covered / total) * 100) / 100 : 0;
+  const rawCoverage = total > 0 ? covered / total : 0;
   const confidence: Confidence =
-    coverage >= t.confidenceHigh ? "high" : coverage >= t.confidenceMedium ? "medium" : "low";
+    rawCoverage >= t.confidenceHigh ? "high" : rawCoverage >= t.confidenceMedium ? "medium" : "low";
+  const coverage = Math.round(rawCoverage * 100) / 100;
 
   let score = 100 - findings.reduce((n, f) => n + f.penalty, 0);
   if (findings.some((f) => f.severity === "critical")) score = Math.min(score, t.criticalScoreCap);
