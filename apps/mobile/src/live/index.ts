@@ -3,6 +3,7 @@ import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import { useStore } from "zustand";
 import { connectionStore } from "../connection";
 import { createLiveStore, type LiveState, type Recorder } from "./live-store";
+import { createSqliteLibrary, type RecordingLibrary } from "./sqlite-library";
 import { createSqliteRecorder } from "./sqlite-recorder";
 
 let db: Promise<SQLiteDatabase> | null = null;
@@ -18,6 +19,19 @@ const recorder: Recorder = {
   },
   async stop(id, endedAt) {
     return createSqliteRecorder(await database()).stop(id, endedAt);
+  },
+};
+
+/** Recorded sessions for the engineer-mode list, replay and CSV export (P2-09). */
+export const recordingLibrary: RecordingLibrary = {
+  async list() {
+    return createSqliteLibrary(await database()).list();
+  },
+  async load(id) {
+    return createSqliteLibrary(await database()).load(id);
+  },
+  async remove(id) {
+    return createSqliteLibrary(await database()).remove(id);
   },
 };
 

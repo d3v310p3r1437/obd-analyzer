@@ -61,7 +61,7 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "engineerMode": "Mechanic mode",
-    "engineerModeHint": "Advanced tools such as multi-graph live data and CSV export."
+    "engineerModeHint": "Advanced tools: multi-graph live data, recording replay, CSV export and QR sharing."
   },
   "severity": {
     "0": "Info",
@@ -328,6 +328,68 @@
     "errors": {
       "not_connected": "No adapter connected.",
       "failed": "The check could not be completed. Please try again."
+    }
+  },
+  "engineering": {
+    "title": "Mechanic tools",
+    "recordings": "Recordings",
+    "shareQr": "Share as QR code",
+    "pause": "Pause charts",
+    "resume": "Resume",
+    "pausedHint": "Charts are paused. Values are still read (and recorded, if recording is on).",
+    "clearCursor": "Clear cursor",
+    "atCursor": "at cursor",
+    "chartSummary": "{{name}} chart: now {{current}}, minimum {{min}}, maximum {{max}}. Touch to place a cursor.",
+    "noChartData": "No values to draw yet.",
+    "exportCsv": "Export CSV",
+    "exporting": "Exporting…",
+    "recordingsTitle": "Recordings",
+    "loading": "Loading recordings…",
+    "noRecordings": "No recordings yet. Turn on Record while live data is running.",
+    "unknownVehicle": "Unknown vehicle",
+    "inProgress": "recording…",
+    "recordingMeta": "{{count}} values · {{hz}} Hz",
+    "replay": "Replay",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "deleteTitle": "Delete recording?",
+    "deleteBody": "The recording is removed from this phone. This cannot be undone.",
+    "replayTitle": "Replay",
+    "position": "{{position}} / {{duration}}",
+    "play": "Play",
+    "pausePlayback": "Pause",
+    "back10": "−10 s",
+    "forward10": "+10 s",
+    "speed": "Speed",
+    "closeReplay": "Close replay",
+    "qrTitle": "Share with a repair shop",
+    "qrHint": "Let the mechanic scan this code. It works offline; nothing is uploaded.",
+    "qrReadCodesFirst": "Trouble codes have not been read yet. Read them on the Diagnostics tab first so they are included.",
+    "qrLabel": "QR code with a diagnostic summary of the vehicle",
+    "qrContents": "What the code contains",
+    "qrTime": "Time",
+    "qrVin": "VIN",
+    "qrNoVin": "not included",
+    "qrProtocol": "Protocol",
+    "qrCodes": "Trouble codes ({{count}})",
+    "qrNoCodes": "none",
+    "qrCut": "Some values or codes were left out to keep the code readable.",
+    "qrPrivacy": "Only the last 6 characters of the VIN are included, never the full VIN. Anyone who scans the code can read its contents.",
+    "qrRefresh": "Refresh",
+    "kind": {
+      "s": "stored",
+      "p": "pending",
+      "q": "permanent"
+    },
+    "errors": {
+      "disabled": "Turn on Mechanic mode in Settings to use this.",
+      "load_failed": "Could not read the recordings.",
+      "not_found": "The recording no longer exists.",
+      "delete_failed": "Could not delete the recording.",
+      "export_failed": "Could not export the CSV file.",
+      "no_data": "There are no values to export yet.",
+      "recording_active": "This recording is still running. Stop recording first.",
+      "qr_failed": "Could not create the QR code."
     }
   }
 }

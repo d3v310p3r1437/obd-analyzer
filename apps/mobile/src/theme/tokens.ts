@@ -16,6 +16,9 @@ const palette = {
     severityLow: "#15803D",
     severityMedium: "#B45309",
     severityCritical: "#B91C1C",
+    // QR codes stay dark-on-light in both themes: many scanners cannot read inverted codes.
+    qrDark: "#000000",
+    qrLight: "#FFFFFF",
   },
   dark: {
     background: "#0B0F14",
@@ -29,6 +32,8 @@ const palette = {
     severityLow: "#4ADE80",
     severityMedium: "#FBBF24",
     severityCritical: "#F87171",
+    qrDark: "#000000",
+    qrLight: "#FFFFFF",
   },
 } as const;
 
