@@ -3,8 +3,7 @@
 export const DEFAULT_COUNTRY_CODE = "976";
 
 export type PhoneParseResult =
-  | { ok: true; e164: string }
-  | { ok: false; reason: "invalid_phone" | "phone_not_supported" };
+  { ok: true; e164: string } | { ok: false; reason: "invalid_phone" | "phone_not_supported" };
 
 /**
  * Normalizes user input to E.164 ("+97699112233").
