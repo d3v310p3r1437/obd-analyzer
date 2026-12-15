@@ -30,9 +30,24 @@ describe("lookupUnitScaling", () => {
     expect(lookupUnitScaling(0x96)).toMatchObject({ signed: true, scale: 0.1, offset: 0, unit: "°C" });
   });
 
-  it("flags entries that still need checking against the standard", () => {
-    expect(lookupUnitScaling(0x2e)).toMatchObject({ known: true, unverified: true });
-    expect("unverified" in lookupUnitScaling(0x07)).toBe(false);
+  it("flags only entries that a second source (scapy) does not confirm", () => {
+    const pythonObdOnly = [0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x87, 0x99, 0xad, 0xae, 0xfc];
+    for (const id of pythonObdOnly) {
+      expect(lookupUnitScaling(id)).toMatchObject({ id, known: true, unverified: true });
+    }
+    const confirmed = [0x07, 0x2b, 0x2c, 0x2d, 0x2e, 0x32, 0xb1, 0xfd, 0xfe];
+    for (const id of confirmed) {
+      expect(lookupUnitScaling(id).known).toBe(true);
+      expect("unverified" in lookupUnitScaling(id)).toBe(false);
+    }
+  });
+
+  it("labels lambda and air/fuel ratio units", () => {
+    expect([0x1e, 0x1f, 0x33].map((id) => lookupUnitScaling(id).unit)).toEqual([
+      "lambda",
+      "A/F ratio",
+      "lambda",
+    ]);
   });
 
   it("keeps unknown IDs raw; signedness follows the 0x80 split", () => {
@@ -190,6 +205,11 @@ describe("decodeMode06Response", () => {
     expect(() => decodeMode06Response(bytes("41 0C 1AF8"))).toThrow(RangeError);
     expect(() => decodeMode06Response(bytes("46 01 01 0B 01C2 0000 03"))).toThrow(RangeError);
   });
+
+  it("rejects an answer without test records", () => {
+    expect(() => decodeMode06Response(bytes("46"))).toThrow(RangeError);
+    expect(() => decodeMode06Response(bytes("46 01"))).toThrow(RangeError);
+  });
 });
 
 describe("parseSupportedMids", () => {
@@ -267,6 +287,36 @@ describe("groupMonitorTestsByEcu", () => {
     expect(out[0]!.tests).toHaveLength(1);
     expect(out[0]!.issues).toEqual([
       { mid: 0x01, error: "invalid Mode 06 response: Mode 06 data length 7 is not a multiple of 9" },
+    ]);
+  });
+
+  it("records an answer without test records as an issue", () => {
+    const out = groupMonitorTestsByEcu(
+      [
+        { request: 0x00, responses: [r("7E8", "46 00 C0000000")] },
+        { request: 0x01, responses: [r("7E8", "46")] },
+        { request: 0x02, responses: [r("7E8", "46 02")] },
+      ],
+      can,
+    );
+    expect(out[0]!.tests).toEqual([]);
+    expect(out[0]!.issues).toEqual([
+      { mid: 0x01, error: "invalid Mode 06 response: Mode 06 response has no test records" },
+      { mid: 0x02, error: "invalid Mode 06 response: Mode 06 response has no test records" },
+    ]);
+  });
+
+  it("drops a record whose MID is not the requested one and records an issue", () => {
+    const out = groupMonitorTestsByEcu(
+      [
+        { request: 0x00, responses: [r("7E8", "46 00 C0000000")] },
+        { request: 0x01, responses: [r("7E8", "46 01 01 0B 01C2 0000 0384 02 07 0B 0050 0000 0064")] },
+      ],
+      can,
+    );
+    expect(out[0]!.tests.map((t) => [t.monitor.mid, t.test.tid])).toEqual([[0x01, 0x01]]);
+    expect(out[0]!.issues).toEqual([
+      { mid: 0x01, error: "record for MID 0x02 in answer to MID 0x01; dropped" },
     ]);
   });
 

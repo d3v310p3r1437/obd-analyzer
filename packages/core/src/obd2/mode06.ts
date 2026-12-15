@@ -26,15 +26,18 @@ export interface UnitScaling {
   unit: string;
   /** False for IDs not in the table (reserved / unknown); the raw value is then returned as is. */
   known: boolean;
-  /** Entry written from memory of the standard and not checked against the document yet. */
+  /** Entry found in only one reference table (python-OBD), not confirmed by a second source yet. */
   unverified?: true;
 }
 
 type UasEntry = [scale: number, unit: string, offset?: number, unverified?: "unverified"];
 
 /**
- * The only place that holds scaling and unit data. Written from SAE J1979 (2014+) Appendix E as
- * recalled; entries marked "unverified" should be checked against the published table (P0-08 traces).
+ * The only place that holds scaling and unit data, after SAE J1979 (2014+) Appendix E. Cross-checked
+ * against python-OBD (this table's origin) and scapy's independent table
+ * (scapy/contrib/automotive/obd/mid/mids.py). Entries marked "unverified" appear in python-OBD only
+ * (0x3A-0x41, 0x87, 0x99, 0xAD, 0xAE, 0xFC) and should be checked against the published table
+ * (P0-08 traces).
  */
 const UAS_TABLE: Readonly<Record<number, UasEntry>> = {
   // unsigned ----------------------------------------------------------------------------------
@@ -67,8 +70,8 @@ const UAS_TABLE: Readonly<Record<number, UasEntry>> = {
   0x1b: [10, "kPa"],
   0x1c: [0.01, "°"],
   0x1d: [0.5, "°"],
-  0x1e: [0.0000305, "ratio"],
-  0x1f: [0.05, "ratio"],
+  0x1e: [0.0000305, "lambda"],
+  0x1f: [0.05, "A/F ratio"],
   0x20: [0.00390625, "ratio"],
   0x21: [1, "mHz"],
   0x22: [1, "Hz"],
@@ -80,15 +83,15 @@ const UAS_TABLE: Readonly<Record<number, UasEntry>> = {
   0x28: [1, "g/s"],
   0x29: [0.25, "Pa/s"],
   0x2a: [0.001, "kg/h"],
-  0x2b: [1, "count", 0, "unverified"], // "switches"
-  0x2c: [0.01, "g/cyl", 0, "unverified"],
-  0x2d: [0.01, "mg/stroke", 0, "unverified"],
-  0x2e: [1, "bool", 0, "unverified"], // 0 = false, otherwise true
+  0x2b: [1, "count"], // "switches"
+  0x2c: [0.01, "g/cyl"],
+  0x2d: [0.01, "mg/stroke"],
+  0x2e: [1, "bool"], // 0 = false, otherwise true
   0x2f: [0.01, "%"],
   0x30: [0.001526, "%"],
   0x31: [0.001, "L"],
-  0x32: [0.0000305, "in", 0, "unverified"],
-  0x33: [0.00024414, "ratio"],
+  0x32: [0.0000305, "in"],
+  0x33: [0.00024414, "lambda"],
   0x34: [1, "min"],
   0x35: [10, "ms"],
   0x36: [0.01, "g"],
@@ -118,7 +121,7 @@ const UAS_TABLE: Readonly<Record<number, UasEntry>> = {
   0x8e: [0.001, "A"],
   0x90: [1, "ms"],
   0x96: [0.1, "°C"],
-  0x99: [0.1, "kPa"],
+  0x99: [0.1, "kPa", 0, "unverified"],
   0x9c: [0.01, "°"],
   0x9d: [0.5, "°"],
   0xa8: [1, "g/s"],
@@ -127,10 +130,10 @@ const UAS_TABLE: Readonly<Record<number, UasEntry>> = {
   0xae: [0.1, "mg/stroke", 0, "unverified"],
   0xaf: [0.01, "%"],
   0xb0: [0.003052, "%"],
-  0xb1: [2, "mV/s", 0, "unverified"],
+  0xb1: [2, "mV/s"],
   0xfc: [0.01, "kPa", 0, "unverified"],
-  0xfd: [0.001, "kPa", 0, "unverified"],
-  0xfe: [0.25, "Pa", 0, "unverified"],
+  0xfd: [0.001, "kPa"],
+  0xfe: [0.25, "Pa"],
 };
 
 /**
@@ -549,12 +552,16 @@ export function decodeMonitorTest(record: Mode06Record): MonitorTestResult {
   };
 }
 
-/** Decodes one CAN `46 ...` test response (not a supported-MID response). */
+/**
+ * Decodes one CAN `46 ...` test response (not a supported-MID response). Throws RangeError when it
+ * carries no test record (a bare `46` or `46 <MID>`) or ends in a partial record.
+ */
 export function decodeMode06Response(payload: Uint8Array): MonitorTestResult[] {
   if (payload[0] !== 0x46) throw new RangeError("not a Mode 06 response");
   if (payload.length > 1 && isSupportedRangeId(payload[1] as number)) {
     throw new RangeError("supported-MID response; use parseSupportedMids");
   }
+  if (payload.length <= 2) throw new RangeError("Mode 06 response has no test records");
   return parseMode06Records(payload.subarray(1)).map(decodeMonitorTest);
 }
 
@@ -588,7 +595,10 @@ export interface EcuMonitorTests {
   tests: MonitorTestResult[];
   /** Non-CAN only: undecoded answers. */
   rawRecords: Mode06RawRecord[];
-  /** Per-request 7F answers and unparsable messages; other requests still count. */
+  /**
+   * Per-request 7F answers, unparsable or empty messages and records for another MID; other
+   * requests still count.
+   */
   issues: MonitorTestIssue[];
 }
 
@@ -599,6 +609,8 @@ function compareEcu(a: string, b: string): number {
 /**
  * Groups Mode 06 answers per ECU. A 7F to a test request is kept only from ECUs that listed that
  * MID as supported (others answer 7F for MIDs they never had). One bad message does not hide the rest.
+ * CAN: an answer without test records, and a record whose MID is not the requested one, become
+ * issues; such a record is dropped rather than attributed to the request.
  */
 export function groupMonitorTestsByEcu(
   exchanges: Mode06Exchange[],
@@ -628,7 +640,16 @@ export function groupMonitorTestsByEcu(
         if (payload.length > 1 && isSupportedRangeId(payload[1] as number)) {
           for (const id of parseSupportedMids(payload, options)) g.supported.add(id);
         } else if (options.can) {
-          g.out.tests.push(...decodeMode06Response(payload));
+          for (const t of decodeMode06Response(payload)) {
+            if (t.monitor.mid === request) {
+              g.out.tests.push(t);
+            } else {
+              g.out.issues.push({
+                mid: request,
+                error: `record for MID 0x${hex2(t.monitor.mid)} in answer to MID 0x${hex2(request)}; dropped`,
+              });
+            }
+          }
         } else {
           if (payload.length < 2) throw new RangeError("truncated Mode 06 response");
           g.out.rawRecords.push({ tid: payload[1] as number, data: payload.slice(2) });
