@@ -82,7 +82,8 @@
 
 ## P2 — Pro (10 долоо хоног)
 - [ ] P2-01 UDS клиент (0x10/0x19/0x22/0x3E, NRC 0x78) + trace тестүүд
-- [ ] P2-02 Vehicle profile багц: schema, validator, loader, VIN/CALID match
+- [x] **P2-02 Vehicle profile багц: schema, validator, loader, VIN/CALID match**
+  *Тэмдэглэл:* `packages/vehicle-profiles/` — zod schema v1 (тоон зангилаа бүр `verified` + `evidence`; `verified: true` бол trace заавал), validator (CAN id 11/29 бит, `request` тэгш урттай hex, `actions.*.verified` → алхам бүр verified, ECU лавлагаа, давхардал, signal зөвхөн унших service, SECURITY §2-ын урьдчилсан нөхцөл, `profiles/<make>/<id>.yaml` бүтэц), `eval`-гүй томьёоны parser/evaluator ба `decodeSignal`, `matchProfile` (VIN WMI + CALID prefix, VIN-ийг буцаахгүй/логлохгүй), бичих эрхийн хаалт (`canUseForWrite`, `assertWriteEligible`, `whitelistActions` — дүрэм 7), `build:profiles` → `dist/vehicle-profiles.json`. Зөвхөн тестийн fixture — бодит профайлыг P2-03-д.
 - [ ] P2-03 Toyota профайлууд (туршилтын загварууд) — `verified` зөвхөн trace-тэй
 - [ ] P2-04 Гибрид батарейн шинжилгээ (блок хүчдэл, зөрүү, SOH оноо) + UI
 - [ ] P2-05 Mode 06 декод + тайлбар

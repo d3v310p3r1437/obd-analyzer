@@ -1,0 +1,161 @@
+import {
+  ACTION_NAMES,
+  canIdBits,
+  vehicleProfileSchema,
+  type Precondition,
+  type VehicleProfile,
+} from "./schema.js";
+
+export interface ValidationIssue {
+  /** Profile id, or "?" when the id itself is missing/invalid. */
+  profile: string;
+  rule:
+    | "schema"
+    | "duplicate_id"
+    | "duplicate_ecu"
+    | "duplicate_signal"
+    | "unknown_ecu"
+    | "can_id_width"
+    | "tx_equals_rx"
+    | "signal_not_read"
+    | "unknown_action"
+    | "missing_precondition"
+    | "file_layout";
+  message: string;
+}
+
+/**
+ * Services a `signals[].request` may use: reads only (OBD-II 01/02/06/09, KWP 1A/21, UDS/KWP 22).
+ * Anything that changes ECU state belongs in `actions`.
+ */
+export const READ_SERVICES: readonly number[] = [0x01, 0x02, 0x06, 0x09, 0x1a, 0x21, 0x22];
+
+/** Minimum interlocks per action (docs/SECURITY.md §2); the "if checkable" ones are optional. */
+export const REQUIRED_PRECONDITIONS: Readonly<Record<string, readonly Precondition[]>> = {
+  LOCK: ["speed_zero"],
+  UNLOCK: ["speed_zero", "engine_off_or_ignition_off"],
+  MIRROR_FOLD: ["speed_zero"],
+  MIRROR_UNFOLD: ["speed_zero"],
+  ENGINE_START: ["speed_zero", "doors_closed", "battery_ok", "garage_warning_ack"],
+  ENGINE_STOP: ["speed_zero", "remote_started"],
+};
+
+function idOf(raw: unknown): string {
+  if (typeof raw !== "object" || raw === null) return "?";
+  const id: unknown = (raw as { id?: unknown }).id;
+  return typeof id === "string" && id !== "" ? id : "?";
+}
+
+function duplicates(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const v of values) (seen.has(v) ? dup : seen).add(v);
+  return [...dup];
+}
+
+function hex(n: number): string {
+  return `0x${n.toString(16).toUpperCase()}`;
+}
+
+function profileIssues(p: VehicleProfile): ValidationIssue[] {
+  const out: ValidationIssue[] = [];
+  const add = (rule: ValidationIssue["rule"], message: string) => out.push({ profile: p.id, rule, message });
+
+  for (const name of duplicates(p.ecus.map((e) => e.name)))
+    add("duplicate_ecu", `ECU "${name}" is defined twice`);
+  for (const id of duplicates(p.signals.map((s) => s.id)))
+    add("duplicate_signal", `signal "${id}" is defined twice`);
+
+  for (const e of p.ecus) {
+    if (canIdBits(e.tx) !== canIdBits(e.rx)) {
+      add(
+        "can_id_width",
+        `ECU "${e.name}": tx ${hex(e.tx)} and rx ${hex(e.rx)} must both be 11-bit or 29-bit`,
+      );
+    }
+    if (e.tx === e.rx) add("tx_equals_rx", `ECU "${e.name}": tx and rx are both ${hex(e.tx)}`);
+  }
+
+  const ecuNames = new Set(p.ecus.map((e) => e.name));
+  for (const s of p.signals) {
+    if (!ecuNames.has(s.ecu)) add("unknown_ecu", `signal "${s.id}" uses unknown ECU "${s.ecu}"`);
+    const sid = parseInt(s.request.slice(0, 2), 16);
+    if (!READ_SERVICES.includes(sid)) {
+      add("signal_not_read", `signal "${s.id}": service ${hex(sid)} is not a read service`);
+    }
+  }
+
+  for (const [name, action] of Object.entries(p.actions)) {
+    if (!(ACTION_NAMES as readonly string[]).includes(name)) {
+      add("unknown_action", `action "${name}" is not a whitelisted command (${ACTION_NAMES.join(", ")})`);
+    }
+    action.steps.forEach((step, i) => {
+      if (!ecuNames.has(step.ecu))
+        add("unknown_ecu", `action "${name}" step ${i} uses unknown ECU "${step.ecu}"`);
+    });
+    const required = Object.hasOwn(REQUIRED_PRECONDITIONS, name) ? REQUIRED_PRECONDITIONS[name] : undefined;
+    const missing = (required ?? []).filter((c) => !action.preconditions.includes(c));
+    if (missing.length > 0) {
+      add("missing_precondition", `action "${name}" must declare preconditions: ${missing.join(", ")}`);
+    }
+  }
+  return out;
+}
+
+/** Schema + cross-reference rules. Returns an empty list when every profile is valid. */
+export function validateProfiles(profiles: readonly unknown[]): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const seen = new Set<string>();
+  for (const raw of profiles) {
+    const parsed = vehicleProfileSchema.safeParse(raw);
+    if (!parsed.success) {
+      issues.push({
+        profile: idOf(raw),
+        rule: "schema",
+        message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
+      });
+      continue;
+    }
+    const p = parsed.data;
+    if (seen.has(p.id)) {
+      issues.push({ profile: p.id, rule: "duplicate_id", message: "profile id appears more than once" });
+      continue;
+    }
+    seen.add(p.id);
+    issues.push(...profileIssues(p));
+  }
+  return issues;
+}
+
+export interface ProfileFile {
+  /** Path relative to the profiles/ directory, with "/" separators, e.g. `toyota/toyota-prius-zvw30.yaml`. */
+  path: string;
+  data: unknown;
+}
+
+/** Directory name for a make: "Toyota" → "toyota", "Land Rover" → "land-rover". */
+export function makeDir(make: string): string {
+  return make
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** `validateProfiles` plus the file layout rule: `profiles/<make>/<id>.yaml` (one profile per file). */
+export function validateProfileFiles(files: readonly ProfileFile[]): ValidationIssue[] {
+  const issues = validateProfiles(files.map((f) => f.data));
+  for (const f of files) {
+    const parsed = vehicleProfileSchema.safeParse(f.data);
+    if (!parsed.success) continue;
+    const expected = `${makeDir(parsed.data.make)}/${parsed.data.id}`;
+    if (f.path !== `${expected}.yaml` && f.path !== `${expected}.yml`) {
+      issues.push({
+        profile: parsed.data.id,
+        rule: "file_layout",
+        message: `${f.path}: expected ${expected}.yaml`,
+      });
+    }
+  }
+  return issues;
+}

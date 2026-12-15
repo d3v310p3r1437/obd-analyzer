@@ -58,3 +58,18 @@ features:
 - `actions.*.verified: true` бол `steps` хоосон биш бөгөөд алхам бүр `verified: true` байна.
 - `decode.type` нь дэмжигдсэн жагсаалтад багтана: `u8, u16be, s16be, u32be, bits, array_u16be, formula`.
 - `formula` нь зөвхөн аюулгүй илэрхийлэл (A,B,C,D, + − × ÷, хаалт) байна — `eval` хэрэглэхгүй.
+
+## Талбаруудын дэлгэрэнгүй (P2-02-оор хэрэгжсэн, `packages/vehicle-profiles/src/schema.ts`)
+- `decode`: `offset` нь хариуны эхний байтаас (response SID орно) тоологдоно. `u8/u16be/s16be/u32be/array_u16be`:
+  `value = raw × scale + bias` (`scale`, `bias`, `unit` заавал биш). `bits`: `bit` (0 = LSB), `length` (анхдагч 1,
+  `bit + length ≤ 8`). `formula`: `expr` (жишээ `"(A*256+B)/4"`), A = `payload[offset]`, B = дараагийн байт гэх мэт.
+- `signals[].request` нь зөвхөн унших service байна: 01, 02, 06, 09, 1A, 21, 22.
+- `ecus[].protocol`: `OBD2 | UDS | KWP2000 | TOYOTA_21`; `bus.obd_protocol`: `ISO15765_{11,29}_{500,250}`,
+  `ISO14230_FAST`, `ISO14230_5BAUD`, `ISO9141_2`, `SAE_J1850_PWM`, `SAE_J1850_VPW`. Нэг ECU-ийн `tx`/`rx` хоёулаа 11
+  эсвэл хоёулаа 29 бит.
+- `actions`-ийн түлхүүр нь `command-protocol.md §1`-ийн команд (`LOCK`, `UNLOCK`, `MIRROR_FOLD`, `MIRROR_UNFOLD`,
+  `ENGINE_START`, `ENGINE_STOP`). `wake`: `{ method: none }` эсвэл `{ method: can_frame, id, data (≤ 8 байт), verified,
+  evidence }`. `steps[]`: `{ ecu, request, expect?, delay_ms?, verified, evidence }`.
+- `preconditions` (SECURITY §2): `speed_zero`, `engine_off_or_ignition_off`, `gear_park`, `doors_closed`, `hood_closed`,
+  `battery_ok`, `garage_warning_ack`, `remote_started`. Команд бүрийн заавал байх доод хэмжээг validator шалгана.
+- Бичих үйлдэлд: үйлдэл, алхам бүр, алхмын ECU, `wake` frame бүгд `verified: true` байна (`canUseForWrite`).
