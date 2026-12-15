@@ -79,9 +79,7 @@ export interface UdsRequestOptions {
 const MAX_REQUESTS_PER_SECOND = 10;
 
 type FinalAnswer =
-  | { kind: "positive"; payload: Uint8Array }
-  | { kind: "negative"; nrc: number }
-  | { kind: "none" };
+  { kind: "positive"; payload: Uint8Array } | { kind: "negative"; nrc: number } | { kind: "none" };
 
 function sleep(ms: number, signal?: AbortSignalLike): Promise<void> {
   if (signal?.aborted) return Promise.reject(new TransportAbortError(signal.reason));
