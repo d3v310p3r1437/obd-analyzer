@@ -9,6 +9,13 @@ import {
   type DtcKind,
   type EcuDtcs,
 } from "../obd2/dtcs.js";
+import {
+  groupMonitorTestsByEcu,
+  isSupportedRangeId,
+  parseSupportedMids,
+  type EcuMonitorTests,
+  type Mode06Exchange,
+} from "../obd2/mode06.js";
 import { readMode09, type Mode09Item, type Mode09Result } from "../obd2/mode09.js";
 import {
   decodeMode01Response,
@@ -119,6 +126,13 @@ export interface PidSample {
   pid: DecodedPid;
 }
 
+export interface MonitorTestsReport {
+  /** Per ECU: supported MIDs and decoded Mode 06 test results (raw records on non-CAN). */
+  ecus: EcuMonitorTests[];
+  /** Requests that failed as a whole (bus errors, timeouts); the other requests still ran. */
+  errors: StepError[];
+}
+
 const MAX_REQUESTS_PER_SECOND = 10;
 const SUPPORTED_BASES = [0x00, 0x20, 0x40, 0x60, 0x80, 0xa0, 0xc0, 0xe0];
 
@@ -175,7 +189,7 @@ function abortableSleep(ms: number, signal?: AbortSignalLike): Promise<void> {
 }
 
 /**
- * High-level, read-only diagnostics (Mode 01/03/07/09/0A). Never sends services that change ECU
+ * High-level, read-only diagnostics (Mode 01/02/03/06/07/09/0A). Never sends services that change ECU
  * state; clearing DTCs is a separate, explicitly confirmed flow (P1-15).
  */
 export class DiagnosticSession {
@@ -335,6 +349,54 @@ export class DiagnosticSession {
       }
     }
     return { ecus: [...ecus].sort(compareEcu), pids: [...supported].sort((a, b) => a - b) };
+  }
+
+  /**
+   * Mode 06 on-board monitor test results (read-only). Reads the supported-MID bitmaps
+   * (06 00 -> 20 -> 40 ... while the "next range" bit is set by any ECU), then each supported MID
+   * once (one MID per request), and groups the answers per ECU. `mids` limits which MIDs are read.
+   * Per-ECU 7F / NO DATA and failing requests do not stop the rest. On non-CAN protocols the
+   * answers are kept raw (see `mode06.ts`). Requests are paced like every other session call.
+   */
+  async readMonitorTests(
+    opts: { mids?: number[]; signal?: AbortSignalLike } = {},
+  ): Promise<MonitorTestsReport> {
+    const { signal } = opts;
+    if (signal?.aborted) throw new TransportAbortError(signal.reason);
+    const errors: StepError[] = [];
+    const exchanges: Mode06Exchange[] = [];
+    const can = this.can;
+    const name = (id: number) => `mode06_${id.toString(16).padStart(2, "0")}`;
+
+    const supported = new Set<number>();
+    for (const base of SUPPORTED_BASES) {
+      if (base !== 0 && !supported.has(base)) break;
+      const responses = await this.step(name(base), errors, null as ObdResponse[] | null, () =>
+        this.send([0x06, base], signal),
+      );
+      if (!responses) break;
+      exchanges.push({ request: base, responses });
+      for (const { payload } of responses) {
+        if (payload[0] !== 0x46 || payload[1] !== base) continue;
+        try {
+          for (const id of parseSupportedMids(payload, { can })) supported.add(id);
+        } catch {
+          // Recorded per ECU by groupMonitorTestsByEcu.
+        }
+      }
+    }
+
+    const only = opts.mids ? new Set(opts.mids) : null;
+    const wanted = [...supported]
+      .filter((id) => !isSupportedRangeId(id) && (!only || only.has(id)))
+      .sort((a, b) => a - b);
+    for (const mid of wanted) {
+      const responses = await this.step(name(mid), errors, null as ObdResponse[] | null, () =>
+        this.send([0x06, mid], signal),
+      );
+      if (responses) exchanges.push({ request: mid, responses });
+    }
+    return { ecus: groupMonitorTestsByEcu(exchanges, { can }), errors };
   }
 
   async scanVehicle(opts: { signal?: AbortSignalLike } = {}): Promise<VehicleScan> {
