@@ -85,7 +85,7 @@
 - [ ] P2-02 Vehicle profile багц: schema, validator, loader, VIN/CALID match
 - [ ] P2-03 Toyota профайлууд (туршилтын загварууд) — `verified` зөвхөн trace-тэй
 - [ ] P2-04 Гибрид батарейн шинжилгээ (блок хүчдэл, зөрүү, SOH оноо) + UI
-- [ ] P2-05 Mode 06 декод + тайлбар
+- [x] P2-05 Mode 06 декод + тайлбар — `packages/core/src/obd2/mode06.ts`: CAN (ISO 15765-4) 9 байтын бичлэг (MID, TID, Unit/Scaling ID, утга, доод/дээд хязгаар), дэмжигдсэн MID bitmap-ийн гинж, u16/s16, нэгж ба хуваарийн нэг хүснэгт (J1979 Appendix E; эргэлзээтэй мөрүүд `unverified`), pass/fail, MID/TID-ийн mn/en нэр ба тайлбар; үл мэдэгдэх/үйлдвэрлэгчийн ID `known: false`. Тэг утгатай үр дүн = "тест гүйгээгүй байж магадгүй" (heuristic). `DiagnosticSession.readMonitorTests()` — зөвхөн унших, ECU тус бүрээр, 7F/NO DATA-д тэсвэртэй. Non-CAN Mode 06-г зөвхөн түүхий байтаар хадгална. Хүснэгтийг стандарт баримт болон P0-08 trace-аар шалгах.
 - [ ] P2-06 Худалдан авахын өмнөх шалгалт: урсгал, оноо, тайлан
 - [ ] P2-07 Backend v1: auth (OTP), vehicles, reports, sync
 - [ ] P2-08 KB + pgvector + AI service (JSON schema гаралт, аюулгүй байдлын дүрэм, eval set 50 кейс)

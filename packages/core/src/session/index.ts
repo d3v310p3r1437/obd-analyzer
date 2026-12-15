@@ -6,6 +6,7 @@ export {
   type ClearDtcsOutcome,
   type ClearDtcsRefusal,
   type FreezeFrame,
+  type MonitorTestsReport,
   type ObdRequester,
   type PidSample,
   type ScanCounters,
