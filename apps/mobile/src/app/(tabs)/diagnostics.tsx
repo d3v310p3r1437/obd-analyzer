@@ -82,6 +82,15 @@ export default function DiagnosticsScreen() {
       )}
       {!warning && <DtcList />}
       {!warning && <ReportCard />}
+      {!warning && (
+        <Card>
+          <Label variant="heading">{t("prepurchase.title")}</Label>
+          <Label variant="caption" muted>
+            {t("prepurchase.intro")}
+          </Label>
+          <Button title={t("prepurchase.open")} onPress={() => router.push("/prepurchase")} />
+        </Card>
+      )}
       <Button
         title={t("diagnostics.disconnect")}
         onPress={() => void connectionStore.getState().disconnect()}

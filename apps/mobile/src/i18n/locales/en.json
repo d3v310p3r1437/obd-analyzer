@@ -224,5 +224,110 @@
       "not_connected": "No adapter connected.",
       "failed": "Could not create the report. Please try again."
     }
+  },
+  "prepurchase": {
+    "open": "Pre-purchase check",
+    "title": "Pre-purchase check",
+    "reportTitle": "Pre-purchase check report",
+    "intro": "Before buying a used car, this reads the car's computers and looks for warning signs. It only reads data: it changes nothing in the car.",
+    "whatIsChecked": "What is checked",
+    "areas": {
+      "dtcs": "Trouble codes (stored, pending, permanent)",
+      "mil": "Check-engine light (MIL)",
+      "readiness": "Emission readiness monitors",
+      "recent_clear": "Were codes cleared recently?",
+      "odometer": "Odometer agreement between modules",
+      "monitor_tests": "On-board test results (Mode 06)",
+      "hybrid_battery": "Hybrid battery"
+    },
+    "areaHelp": {
+      "dtcs": "Faults the car has recorded, including ones not yet confirmed.",
+      "mil": "Whether the warning light is on, or was on recently.",
+      "readiness": "Self-tests that stay incomplete for a while after codes are cleared.",
+      "recent_clear": "A seller may clear codes just before a sale to hide problems.",
+      "odometer": "Compares the mileage stored in different modules, where the car reports it.",
+      "monitor_tests": "Measured values of the car's own tests against their limits.",
+      "hybrid_battery": "Not checked yet (coming in a later version)."
+    },
+    "parkedNote": "Keep the car parked with the ignition on during the check. It takes about a minute.",
+    "disclaimer": "This check is an estimate from data read over OBD. It does not replace an inspection by a mechanic: bodywork, accident damage, brakes, tyres, suspension and many faults cannot be seen this way.",
+    "estimateNote": "The score, weights and thresholds are estimates that have not yet been tuned on real vehicles.",
+    "start": "Start check",
+    "again": "Check again",
+    "cancel": "Stop",
+    "running": "Checking…",
+    "steps": {
+      "scan": "Reading trouble codes, readiness and counters",
+      "odometer": "Reading odometers",
+      "monitor_tests": "Reading on-board test results",
+      "assess": "Calculating the score"
+    },
+    "scoreValue": "{{score}} / 100",
+    "band": {
+      "good": "Good",
+      "fair": "Fair: look closer",
+      "poor": "Poor: serious warning signs",
+      "bad": "Bad: many warning signs",
+      "insufficient_data": "Not enough data to judge"
+    },
+    "confidence": {
+      "label": "Confidence",
+      "high": "high",
+      "medium": "medium",
+      "low": "low"
+    },
+    "coverage": "{{percent}}% of the checks could be done",
+    "findingsTitle": "Findings",
+    "noFindings": "No warning signs in what could be checked.",
+    "severity": {
+      "info": "Note",
+      "minor": "Minor",
+      "major": "Major",
+      "critical": "Critical"
+    },
+    "findings": {
+      "mil_on": "The check-engine light (MIL) is on.",
+      "stored_dtcs": "{{count}} stored trouble code(s): {{codes}}.",
+      "pending_dtcs": "{{count}} pending (not yet confirmed) code(s): {{codes}}.",
+      "permanent_dtcs": "{{count}} permanent code(s): {{codes}}. The fault has not been confirmed as fixed yet.",
+      "recent_clear_likely": "Codes were very likely cleared recently (or the battery was disconnected).",
+      "recent_clear_possible": "Codes may have been cleared recently (or the battery was disconnected).",
+      "readiness_incomplete": "{{count}} of {{supported}} readiness monitors are incomplete.",
+      "driven_with_mil": "The car was driven about {{km}} km with the check-engine light on since the last clear.",
+      "odometer_mismatch": "Odometers disagree between modules: {{minKm}} km vs {{maxKm}} km (difference {{spreadKm}} km). Possible odometer tampering or a replaced module.",
+      "monitor_tests_failed": "{{count}} on-board test(s) are outside their limits.",
+      "monitor_tests_not_completed": "{{count}} of {{total}} on-board tests look like they have not run yet.",
+      "hybrid_battery_weak": "The hybrid battery health estimate is {{healthPercent}}%."
+    },
+    "checksTitle": "What was checked",
+    "status": {
+      "ok": "OK",
+      "issue": "Warning signs",
+      "not_checked": "Not checked",
+      "not_applicable": "Not applicable"
+    },
+    "reasons": {
+      "no_data": "no data",
+      "not_supported": "not supported by the car",
+      "read_failed": "could not be read",
+      "single_source": "only one source, nothing to compare",
+      "not_implemented": "not available yet",
+      "partial": "partly read"
+    },
+    "odometerTitle": "Odometer readings",
+    "odometerSource": {
+      "pid_a6": "OBD (PID A6)",
+      "profile": "Vehicle profile"
+    },
+    "unverified": "(unverified source)",
+    "stepErrors": "{{count}} step(s) could not be read.",
+    "report": "Create report (PDF)",
+    "reportGenerating": "Preparing the report…",
+    "reportDone": "Report ready.",
+    "reportFailed": "Could not create the report. Please try again.",
+    "errors": {
+      "not_connected": "No adapter connected.",
+      "failed": "The check could not be completed. Please try again."
+    }
   }
 }

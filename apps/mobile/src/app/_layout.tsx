@@ -27,6 +27,7 @@ export default function RootLayout() {
           <Stack.Screen name="onboarding" options={{ presentation: "modal" }} />
           <Stack.Screen name="connect" options={{ presentation: "modal" }} />
           <Stack.Screen name="clear-dtcs" options={{ presentation: "modal" }} />
+          <Stack.Screen name="prepurchase" />
         </Stack>
       </SafeAreaProvider>
     </I18nextProvider>
