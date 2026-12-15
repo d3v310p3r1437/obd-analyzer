@@ -15,6 +15,9 @@
   `apps/mobile/src/app/clear-dtcs.tsx`. Бодит машин руу бичих анхны үйлдэл.
 - [ ] **P1-18 симуляторын handshake** — `AT#OBDSIM` амжилттай бол л DTC арилгахыг `OBDA_LIVE`-гүйгээр
   зөвшөөрнө (`ElmDriver.isSimulator`, `apps/mobile/src/connection/connection-store.ts`).
+- [ ] **P2-01 UDS клиент** — `packages/core/src/uds/client.ts` (0x10 DiagnosticSessionControl-ийг write gate-гүйгээр
+  татгалзана; `request()` зөвхөн 0x19/0x22/0x3E), `ElmDriver.requestTo` (ATSH/ATCRA-г буцааж сэргээх логик).
+  Апп-д 0x10 ашиглах урсгал хараахан байхгүй.
 - [ ] **`EXPO_PUBLIC_OBDA_LIVE=1`-ийг хэрэглэгчийн build-д хэзээ идэвхжүүлэх** — bench/машин дээр DTC арилгах
   урсгалыг туршсаны дараа шийдэх. Одоо анхдагчаар хаалттай (бодит машин руу бичихгүй).
 - [ ] **Firmware дахь Ed25519** (P3-05-аас өмнө) — mbedTLS 3.x нь Ed25519-ийг дэмждэггүй гэж ойлгож байна
@@ -47,6 +50,8 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - USB-CAN анализатор
   - 12V тэжээлийн блок
   - Задаргааны ECU (bench туршилтад)
+- [ ] **P2-01 UDS-ийг бодит адаптер дээр шалгах** (P0-07-ийн дараа) — ELM327/STN нь `7F xx 78` (response pending)-ийн
+  дараа эцсийн хариуг хүлээдэг эсэх, ATCRA/flow control нь 7E0/7E8-аас өөр хаягтай ECU дээр ажиллах эсэх.
 - [ ] **P0-08 Trace бичлэг** — эхлээд 5 туршилтын загварыг сонгох (§6). Машин бүрээс VIN, DTC, 20 PID-ийн
   лог бичиж `tools/simulator/traces/<make>/<id>/`-д хадгална (формат: `tools/simulator/README.md`). Бичлэг
   нэмэгдэхэд golden тест автоматаар үүснэ. "Саяхан арилгасан" үнэлгээний босго утгыг эдгээрээр тохируулна.
