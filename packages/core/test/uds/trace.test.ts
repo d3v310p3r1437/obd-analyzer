@@ -14,7 +14,7 @@ import {
 } from "../../src/index.js";
 
 const trace = parseTrace(
-  readFileSync(fileURLToPath(new URL("./traces/synthetic-engine-ecu.log", import.meta.url)), "utf8"),
+  readFileSync(fileURLToPath(new URL("./traces/synthetic-engine-ecu.trace", import.meta.url)), "utf8"),
 );
 
 function engine() {

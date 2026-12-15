@@ -1,0 +1,25 @@
+# obdsim trace v1
+# SYNTHETIC UDS example written by hand for P2-01. NOT recorded from a real vehicle: the ECU ids,
+# DIDs and answers are made up to exercise the UDS client. Real recordings (P0-08) go to
+# tools/simulator/traces/<make>/<profile-id>/.
+# meta: protocol=6 (ISO 15765-4 CAN 11/500)
+# DTCs by status mask: the ECU first answers "response pending" (7F 19 78).
+> 19 02 FF
+< 7E8 7F 19 78
+< 7E8 59 02 FF 01 33 1C 2F C1 00 87 08
+> 19 01 FF
+< 7E8 59 01 FF 01 00 02
+# VIN (F190) as a multi-frame answer, already ISO-TP reassembled.
+> 22 F1 90
+< 7E8 62 F1 90 31 44 34 47 50 30 30 52 35 35 42 31 32 33 34 35 36
+# Unsupported DID.
+> 22 F1 91
+< 7E8 7F 22 31
+# Two DIDs in one request; the first try gets "busy, repeat request". 7E9 is another ECU.
+> 22 01 00 01 01
+< 7E8 7F 22 21
+> 22 01 00 01 01
+< 7E8 62 01 00 0C 80 01 01 5A
+< 7E9 62 01 00 FF FF 01 01 FF
+# Tester present with the positive answer suppressed: no answer.
+> 3E 80
