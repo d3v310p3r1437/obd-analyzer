@@ -93,6 +93,13 @@ describe("formula parser", () => {
     expect(() => evaluateFormula("(A-A)/(B-B)", [1, 1])).toThrow(RangeError);
   });
 
+  it("rejects a division by zero hidden inside a larger expression", () => {
+    expect(() => evaluateFormula("1/(A/B)", [5, 0])).toThrow(RangeError);
+    expect(() => evaluateFormula("A/(1/(B-B))", [5, 1])).toThrow(RangeError);
+    expect(() => evaluateFormula("(A/B)*0", [5, 0])).toThrow(RangeError);
+    expect(evaluateFormula("1/(A/B)", [5, 2])).toBe(0.4);
+  });
+
   it("accepts a parsed AST", () => {
     const ast = parseFormula("A*2");
     expect(evaluateFormula(ast, [21])).toBe(42);

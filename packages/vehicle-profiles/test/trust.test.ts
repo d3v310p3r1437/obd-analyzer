@@ -98,4 +98,75 @@ describe("write eligibility (CLAUDE.md rule 7)", () => {
     expect(whitelistActions(profile())).toEqual(["LOCK"]);
     expect(whitelistActions(profile({ actions: {} }))).toEqual([]);
   });
+  it("refuses action names outside the command whitelist even if fully verified", () => {
+    const pr = profile({ actions: { LOCK: lockAction(), HONK: lockAction() } });
+    expect(actionWriteEligibility(pr, "HONK")).toEqual({
+      ok: false,
+      reasons: ['action "HONK" is not a whitelisted command'],
+    });
+    expect(whitelistActions(pr)).toEqual(["LOCK"]);
+  });
+
+  it("refuses actions missing the SECURITY §2 interlocks (without validateProfiles)", () => {
+    const pr = profile({ actions: { LOCK: lockAction({ preconditions: [] }) } });
+    expect(actionWriteEligibility(pr, "LOCK")).toEqual({
+      ok: false,
+      reasons: ['action "LOCK" is missing preconditions: speed_zero'],
+    });
+    expect(whitelistActions(pr)).toEqual([]);
+    const start = lockAction({ preconditions: ["speed_zero", "doors_closed", "battery_ok"] });
+    const r = actionWriteEligibility(profile({ actions: { ENGINE_START: start } }), "ENGINE_START");
+    expect(r.ok ? [] : r.reasons).toEqual([
+      'action "ENGINE_START" is missing preconditions: garage_warning_ack',
+    ]);
+  });
+
+  it("refuses steps that use a service outside the action allow-list", () => {
+    for (const request of [
+      "1101",
+      "14FFFFFF",
+      "2701",
+      "34004400",
+      "3601",
+      "3D140000",
+      "2EF19001",
+      "22F190",
+    ]) {
+      const step = { ecu: "body", request, expect: "7F", verified: true, evidence: [TRACE] };
+      const pr = profile({ actions: { LOCK: lockAction({ steps: [step] }) } });
+      const r = actionWriteEligibility(pr, "LOCK");
+      expect(r.ok).toBe(false);
+      expect((r.ok ? [] : r.reasons).some((m) => m.includes("not an allowed action service"))).toBe(true);
+      expect(whitelistActions(pr)).toEqual([]);
+    }
+  });
+
+  it("accepts every allowed step service with a long-enough request", () => {
+    for (const request of ["1003", "2F900003", "3001FF", "3101FF00", "3B0101"]) {
+      const step = { ecu: "body", request, expect: "50", verified: true, evidence: [TRACE] };
+      expect(
+        actionWriteEligibility(profile({ actions: { LOCK: lockAction({ steps: [step] }) } }), "LOCK"),
+      ).toEqual({
+        ok: true,
+      });
+    }
+  });
+
+  it("refuses step requests that are too short or not hex", () => {
+    for (const request of ["2F", "10", "2F9000", "3101FF", "3001", "3B01", "2Fzz00"]) {
+      const step = { ecu: "body", request, expect: "6F", verified: true, evidence: [TRACE] };
+      const pr = profile({ actions: { LOCK: lockAction({ steps: [step] }) } });
+      expect(canUseForWrite(pr, { action: "LOCK" })).toBe(false);
+    }
+  });
+
+  it("refuses verified steps without an expected response", () => {
+    const step = { ecu: "body", request: "2F900003", verified: true, evidence: [TRACE] };
+    const pr = profile({ actions: { LOCK: lockAction({ steps: [step] }) } });
+    expect(actionWriteEligibility(pr, "LOCK")).toEqual({
+      ok: false,
+      reasons: ['action "LOCK" step 0 has no expected response (expect)'],
+    });
+    expect(whitelistActions(pr)).toEqual([]);
+  });
 });

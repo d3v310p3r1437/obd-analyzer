@@ -112,6 +112,9 @@ describe("decodeValue", () => {
 
   it("throws RangeError for a non-finite formula result", () => {
     expect(() => decodeValue({ type: "formula", offset: 0, expr: "A/B" }, bytes(1, 0))).toThrow(RangeError);
+    expect(() => decodeValue({ type: "formula", offset: 0, expr: "1/(A/B)" }, bytes(1, 0))).toThrow(
+      RangeError,
+    );
   });
 });
 

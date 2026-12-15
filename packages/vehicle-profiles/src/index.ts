@@ -38,12 +38,18 @@ export {
   type VehicleProfileInput,
 } from "./schema.js";
 export {
+  ACTION_SERVICES,
+  ACTION_SERVICE_MIN_BYTES,
   READ_SERVICES,
   REQUIRED_PRECONDITIONS,
+  isActionName,
   makeDir,
+  missingPreconditions,
+  stepRequestProblem,
   validateProfileFiles,
   validateProfiles,
   type ProfileFile,
+  type StepRequestProblem,
   type ValidationIssue,
 } from "./validate.js";
 export {

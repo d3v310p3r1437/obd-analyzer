@@ -1,8 +1,11 @@
 // Trust gate (CLAUDE.md rule 7): data with `verified: false` may be used for reads only.
 // Writes (body actions, any request that changes ECU state) need every involved node verified:
-// the action, each step, each step's ECU addressing and the wake frame.
+// the action, each step, each step's ECU addressing and the wake frame. The write gate does not rely on
+// validateProfiles having run: it re-checks the command whitelist, the SECURITY §2 interlocks, the step
+// services and the expected responses itself.
 
-import type { Action, VehicleProfile } from "./schema.js";
+import { ACTION_NAMES, type Action, type VehicleProfile } from "./schema.js";
+import { isActionName, missingPreconditions, stepRequestProblem } from "./validate.js";
 
 export type TrustLevel = "verified" | "experimental";
 
@@ -46,12 +49,20 @@ export function actionWriteEligibility(profile: TrustView, actionName: string): 
   const action = getAction(profile, actionName);
   if (!action) return { ok: false, reasons: [`unknown action "${actionName}"`] };
   const reasons: string[] = [];
+  if (!isActionName(actionName)) reasons.push(`action "${actionName}" is not a whitelisted command`);
   if (!action.verified) reasons.push(`action "${actionName}" is not verified`);
+  const missing = missingPreconditions(actionName, action.preconditions);
+  if (missing.length > 0) {
+    reasons.push(`action "${actionName}" is missing preconditions: ${missing.join(", ")}`);
+  }
   if (action.steps.length === 0) reasons.push(`action "${actionName}" has no steps`);
   action.steps.forEach((step, i) => {
     const where = `action "${actionName}" step ${i}`;
     if (!step.verified) reasons.push(`${where} is not verified`);
     reasons.push(...ecuReasons(profile, step.ecu, where));
+    const problem = stepRequestProblem(step.request);
+    if (problem) reasons.push(`${where}: ${problem.message}`);
+    if (!step.expect) reasons.push(`${where} has no expected response (expect)`);
   });
   if (action.wake.method !== "none" && !action.wake.verified) {
     reasons.push(`action "${actionName}" wake frame is not verified`);
@@ -82,9 +93,10 @@ export function assertWriteEligible(profile: TrustView, ref: ProfileRef): void {
   if (!r.ok) throw new UnverifiedWriteError(r.reasons);
 }
 
-/** Action names that may go into the firmware whitelist (fully verified), sorted. */
+/**
+ * Action names that may go into the firmware whitelist, sorted: only `ACTION_NAMES` commands that pass
+ * `actionWriteEligibility` (verified, interlocks declared, allowed step services, `expect` on every step).
+ */
 export function whitelistActions(profile: TrustView): string[] {
-  return Object.keys(profile.actions)
-    .filter((name) => actionWriteEligibility(profile, name).ok)
-    .sort();
+  return ACTION_NAMES.filter((name) => actionWriteEligibility(profile, name).ok).sort();
 }

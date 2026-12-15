@@ -1,5 +1,6 @@
 import {
   ACTION_NAMES,
+  HEX_RE,
   canIdBits,
   vehicleProfileSchema,
   type Precondition,
@@ -20,6 +21,9 @@ export interface ValidationIssue {
     | "signal_not_read"
     | "unknown_action"
     | "missing_precondition"
+    | "step_service"
+    | "step_request"
+    | "missing_expect"
     | "file_layout";
   message: string;
 }
@@ -39,6 +43,57 @@ export const REQUIRED_PRECONDITIONS: Readonly<Record<string, readonly Preconditi
   ENGINE_START: ["speed_zero", "doors_closed", "battery_ok", "garage_warning_ack"],
   ENGINE_STOP: ["speed_zero", "remote_started"],
 };
+
+/**
+ * Services an `actions[].steps[].request` may use, with the minimum request length in bytes (service id
+ * included): UDS 0x2F IOControlByIdentifier (SID, DID, control option), UDS 0x31 RoutineControl (SID,
+ * sub-function, routine id), KWP 0x30 IOControlByLocalIdentifier (SID, local id, control option), KWP 0x3B
+ * WriteDataByLocalIdentifier (SID, local id, data) and 0x10 session change (SID, session type).
+ * Anything else (reset 0x11, clear DTC 0x14, security access 0x27, downloads 0x34/0x36, memory writes 0x3D, …)
+ * is refused.
+ */
+export const ACTION_SERVICE_MIN_BYTES: Readonly<Record<number, number>> = {
+  0x10: 2,
+  0x2f: 4,
+  0x30: 3,
+  0x31: 4,
+  0x3b: 3,
+};
+
+export const ACTION_SERVICES: readonly number[] = Object.keys(ACTION_SERVICE_MIN_BYTES).map(Number);
+
+export interface StepRequestProblem {
+  rule: "step_service" | "step_request";
+  message: string;
+}
+
+/** Checks an action step request against `ACTION_SERVICES` and the minimum length for its service. */
+export function stepRequestProblem(request: string): StepRequestProblem | undefined {
+  if (!HEX_RE.test(request)) return { rule: "step_request", message: "request is not even-length hex" };
+  const sid = parseInt(request.slice(0, 2), 16);
+  const min = Object.hasOwn(ACTION_SERVICE_MIN_BYTES, sid) ? ACTION_SERVICE_MIN_BYTES[sid] : undefined;
+  if (min === undefined) {
+    return { rule: "step_service", message: `service ${hex(sid)} is not an allowed action service` };
+  }
+  const bytes = request.length / 2;
+  if (bytes < min) {
+    return {
+      rule: "step_request",
+      message: `service ${hex(sid)} request needs at least ${min} bytes, got ${bytes}`,
+    };
+  }
+  return undefined;
+}
+
+/** Interlocks an action is missing (docs/SECURITY.md §2); empty for names without a minimum. */
+export function missingPreconditions(name: string, declared: readonly Precondition[]): Precondition[] {
+  const required = Object.hasOwn(REQUIRED_PRECONDITIONS, name) ? REQUIRED_PRECONDITIONS[name] : undefined;
+  return (required ?? []).filter((c) => !declared.includes(c));
+}
+
+export function isActionName(name: string): boolean {
+  return (ACTION_NAMES as readonly string[]).includes(name);
+}
 
 function idOf(raw: unknown): string {
   if (typeof raw !== "object" || raw === null) return "?";
@@ -86,15 +141,19 @@ function profileIssues(p: VehicleProfile): ValidationIssue[] {
   }
 
   for (const [name, action] of Object.entries(p.actions)) {
-    if (!(ACTION_NAMES as readonly string[]).includes(name)) {
+    if (!isActionName(name)) {
       add("unknown_action", `action "${name}" is not a whitelisted command (${ACTION_NAMES.join(", ")})`);
     }
     action.steps.forEach((step, i) => {
-      if (!ecuNames.has(step.ecu))
-        add("unknown_ecu", `action "${name}" step ${i} uses unknown ECU "${step.ecu}"`);
+      const where = `action "${name}" step ${i}`;
+      if (!ecuNames.has(step.ecu)) add("unknown_ecu", `${where} uses unknown ECU "${step.ecu}"`);
+      const problem = stepRequestProblem(step.request);
+      if (problem) add(problem.rule, `${where}: ${problem.message}`);
+      if ((step.verified || action.verified) && !step.expect) {
+        add("missing_expect", `${where} is verified but has no expected response (expect)`);
+      }
     });
-    const required = Object.hasOwn(REQUIRED_PRECONDITIONS, name) ? REQUIRED_PRECONDITIONS[name] : undefined;
-    const missing = (required ?? []).filter((c) => !action.preconditions.includes(c));
+    const missing = missingPreconditions(name, action.preconditions);
     if (missing.length > 0) {
       add("missing_precondition", `action "${name}" must declare preconditions: ${missing.join(", ")}`);
     }

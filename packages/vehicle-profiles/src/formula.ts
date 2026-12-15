@@ -202,6 +202,8 @@ export function formulaBytesNeeded(node: FormulaNode): number {
   }
 }
 
+const NOT_FINITE = "formula result is not a finite number";
+
 function evalNode(node: FormulaNode, bytes: ArrayLike<number>): number {
   switch (node.kind) {
     case "num":
@@ -213,30 +215,39 @@ function evalNode(node: FormulaNode, bytes: ArrayLike<number>): number {
     }
     case "neg":
       return -evalNode(node.operand, bytes);
-    case "bin": {
-      const l = evalNode(node.left, bytes);
-      const r = evalNode(node.right, bytes);
-      switch (node.op) {
-        case "+":
-          return l + r;
-        case "-":
-          return l - r;
-        case "*":
-          return l * r;
-        case "/":
-          return l / r;
-      }
-    }
+    case "bin":
+      return finite(applyOp(node.op, evalNode(node.left, bytes), evalNode(node.right, bytes)));
+  }
+}
+
+function applyOp(op: FormulaOp, l: number, r: number): number {
+  switch (op) {
+    case "+":
+      return l + r;
+    case "-":
+      return l - r;
+    case "*":
+      return l * r;
+    case "/":
+      return l / r;
   }
 }
 
 /**
+ * Every intermediate result must be finite: otherwise `1/(A/B)` with B = 0 would turn ∞ back into 0
+ * and hide the division by zero.
+ */
+function finite(value: number): number {
+  if (!Number.isFinite(value)) throw new RangeError(NOT_FINITE);
+  return value;
+}
+
+/**
  * Evaluates a formula (source text or parsed AST). `bytes[0]` is A, `bytes[1]` is B and so on.
- * Throws `RangeError` when a used variable has no byte or the result is not finite (e.g. ÷ 0).
+ * Throws `RangeError` when a used variable has no byte or any intermediate or final result is not finite
+ * (e.g. ÷ 0).
  */
 export function evaluateFormula(formula: string | FormulaNode, bytes: ArrayLike<number>): number {
   const node = typeof formula === "string" ? parseFormula(formula) : formula;
-  const result = evalNode(node, bytes);
-  if (!Number.isFinite(result)) throw new RangeError("formula result is not a finite number");
-  return result;
+  return finite(evalNode(node, bytes));
 }

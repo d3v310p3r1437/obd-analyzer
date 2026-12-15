@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeDir, validateProfileFiles, validateProfiles } from "../src/index.js";
-import { ecu, lockAction, profile, signal } from "./fixtures.js";
+import { TRACE, ecu, lockAction, profile, signal } from "./fixtures.js";
 
 const issues = (...profiles: unknown[]) => validateProfiles(profiles).map((i) => `${i.profile}:${i.rule}`);
 
@@ -65,6 +65,53 @@ describe("validateProfiles", () => {
     const [issue] = validateProfiles([profile({ actions: { ENGINE_START: start } })]);
     expect(issue?.rule).toBe("missing_precondition");
     expect(issue?.message.includes("battery_ok, garage_warning_ack")).toBe(true);
+  });
+
+  it("action steps may only use the allowed action services", () => {
+    const step = (request: string) => ({
+      ecu: "body",
+      request,
+      expect: "50",
+      verified: true,
+      evidence: [TRACE],
+    });
+    for (const request of ["1003", "2F900003", "3001FF", "3101FF00", "3B0101"]) {
+      expect(issues(profile({ actions: { LOCK: lockAction({ steps: [step(request)] }) } }))).toEqual([]);
+    }
+    for (const request of [
+      "1101",
+      "14FFFFFF",
+      "2701",
+      "34004400",
+      "3601",
+      "3D140000",
+      "2EF19001",
+      "22F190",
+    ]) {
+      expect(issues(profile({ actions: { LOCK: lockAction({ steps: [step(request)] }) } }))).toEqual([
+        "test-prius:step_service",
+      ]);
+    }
+  });
+
+  it("action step requests must carry an identifier", () => {
+    for (const request of ["2F", "10", "2F9000", "3101FF", "3001", "3B01"]) {
+      const step = { ecu: "body", request, expect: "50", verified: true, evidence: [TRACE] };
+      expect(issues(profile({ actions: { LOCK: lockAction({ steps: [step] }) } }))).toEqual([
+        "test-prius:step_request",
+      ]);
+    }
+  });
+
+  it("verified steps (or steps of a verified action) need expect", () => {
+    const step = { ecu: "body", request: "2F900003", verified: true, evidence: [TRACE] };
+    expect(issues(profile({ actions: { LOCK: lockAction({ steps: [step] }) } }))).toEqual([
+      "test-prius:missing_expect",
+    ]);
+    const draft = { ecu: "body", request: "2F900003", verified: false, evidence: [] };
+    expect(issues(profile({ actions: { LOCK: lockAction({ verified: false, steps: [draft] }) } }))).toEqual(
+      [],
+    );
   });
 });
 

@@ -70,6 +70,16 @@ features:
 - `actions`-ийн түлхүүр нь `command-protocol.md §1`-ийн команд (`LOCK`, `UNLOCK`, `MIRROR_FOLD`, `MIRROR_UNFOLD`,
   `ENGINE_START`, `ENGINE_STOP`). `wake`: `{ method: none }` эсвэл `{ method: can_frame, id, data (≤ 8 байт), verified,
   evidence }`. `steps[]`: `{ ecu, request, expect?, delay_ms?, verified, evidence }`.
+- `steps[].request`-ийн эхний байт (service) зөвхөн зөвшөөрөгдсөн жагсаалтаас байна (`ACTION_SERVICES`): UDS `2F`
+  (IOControlByIdentifier, ≥ 4 байт), UDS `31` (RoutineControl, ≥ 4 байт), KWP `30` (IOControlByLocalIdentifier,
+  ≥ 3 байт), KWP `3B` (WriteDataByLocalIdentifier, ≥ 3 байт), `10` (session солих, ≥ 2 байт). Бусад service (`11`
+  reset, `14` DTC арилгах, `27` security access, `34`/`36` download, `3D` санах ой руу бичих г.м.) → `step_service`
+  алдаа. Identifier-гүй богино хүсэлт (жишээ нь ганц `2F`) → `step_request` алдаа.
+- `verified: true` алхам (эсвэл `verified: true` үйлдлийн алхам) заавал `expect` (хүлээгдэж буй эерэг хариуны эхлэл)
+  агуулна → эс бөгөөс `missing_expect` алдаа.
 - `preconditions` (SECURITY §2): `speed_zero`, `engine_off_or_ignition_off`, `gear_park`, `doors_closed`, `hood_closed`,
   `battery_ok`, `garage_warning_ack`, `remote_started`. Команд бүрийн заавал байх доод хэмжээг validator шалгана.
 - Бичих үйлдэлд: үйлдэл, алхам бүр, алхмын ECU, `wake` frame бүгд `verified: true` байна (`canUseForWrite`).
+  Бичих шалгуур (`actionWriteEligibility`, `whitelistActions`) validator ажилласан эсэхээс үл хамааран командын нэр
+  (`ACTION_NAMES`), SECURITY §2-ын заавал нөхцөл, алхмын service-ийн жагсаалт, алхам бүрийн `expect`-ийг дахин
+  шалгана (defense in depth).
