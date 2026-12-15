@@ -157,7 +157,18 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
 
-  packages/vehicle-profiles: {}
+  packages/vehicle-profiles:
+    dependencies:
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
+    devDependencies:
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   tools/cli:
     dependencies:

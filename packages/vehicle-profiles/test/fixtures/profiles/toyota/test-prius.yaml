@@ -1,0 +1,42 @@
+# Test fixture only — invented values, not a real vehicle (real profiles: P2-03).
+id: test-prius
+make: Toyota
+models: [Prius]
+years: [2009, 2015]
+markets: [JDM, US, EU]
+match:
+  vin_wmi: [JTD, JTN]
+  calid_prefix: []
+bus:
+  obd_protocol: ISO15765_11_500
+  can_fd: false
+  secure_gateway: false
+ecus:
+  - name: engine
+    tx: 0x7E0
+    rx: 0x7E8
+    protocol: UDS
+    verified: false
+    evidence: []
+  - name: hybrid_battery
+    tx: 0x7E3
+    rx: 0x7EB
+    protocol: TOYOTA_21
+    verified: false
+    evidence: []
+signals:
+  - id: hv_block_voltages
+    ecu: hybrid_battery
+    request: "2181"
+    decode: { type: array_u16be, offset: 2, count: 14, scale: 0.01, unit: V }
+    verified: false
+    evidence: []
+actions:
+  LOCK:
+    wake: { method: none }
+    preconditions: [speed_zero]
+    steps: []
+    verified: false
+features:
+  hybrid_battery_health: true
+  mode06: true

@@ -12,6 +12,7 @@ export {
   ElmDriver,
   WRITE_SERVICES,
   type AdapterInfo,
+  type CanTarget,
   type CommandOptions,
   type ElmDriverOptions,
   type WriteGateLike,
