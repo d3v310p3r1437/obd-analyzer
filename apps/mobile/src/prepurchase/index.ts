@@ -16,7 +16,7 @@ export const prePurchaseStore = createPrePurchaseStore({
     if (!driver || phase !== "connected" || warning !== null) return null;
     const session = new DiagnosticSession(driver);
     return {
-      // Hybrid battery: not checked until P2-04; profile odometer sources come with P2-03.
+      // Hybrid battery reader and profile odometer sources come with verified profiles (P2-03).
       run: ({ signal, onProgress }) => runPrePurchaseCheck(session, { signal, onProgress }),
       readFreezeFrame: ({ signal }) => session.readFreezeFrame({ signal }),
     };
