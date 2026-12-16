@@ -99,7 +99,8 @@
 
 ## P3 — Telematics (14–16 долоо хоног)
 - [!] P3-01 Dev board (ESP32 + A7670/SIM7600) дээр прототип; модемын давтамжийг Монголын сүлжээнд шалгах
-- [ ] P3-02 Firmware skeleton: ESP-IDF, компонентууд (`power`, `modem`, `can`, `kline`, `gnss`, `imu`, `cmd`, `crypto`, `ota`), host unit test
+- [x] P3-02 Firmware skeleton: ESP-IDF, компонентууд (`power`, `modem`, `can`, `kline`, `gnss`, `imu`, `cmd`, `crypto`, `ota`), host unit test
+  *Тэмдэглэл:* `firmware/` — ESP32-S3, A/B OTA хуваалт (rollback асаалттай), `main` зөвхөн хувилбараа бичнэ (CAN/K-Line/сүлжээ эхлүүлэхгүй). Компонент бүрт hardware-гүй хэсэг: хүчдэлийн бүс, `+CSQ` parse, OBD хариуны ID ба ≤10 хүсэлт/сек хязгаар, K-Line checksum, NMEA RMC (1e-7 градус), LIS2DH12 босго, командын whitelist (`SECURITY-REVIEW`), OTA "downgrade хориглох". `crypto` нь P3-05 хүртэл fail-closed stub. Host тест: Unity + CTest, ASan/UBSan, `-Werror`; whitelist-ийг `sms-v1.json` векторуудтай тулгана. CI: `firmware-host`, `firmware-build` (ESP-IDF v5.4.1). Bench дээр шалгах утгууд ба release-ийн secure boot/flash encryption — `OWNER-ACTIONS.md`.
 - [ ] P3-03 Power state machine (PLAN §5.2) + гал асаалт илрүүлэх
 - [ ] P3-04 Modem driver: бүртгэл, APN, LTE↔2G, MQTT/TLS, SMS, RI сэрэлт
 - [ ] P3-05 C хэл дээрх протоколын хэрэгжүүлэлт — `test-vectors`-оор тэнцэх (host test) `SECURITY-REVIEW`

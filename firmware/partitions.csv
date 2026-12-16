@@ -1,0 +1,8 @@
+# Name,   Type, SubType,  Offset,   Size,     Flags
+# A/B OTA layout for 8 MB flash. nvs holds the kid table and counters (encrypted NVS in release).
+nvs,      data, nvs,      0x9000,   0x6000,
+otadata,  data, ota,      0xf000,   0x2000,
+phy_init, data, phy,      0x11000,  0x1000,
+nvs_keys, data, nvs_keys, 0x12000,  0x1000,   encrypted
+ota_0,    app,  ota_0,    0x20000,  0x300000,
+ota_1,    app,  ota_1,    0x320000, 0x300000,
