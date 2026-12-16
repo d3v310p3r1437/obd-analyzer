@@ -124,7 +124,7 @@ describe("format helpers", () => {
 
   it("describes checks with their reason", () => {
     const hybrid = REPORT.assessment.checks.find((c) => c.area === "hybrid_battery")!;
-    expect(checkText(hybrid, tEn)).toBe("Not checked — not available yet");
+    expect(checkText(hybrid, tEn)).toBe("Not checked — no profile for this vehicle");
     const dtcs = REPORT.assessment.checks.find((c) => c.area === "dtcs")!;
     expect(checkText(dtcs, tEn)).toBe("Warning signs");
   });
