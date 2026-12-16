@@ -1,4 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // NestJS uses legacy (TypeScript) decorators. Only this package enables them.
+    // No emitDecoratorMetadata: every constructor dependency uses an explicit @Inject(TOKEN).
+    "experimentalDecorators": true
+  },
   "include": ["src", "test", "*.config.ts"]
 }

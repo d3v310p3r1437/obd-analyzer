@@ -86,6 +86,12 @@ describe("maskVin (logging, CLAUDE.md rule 6)", () => {
     expect(maskVin("12345")).toBe("*****");
     expect(maskVin(null)).toBe("(none)");
   });
+
+  it("always hides at least half of a short chassis number", () => {
+    expect(maskVin("ABCDEFG")).toBe("****EFG");
+    expect(maskVin("AE86-123")).toBe("****-123");
+    expect(maskVin("ABCDEFGHIJKL")).toBe("******GHIJKL");
+  });
 });
 
 describe("CALID / CVN / ECU name", () => {

@@ -1,0 +1,218 @@
+import { z } from "zod";
+import type { AppServices } from "../app.js";
+import type { OtpRequestResult } from "../auth/otp-service.js";
+import type { AuthContext, SessionView, TokenPair } from "../auth/session-service.js";
+import type { DataExport } from "../privacy/privacy-service.js";
+import {
+  type ReportSummaryView,
+  type ReportView,
+  type SharedReportView,
+  type ShareLinkView,
+  createReportSchema,
+  createShareLinkSchema,
+} from "../reports/report-service.js";
+import { resolveClientIp } from "../shared/client-ip.js";
+import { badRequest, notFound } from "../shared/errors.js";
+import { uuidSchema } from "../shared/schemas.js";
+import {
+  type PullResult,
+  type PushResult,
+  pullQuerySchema,
+  pushRequestSchema,
+} from "../sync/sync-service.js";
+import {
+  type VehicleView,
+  createVehicleSchema,
+  matchVehicleSchema,
+  updateVehicleSchema,
+} from "../vehicles/vehicle-service.js";
+import { type HttpRequestLike, bearerToken, headerValue, parseInput } from "./http-core.js";
+
+export const otpRequestSchema = z.strictObject({ phone: z.string().min(1).max(32) });
+export const otpVerifySchema = z.strictObject({
+  phone: z.string().min(1).max(32),
+  code: z.string().regex(/^\d{6}$/, "6 digits"),
+  deviceName: z.string().trim().min(1).max(80).optional(),
+});
+export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(128) });
+export const deleteAccountSchema = z.strictObject({ confirm: z.literal("DELETE") });
+export const reportListQuerySchema = z.strictObject({ vehicleId: uuidSchema.optional() });
+export const deleteVehicleQuerySchema = z.strictObject({
+  version: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
+});
+const shareTokenSchema = z.string().min(1).max(128);
+
+export interface LoginResult extends TokenPair {
+  userId: string;
+  isNewUser: boolean;
+}
+
+export interface MeView {
+  id: string;
+  phoneMasked: string;
+  createdAt: number;
+}
+
+/**
+ * The HTTP API as plain methods: every request body, path parameter and query is validated here with
+ * zod, then handed to a service together with the authenticated user id. Methods that take an
+ * `AuthContext` are reachable only after the auth guard; the three public ones (OTP request/verify and
+ * the share-link view) plus token refresh take no auth because their input is the credential.
+ */
+export class Api {
+  constructor(private readonly s: AppServices) {}
+
+  // --- auth (public) ---------------------------------------------------------------------------------
+
+  async requestOtp(body: unknown, ip: string): Promise<OtpRequestResult> {
+    const input = parseInput(otpRequestSchema, body);
+    return this.s.otp.requestCode({ phone: input.phone, ip });
+  }
+
+  async verifyOtp(body: unknown, ip: string): Promise<LoginResult> {
+    const input = parseInput(otpVerifySchema, body);
+    const user = await this.s.otp.verifyCode({ phone: input.phone, code: input.code, ip });
+    const tokens = await this.s.sessions.issue(user.userId, input.deviceName ?? null);
+    return { userId: user.userId, isNewUser: user.isNewUser, ...tokens };
+  }
+
+  /** Public: the refresh token is the credential (the access token has usually expired by then). */
+  async refresh(body: unknown): Promise<TokenPair> {
+    const input = parseInput(refreshSchema, body);
+    return this.s.sessions.refresh(input.refreshToken);
+  }
+
+  /** Used by the guard: verifies `Authorization: Bearer <access token>`. */
+  async authenticate(authorization: string | undefined): Promise<AuthContext> {
+    return this.s.sessions.authenticate(bearerToken(authorization));
+  }
+
+  /** Client address for per-IP limits (X-Forwarded-For only behind configured trusted proxies). */
+  clientIp(req: HttpRequestLike): string {
+    return resolveClientIp(
+      req.socket?.remoteAddress,
+      headerValue(req.headers["x-forwarded-for"]),
+      this.s.config.trustProxyHops,
+    );
+  }
+
+  // --- sessions -------------------------------------------------------------------------------------
+
+  async logout(auth: AuthContext): Promise<void> {
+    await this.s.sessions.logout(auth.sessionId);
+  }
+
+  async logoutAll(auth: AuthContext): Promise<void> {
+    await this.s.sessions.logoutAll(auth.userId);
+  }
+
+  async listSessions(auth: AuthContext): Promise<SessionView[]> {
+    return this.s.sessions.list(auth.userId);
+  }
+
+  // --- account and privacy ----------------------------------------------------------------------------
+
+  async me(auth: AuthContext): Promise<MeView> {
+    const user = await this.s.repos.users.get(auth.userId);
+    if (!user) throw notFound();
+    return { id: user.id, phoneMasked: user.phoneMasked, createdAt: user.createdAt };
+  }
+
+  async exportData(auth: AuthContext): Promise<DataExport> {
+    return this.s.privacy.exportData(auth.userId);
+  }
+
+  async deleteAccount(auth: AuthContext, body: unknown): Promise<void> {
+    parseInput(deleteAccountSchema, body);
+    await this.s.privacy.deleteAccount(auth.userId);
+  }
+
+  // --- vehicles -------------------------------------------------------------------------------------
+
+  async listVehicles(auth: AuthContext): Promise<VehicleView[]> {
+    return this.s.vehicles.list(auth.userId);
+  }
+
+  async getVehicle(auth: AuthContext, id: string): Promise<VehicleView> {
+    return this.s.vehicles.get(auth.userId, this.id(id));
+  }
+
+  async createVehicle(auth: AuthContext, body: unknown): Promise<VehicleView> {
+    return this.s.vehicles.create(auth.userId, parseInput(createVehicleSchema, body));
+  }
+
+  async updateVehicle(auth: AuthContext, id: string, body: unknown): Promise<VehicleView> {
+    return this.s.vehicles.update(auth.userId, this.id(id), parseInput(updateVehicleSchema, body));
+  }
+
+  async deleteVehicle(auth: AuthContext, id: string, query: unknown): Promise<void> {
+    const { version } = parseInput(deleteVehicleQuerySchema, query ?? {});
+    await this.s.vehicles.delete(auth.userId, this.id(id), version);
+  }
+
+  async matchVehicle(auth: AuthContext, body: unknown): Promise<VehicleView> {
+    return this.s.vehicles.match(auth.userId, parseInput(matchVehicleSchema, body).vin);
+  }
+
+  // --- reports --------------------------------------------------------------------------------------
+
+  async listReports(auth: AuthContext, query: unknown): Promise<ReportSummaryView[]> {
+    const { vehicleId } = parseInput(reportListQuerySchema, query ?? {});
+    return this.s.reports.list(auth.userId, vehicleId === undefined ? {} : { vehicleId });
+  }
+
+  async getReport(auth: AuthContext, id: string): Promise<ReportView> {
+    return this.s.reports.get(auth.userId, this.id(id));
+  }
+
+  async createReport(auth: AuthContext, body: unknown): Promise<ReportSummaryView> {
+    return this.s.reports.create(auth.userId, parseInput(createReportSchema, body));
+  }
+
+  async deleteReport(auth: AuthContext, id: string): Promise<void> {
+    await this.s.reports.delete(auth.userId, this.id(id));
+  }
+
+  async createShareLink(
+    auth: AuthContext,
+    reportId: string,
+    body: unknown,
+  ): Promise<ShareLinkView & { token: string }> {
+    return this.s.reports.createShareLink(
+      auth.userId,
+      this.id(reportId),
+      parseInput(createShareLinkSchema, body ?? {}),
+    );
+  }
+
+  async listShareLinks(auth: AuthContext, reportId: string): Promise<ShareLinkView[]> {
+    return this.s.reports.listShareLinks(auth.userId, this.id(reportId));
+  }
+
+  async revokeShareLink(auth: AuthContext, reportId: string, linkId: string): Promise<void> {
+    await this.s.reports.revokeShareLink(auth.userId, this.id(reportId), this.id(linkId));
+  }
+
+  /** Public: read-only, VIN-masked view behind a share link. */
+  async viewShared(token: string): Promise<SharedReportView> {
+    const parsed = shareTokenSchema.safeParse(token);
+    if (!parsed.success) throw notFound();
+    return this.s.reports.getShared(parsed.data);
+  }
+
+  // --- sync -----------------------------------------------------------------------------------------
+
+  async pull(auth: AuthContext, query: unknown): Promise<PullResult> {
+    return this.s.sync.pull(auth.userId, parseInput(pullQuerySchema, query ?? {}));
+  }
+
+  async push(auth: AuthContext, body: unknown): Promise<{ results: PushResult[] }> {
+    return this.s.sync.push(auth.userId, parseInput(pushRequestSchema, body).changes);
+  }
+
+  private id(raw: string): string {
+    const parsed = uuidSchema.safeParse(raw);
+    if (!parsed.success) throw badRequest("invalid_id");
+    return parsed.data;
+  }
+}
