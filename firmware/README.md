@@ -20,8 +20,8 @@ firmware/
     kline               ISO 9141-2 / 14230 checksum
     gnss                NMEA checksum, RMC → 1e-7 градус (float-гүй)
     imu                 LIS2DH12 сэрээх босгын регистр
-    cmd                 компайл хийгдсэн командын whitelist — SECURITY-REVIEW
-    crypto              HMAC/HKDF/MAC харьцуулалтын API — P3-05 хүртэл fail-closed stub
+    cmd                 whitelist, SMS/MQTT команд шалгах, strict JSON — SECURITY-REVIEW
+    crypto              mbedTLS HMAC/HKDF/тогтмол хугацааны харьцуулалт; Ed25519 fail-closed (OWNER-ACTIONS §1)
     ota                 хувилбар parse, downgrade хориглох (SECURITY §5)
   test/host/            Unity + CTest host тест
 ```
@@ -41,12 +41,16 @@ Host тест Unity-г (v2.6.1) CMake FetchContent-оор татна. Интер
 `cmake -B build -DOBDA_UNITY_DIR=$IDF_PATH/components/unity/unity`. Анхдагчаар ASan/UBSan болон `-Werror`
 асаалттай (`-DOBDA_SANITIZE=OFF` унтраана).
 
+Host тест mbedTLS 3.6.2-ийг (ESP-IDF v5.4.1-тэй ижил) хувилбарын архиваар, SHA256-аар шалган татна; бэлэн хавтас:
+`-DOBDA_MBEDTLS_DIR=$IDF_PATH/components/mbedtls/mbedtls`. MQTT тестэд OpenSSL (`libssl-dev`) хэрэгтэй: зөвхөн
+тестийн Ed25519 шалгагч (`test/host/support/ed25519_openssl_testonly.c`), firmware-д холбогдохгүй.
+
 ## Аюулгүй байдал
 
 - Командын whitelist нь `docs/specs/command-protocol.md §1`-тэй яг тэнцүү байх ёстой. Host тест нь хүснэгтийг
   spec-ийн жагсаалт болон `docs/specs/test-vectors/sms-v1.json`-тэй тулгана. Шинэ команд нэмэхэд spec,
   SECURITY.md, whitelist, векторыг зэрэг өөрчилнө.
-- Криптографийг өөрөө бичихгүй (CLAUDE.md дүрэм 5): P3-05 нь mbedTLS / PSA ашиглаж, векторуудаар шалгана.
+- Криптографийг өөрөө бичихгүй (CLAUDE.md дүрэм 5): mbedTLS ашиглаж, `docs/specs/test-vectors/`-оор шалгана.
 - Secure Boot v2, flash encryption, NVS encryption, anti-rollback-ийг энд санаатайгаар асаагаагүй: eFuse-ийг
   буцаах боломжгүй шатаадаг бөгөөд эзэмшигчийн offline түлхүүр шаарддаг (`docs/OWNER-ACTIONS.md`).
 - Хүчдэлийн хил, IMU-ийн алхам зэрэг утгууд datasheet/PLAN-аас — bench дээр шалгана.

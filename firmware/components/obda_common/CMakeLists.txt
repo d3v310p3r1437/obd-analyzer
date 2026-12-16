@@ -1,1 +1,1 @@
-idf_component_register(SRCS "src/obda_err.c" INCLUDE_DIRS "include")
+idf_component_register(SRCS "src/obda_err.c" "src/b64url.c" INCLUDE_DIRS "include")

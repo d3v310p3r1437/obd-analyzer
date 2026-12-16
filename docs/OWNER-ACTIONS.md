@@ -26,9 +26,16 @@
   (OTP request/verify, refresh, share view), `X-Forwarded-For`-д итгэх нөхцөл, VIN/утасны дугаарын маск.
 - [ ] **`EXPO_PUBLIC_OBDA_LIVE=1`-ийг хэрэглэгчийн build-д хэзээ идэвхжүүлэх** — bench/машин дээр DTC арилгах
   урсгалыг туршсаны дараа шийдэх. Одоо анхдагчаар хаалттай (бодит машин руу бичихгүй).
-- [ ] **Firmware дахь Ed25519** (P3-05-аас өмнө) — mbedTLS 3.x нь Ed25519-ийг дэмждэггүй гэж ойлгож байна
-  (баталгаажуулах). Сонголт: (1) CLAUDE.md дүрэм 5-д үл хамаарал нэмж libsodium/Monocypher ашиглах;
+- [ ] **Firmware дахь Ed25519** — P3-05 дээр баталгаажсан: mbedTLS 3.6.2 (ESP-IDF v5.4.1-ийнх) Ed25519/EdDSA-гүй.
+  Шийдвэр гартал төхөөрөмж дээрх `obda_crypto_ed25519_verify` үргэлж татгалзаж, бүх MQTT команд `BAD_SIGNATURE`
+  болно (SMS ажиллана). Сонголт: (1) CLAUDE.md дүрэм 5-д үл хамаарал нэмж libsodium/Monocypher ашиглах;
   (2) MQTT гарын үсгийг ECDSA P-256 болгох (spec, вектор, TS кодыг өөрчилнө).
+- [ ] **P3-05 C дээрх командын протокол** — `firmware/components/cmd/src/cmd_sms.c`, `cmd_mqtt.c`, `cmd_json.c`,
+  `cmd_validate.c`, `firmware/components/crypto/src/crypto_mbedtls.c`, `obda_common/src/b64url.c`. Хянах зүйл:
+  шалгалтын дараалал (spec §2.3/§3), MAC-ийг тогтмол хугацаагаар харьцуулах, `commit_ctr`-ийг `EXPIRED` үед ч
+  тавьдаг (TS-ээс хатуу), JSON-ийн давхар түлхүүр ба `1.0`/`1e3` тоог татгалзах (TS зөвшөөрдөг), төхөөрөмжийн
+  хязгаар (1024 байт, 48 зангилаа, гүн 4, ≤8 параметр), сервер түлхүүр ≤2 (ротаци). Хийгдээгүй: `cmd_id`-ийн сүүлийн
+  64 cache (spec §4), kid хүснэгтийг NVS-д хадгалах, modem/MQTT-тэй холбох (P3-04).
 
 - [ ] **P3-02 firmware-ийн командын whitelist** — `firmware/components/cmd/` (компайл хийгдсэн 8 команд, SMS/MQTT
   кодыг яг таг, том жижиг үсгийг ялгаж таних; бие/мотор руу нөлөөлөх бүх команд `requires_standstill`) болон
