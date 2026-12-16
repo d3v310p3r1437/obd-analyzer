@@ -56,6 +56,7 @@ const REPORT: PrePurchaseReport = {
   scan: SCAN,
   odometers: ODOMETERS,
   monitorTests: null,
+  hybridBattery: null,
   assessment: assessPrePurchase({
     dtcs: SCAN.dtcs,
     readiness: READINESS,
@@ -160,7 +161,7 @@ describe("pre-purchase PDF report", () => {
       `${a.score} / 100`,
       mn.prepurchase.band[a.band],
       mn.prepurchase.areas.hybrid_battery,
-      mn.prepurchase.reasons.not_implemented,
+      mn.prepurchase.reasons.no_profile,
       mn.prepurchase.odometerTitle,
       "80000 км",
       mn.prepurchase.disclaimer,

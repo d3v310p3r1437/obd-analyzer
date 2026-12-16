@@ -22,9 +22,9 @@ export interface PrePurchaseDtcs {
   permanent: EcuDtcs[] | null;
 }
 
-/** Placeholder for the hybrid battery analysis (P2-04). */
+/** Hybrid battery result for the check; `hybridPrePurchaseInput` builds it from the P2-04 analysis. */
 export interface HybridBatteryInput {
-  /** Estimated state of health, 0-100 %. */
+  /** Heuristic health index, 0-100 % (`analyzeHybridBattery`); NaN = not enough data. */
   healthPercent: number;
   /** The estimate comes from a verified profile/trace. */
   verified: boolean;
@@ -41,7 +41,7 @@ export interface PrePurchaseInput {
   odometers?: OdometerReading[] | undefined;
   /** Mode 06 per ECU; undefined = not read. */
   monitorTests?: EcuMonitorTests[] | undefined;
-  /** undefined = not checked (P2-04 not done yet); "not_applicable" = known non-hybrid. */
+  /** undefined = not checked (no hybrid profile for this vehicle); "not_applicable" = known non-hybrid. */
   hybridBattery?: HybridBatteryInput | "not_applicable" | undefined;
 }
 
@@ -51,7 +51,13 @@ function usableGroup(g: { error?: string; negativeResponse?: number }): boolean 
 }
 
 export type PrePurchaseArea =
-  "dtcs" | "mil" | "readiness" | "recent_clear" | "odometer" | "monitor_tests" | "hybrid_battery";
+  | "dtcs"
+  | "mil"
+  | "readiness"
+  | "recent_clear"
+  | "odometer"
+  | "monitor_tests"
+  | "hybrid_battery";
 
 export const PREPURCHASE_AREAS: readonly PrePurchaseArea[] = [
   "dtcs",
@@ -68,9 +74,9 @@ export type CheckStatus = "ok" | "issue" | "not_checked" | "not_applicable";
 /**
  * no_data: nothing was read (request not made, or no ECU answered). not_supported: the vehicle
  * does not support it (e.g. no Mode 06 results, only raw non-CAN records). read_failed: the request
- * failed. single_source: only one odometer, nothing to compare. not_implemented: not available yet
- * (hybrid battery, P2-04). partial: part of the data could not be read (some kinds/ECUs failed,
- * tests not run yet, unverified source).
+ * failed. single_source: only one odometer, nothing to compare. not_implemented: not available yet.
+ * partial: part of the data could not be read (some kinds/ECUs failed, tests not run yet,
+ * unverified source). no_profile: no vehicle profile with the signals for this vehicle (hybrid).
  */
 export const NOT_CHECKED_REASONS = [
   "no_data",
@@ -79,6 +85,7 @@ export const NOT_CHECKED_REASONS = [
   "single_source",
   "not_implemented",
   "partial",
+  "no_profile",
 ] as const;
 
 export type NotCheckedReason = (typeof NOT_CHECKED_REASONS)[number];
@@ -412,7 +419,7 @@ export function assessPrePurchase(
     }
   }
 
-  // -- Hybrid battery (P2-04 slot) ----------------------------------------------------------
+  // -- Hybrid battery (P2-04) ----------------------------------------------------------------
   const hybrid = input.hybridBattery;
   if (hybrid === "not_applicable") {
     checks.set("hybrid_battery", {
@@ -421,7 +428,7 @@ export function assessPrePurchase(
       partial: false,
       reason: null,
     });
-  } else if (hybrid === undefined) notChecked("hybrid_battery", "not_implemented");
+  } else if (hybrid === undefined) notChecked("hybrid_battery", "no_profile");
   else if (!Number.isFinite(hybrid.healthPercent)) notChecked("hybrid_battery", "no_data");
   else {
     const health = Math.round(hybrid.healthPercent);

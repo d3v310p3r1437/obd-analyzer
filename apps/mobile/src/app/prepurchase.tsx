@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Switch, View } from "react-native";
 import { Button, Card, Label, Screen } from "../components/ui";
 import { useConnection } from "../connection";
+import { hybridFindingText } from "../hybrid/format";
 import { prePurchaseStore, usePrePurchase } from "../prepurchase";
 import { checkText, findingText, odometerSourceText, severityLevel } from "../prepurchase/format";
 import type { Translate } from "../report/render-html";
@@ -193,6 +194,25 @@ function Result({ result, t }: { result: PrePurchaseReport; t: Translate }) {
               {o.verified ? "" : ` ${t("prepurchase.unverified")}`}
             </Label>
           ))}
+        </Card>
+      )}
+
+      {result.hybridBattery && (
+        <Card>
+          <Label variant="heading">{t("hybrid.title")}</Label>
+          <Label>
+            {result.hybridBattery.healthPercent === null
+              ? t("hybrid.noScore")
+              : t("hybrid.healthValue", { percent: result.hybridBattery.healthPercent })}{" "}
+            · {t(`hybrid.band.${result.hybridBattery.band}`)}
+          </Label>
+          {result.hybridBattery.findings
+            .filter((f) => f.severity !== "info")
+            .map((f, i) => (
+              <Label key={`${f.id}-${i}`} variant="caption" muted>
+                {hybridFindingText(f, t)}
+              </Label>
+            ))}
         </Card>
       )}
 
