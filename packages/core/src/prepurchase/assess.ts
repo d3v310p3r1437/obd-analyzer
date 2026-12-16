@@ -51,13 +51,7 @@ function usableGroup(g: { error?: string; negativeResponse?: number }): boolean 
 }
 
 export type PrePurchaseArea =
-  | "dtcs"
-  | "mil"
-  | "readiness"
-  | "recent_clear"
-  | "odometer"
-  | "monitor_tests"
-  | "hybrid_battery";
+  "dtcs" | "mil" | "readiness" | "recent_clear" | "odometer" | "monitor_tests" | "hybrid_battery";
 
 export const PREPURCHASE_AREAS: readonly PrePurchaseArea[] = [
   "dtcs",
