@@ -352,6 +352,29 @@ export class DiagnosticSession {
   }
 
   /**
+   * One Mode 01 PID from every ECU that answers it (read-only), sorted by ECU. Answers that are
+   * not for this PID or cannot be decoded are skipped.
+   */
+  async readPidPerEcu(
+    pid: number,
+    opts: { signal?: AbortSignalLike } = {},
+  ): Promise<{ ecu: string; pid: DecodedPid }[]> {
+    if (!Number.isInteger(pid) || pid < 1 || pid > 0xff || pid % 0x20 === 0) {
+      throw new RangeError(`invalid PID ${pid}`);
+    }
+    const out: { ecu: string; pid: DecodedPid }[] = [];
+    for (const { ecu, payload } of await this.send([0x01, pid], opts.signal)) {
+      if (payload[0] !== 0x41 || payload[1] !== pid) continue;
+      try {
+        out.push({ ecu, pid: decodePid(pid, payload.subarray(2)) });
+      } catch {
+        // Truncated answer from one ECU: unknown, the others still count.
+      }
+    }
+    return out.sort((a, b) => compareEcu(a.ecu, b.ecu));
+  }
+
+  /**
    * Mode 06 on-board monitor test results (read-only). Reads the supported-MID bitmaps
    * (06 00 -> 20 -> 40 ... while the "next range" bit is set by any ECU), then each supported MID
    * once (one MID per request), and groups the answers per ECU. `mids` limits which MIDs are read.

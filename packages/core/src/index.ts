@@ -9,4 +9,5 @@ export * from "./session/index.js";
 export * from "./trace/index.js";
 export * from "./ble/index.js";
 export * from "./uds/index.js";
+export * from "./prepurchase/index.js";
 export type { AbortSignalLike } from "./util/env.js";

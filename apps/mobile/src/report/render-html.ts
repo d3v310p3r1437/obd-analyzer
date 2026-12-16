@@ -1,7 +1,8 @@
 // HTML for expo-print (rendered to PDF). Pure function: all text is escaped.
 
 import { localized } from "../dtc/dtc-store";
-import type { ReportModel } from "./report-model";
+import { checkText, findingText, odometerSourceText, severityLevel } from "../prepurchase/format";
+import type { PrePurchaseSection, ReportModel } from "./report-model";
 
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -39,7 +40,7 @@ export function renderReportHtml(model: ReportModel, { t, lang, includeFullVin }
   const row = (k: string, v: string | null) =>
     v ? `<tr><td class="muted">${e(k)}</td><td>${e(v)}</td></tr>` : "";
 
-  parts.push(`<h1>${e(t("report.title"))}</h1>`);
+  parts.push(`<h1>${e(t(model.prePurchase ? "prepurchase.reportTitle" : "report.title"))}</h1>`);
   parts.push(
     `<div class="muted">${e(t("report.generatedAt", { date: new Date(model.generatedAt).toISOString().slice(0, 16).replace("T", " ") + " UTC" }))}</div>`,
   );
@@ -49,6 +50,8 @@ export function renderReportHtml(model: ReportModel, { t, lang, includeFullVin }
       model.vin ? (includeFullVin ? model.vin.full : model.vin.masked) : null,
     )}${row(t("diagnostics.adapter"), model.adapter)}${row(t("diagnostics.protocol"), model.protocol)}</table>`,
   );
+
+  if (model.prePurchase) parts.push(renderPrePurchase(model.prePurchase, t));
 
   // Summary
   const s = model.summary;
@@ -130,7 +133,53 @@ export function renderReportHtml(model: ReportModel, { t, lang, includeFullVin }
   parts.push(`<p><b>${e(t(`report.recentClear.${model.recentClear.verdict}`))}</b></p>`);
   parts.push(`<p class="muted">${e(t("report.recentClear.note"))}</p>`);
 
-  parts.push(`<h2>${e(t("report.notes"))}</h2><p class="muted">${e(t("report.disclaimer"))}</p>`);
+  parts.push(`<h2>${e(t("report.notes"))}</h2>`);
+  if (model.prePurchase) parts.push(`<p class="muted">${e(t("prepurchase.disclaimer"))}</p>`);
+  parts.push(`<p class="muted">${e(t("report.disclaimer"))}</p>`);
 
   return `<!DOCTYPE html><html lang="${e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${STYLE}</style></head><body>${parts.join("\n")}</body></html>`;
+}
+
+/** Pre-purchase section: score, findings, what was (not) checked, odometers. All text escaped. */
+function renderPrePurchase(p: PrePurchaseSection, t: Translate): string {
+  const e = escapeHtml;
+  const a = p.assessment;
+  const row = (k: string, v: string) => `<tr><td class="muted">${e(k)}</td><td>${e(v)}</td></tr>`;
+  const out: string[] = [];
+  out.push(`<h2>${e(t("prepurchase.title"))}</h2>`);
+  out.push(
+    `<div class="card"><b style="font-size:18px">${e(t("prepurchase.scoreValue", { score: a.score }))}</b> — ${e(
+      t(`prepurchase.band.${a.band}`),
+    )}<div class="muted">${e(t("prepurchase.confidence.label"))}: ${e(
+      t(`prepurchase.confidence.${a.confidence}`),
+    )} · ${e(t("prepurchase.coverage", { percent: Math.round(a.coverage * 100) }))}</div></div>`,
+  );
+  out.push(`<p class="muted">${e(t("prepurchase.estimateNote"))}</p>`);
+
+  out.push(`<h3>${e(t("prepurchase.findingsTitle"))}</h3>`);
+  if (a.findings.length === 0) out.push(`<p>${e(t("prepurchase.noFindings"))}</p>`);
+  for (const f of a.findings) {
+    const color = SEVERITY_COLORS[severityLevel(f.severity)] ?? "#D5DAE1";
+    out.push(
+      `<div class="card sev" style="border-left-color:${color}"><b>${e(t(`prepurchase.severity.${f.severity}`))}</b> — ${e(
+        findingText(f, t),
+      )}</div>`,
+    );
+  }
+
+  out.push(`<h3>${e(t("prepurchase.checksTitle"))}</h3><table>`);
+  for (const c of a.checks) out.push(row(t(`prepurchase.areas.${c.area}`), checkText(c, t)));
+  out.push(`</table>`);
+
+  if (p.odometers.length > 0) {
+    out.push(`<h3>${e(t("prepurchase.odometerTitle"))}</h3><table>`);
+    for (const o of p.odometers) {
+      const km = `${Math.round(o.km)} km${o.verified ? "" : ` ${t("prepurchase.unverified")}`}`;
+      out.push(row(`${o.ecu} — ${odometerSourceText(o.source, t)}`, km));
+    }
+    out.push(`</table>`);
+  }
+  if (p.stepErrors > 0)
+    out.push(`<p class="muted">${e(t("prepurchase.stepErrors", { count: p.stepErrors }))}</p>`);
+  return out.join("\n");
 }

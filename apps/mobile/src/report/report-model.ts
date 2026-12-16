@@ -3,6 +3,8 @@ import {
   summarizeReadiness,
   type FreezeFrame,
   type MonitorStatus,
+  type OdometerReading,
+  type PrePurchaseAssessment,
   type RecentClearAssessment,
   type VehicleScan,
 } from "@obda/core";
@@ -28,6 +30,15 @@ export interface ReportModel {
   freezeFrames: FreezeFrame[];
   readiness: { monitors: MonitorStatus[]; supported: number; complete: number; incomplete: string[] } | null;
   recentClear: RecentClearAssessment;
+  /** Present when the report comes from the pre-purchase check (P2-06). */
+  prePurchase: PrePurchaseSection | null;
+}
+
+export interface PrePurchaseSection {
+  assessment: PrePurchaseAssessment;
+  odometers: OdometerReading[];
+  /** Number of steps that could not be read (details stay in the app, not in the PDF). */
+  stepErrors: number;
 }
 
 export interface ReportInput {
@@ -38,6 +49,7 @@ export interface ReportInput {
   adapter: string | null;
   generatedAt: number;
   make?: string;
+  prePurchase?: PrePurchaseSection;
 }
 
 export function buildReportModel(input: ReportInput): ReportModel {
@@ -71,5 +83,6 @@ export function buildReportModel(input: ReportInput): ReportModel {
     freezeFrames: input.freezeFrames,
     readiness: primary ? { monitors: primary.monitors, ...summarizeReadiness(primary) } : null,
     recentClear: scan.recentClear,
+    prePurchase: input.prePurchase ?? null,
   };
 }
