@@ -2,7 +2,7 @@ import { createMemoryRepositories } from "./adapters/memory.js";
 import { createSmsSender } from "./adapters/sms.js";
 import { OtpService } from "./auth/otp-service.js";
 import { SessionService } from "./auth/session-service.js";
-import type { AppConfig } from "./config.js";
+import { type AppConfig, isLoopbackHost } from "./config.js";
 import type { Repositories } from "./ports/repositories.js";
 import type { SmsSender } from "./ports/sms-sender.js";
 import { PrivacyService } from "./privacy/privacy-service.js";
@@ -49,6 +49,10 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
   if (config.env === "production" && !sms.productionReady) {
     // Second line of defence after loadConfig: a dev sender may print codes and must never run in production.
     throw new Error(`SMS sender "${sms.name}" is not production-ready; refusing to start`);
+  }
+  if (!sms.productionReady && !isLoopbackHost(config.host) && !config.allowDevSms) {
+    // A dev sender prints or keeps codes: only on a loopback host unless ALLOW_DEV_SMS=1.
+    throw new Error(`SMS sender "${sms.name}" is development-only and refused on a non-loopback host`);
   }
   const keys = deriveServerKeys(config.serverSecret);
   const repos = options.repositories ?? createMemoryRepositories(clock);

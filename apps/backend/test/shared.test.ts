@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deriveServerKeys, hashesEqual, keyedHash, randomDigits, randomToken } from "../src/shared/crypto.js";
 import { maskPhone, parsePhone } from "../src/shared/phone.js";
 import { rateLimitKeyForIp, resolveClientIp } from "../src/shared/client-ip.js";
-import { protectVin, scrubVins } from "../src/shared/vin.js";
+import { isMaskedVin, protectVin, scrubText, scrubVins } from "../src/shared/vin.js";
 import { canonicalJson, checkJson, REPORT_CONTENT_LIMITS } from "../src/shared/json.js";
+import { jsonLogger } from "../src/shared/logger.js";
 import { TEST_SECRET } from "./helpers.js";
 
 const keys = deriveServerKeys(new TextEncoder().encode(TEST_SECRET));
@@ -90,6 +91,40 @@ describe("VIN protection", () => {
     // digits-only tokens are not VINs
     expect(value.ok).toBe("P0420 12345678901234567");
   });
+
+  it("matches VIN tokens case-insensitively", () => {
+    const { value, masked } = scrubVins({ text: "vin jtdkb20u093123456 read", mixed: "JtDkB20u093123456" });
+    expect(masked).toBe(2);
+    expect(JSON.stringify(value).toUpperCase()).not.toContain("JTDKB20U093123456");
+    expect(value.text).toBe("vin ***********123456 read");
+  });
+
+  it("masks VIN and chassis numbers at any depth under a VIN-like key", () => {
+    const { value } = scrubVins({
+      chassis: { raw: "zvw30-1234567" },
+      frame_no: ["ZVW30-1234567"],
+      vehicle: { frameNumber: "ZVW30 1234567", vin: { value: { text: "JTDKB20U093123456" } } },
+      CHASSIS_NO: { note: "frame ZVW30-1234567 seen" },
+      kept: { vin: { masked: "***********123456", source: "mode09" } },
+    });
+    const text = JSON.stringify(value).toUpperCase();
+    expect(text).not.toContain("1234567");
+    expect(text).not.toContain("JTDKB20U093123456");
+    expect(value.kept.vin.masked).toBe("***********123456");
+  });
+
+  it("masks JDM chassis numbers in free text", () => {
+    expect(scrubText("Frame zvw30-1234567, oil change")).toBe("Frame *******234567, oil change");
+    expect(scrubText("P0420 at 120000 km")).toBe("P0420 at 120000 km");
+    expect(scrubText(null)).toBeNull();
+  });
+
+  it("a masked VIN hides at least half of its characters", () => {
+    expect(isMaskedVin("***********123456")).toBe(true);
+    expect(isMaskedVin("*******234567")).toBe(true);
+    expect(isMaskedVin("*ABCDEF")).toBe(false);
+    expect(isMaskedVin("JTDKB20U093123456")).toBe(false);
+  });
 });
 
 describe("JSON limits", () => {
@@ -102,5 +137,21 @@ describe("JSON limits", () => {
 
   it("canonical JSON ignores key order", () => {
     expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalJson({ a: { c: 3, d: 2 }, b: 1 }));
+  });
+});
+
+describe("JSON logger", () => {
+  it("caller fields cannot overwrite level or message", () => {
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      jsonLogger.warn("real message", { level: "info", message: "forged", n: 1 });
+      expect(JSON.parse(spy.mock.calls[0]![0] as string)).toEqual({
+        level: "warn",
+        message: "real message",
+        n: 1,
+      });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

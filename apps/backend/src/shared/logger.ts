@@ -16,9 +16,9 @@ export const silentLogger: Logger = {
   error: () => undefined,
 };
 
-/** One JSON object per line on stdout/stderr. */
+/** One JSON object per line on stdout/stderr. `level` and `message` always win over caller fields. */
 export const jsonLogger: Logger = {
-  info: (message, fields) => console.log(JSON.stringify({ level: "info", message, ...fields })),
-  warn: (message, fields) => console.warn(JSON.stringify({ level: "warn", message, ...fields })),
-  error: (message, fields) => console.error(JSON.stringify({ level: "error", message, ...fields })),
+  info: (message, fields) => console.log(JSON.stringify({ ...fields, level: "info", message })),
+  warn: (message, fields) => console.warn(JSON.stringify({ ...fields, level: "warn", message })),
+  error: (message, fields) => console.error(JSON.stringify({ ...fields, level: "error", message })),
 };

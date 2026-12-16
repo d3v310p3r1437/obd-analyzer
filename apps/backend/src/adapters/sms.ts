@@ -9,6 +9,10 @@ export interface OutboxMessage {
   ttlSeconds: number;
 }
 
+function isDevEnv(nodeEnv: string | undefined): boolean {
+  return nodeEnv === "development" || nodeEnv === "test";
+}
+
 /**
  * Test sender: keeps messages in memory so tests can read the code. Never sends anything.
  */
@@ -39,7 +43,8 @@ export class OutboxSmsSender implements SmsSender {
 
 /**
  * Local development sender: prints the code so a developer can log in without an SMS provider.
- * Refuses to exist when NODE_ENV=production, so a misconfigured server can never print codes there.
+ * Exists only when NODE_ENV is explicitly development or test, so a misconfigured server (production,
+ * unset or unknown NODE_ENV) can never print codes.
  */
 export class ConsoleSmsSender implements SmsSender {
   readonly name = "console";
@@ -49,7 +54,7 @@ export class ConsoleSmsSender implements SmsSender {
     private readonly logger: Logger,
     nodeEnv: string | undefined,
   ) {
-    if (nodeEnv === "production") throw new Error("ConsoleSmsSender must not be used in production");
+    if (!isDevEnv(nodeEnv)) throw new Error("ConsoleSmsSender is for NODE_ENV=development or test only");
   }
 
   async sendOtp(to: string, code: string, ttlSeconds: number): Promise<void> {
@@ -63,8 +68,8 @@ export class ConsoleSmsSender implements SmsSender {
  * (docs/OWNER-ACTIONS.md); production refuses them here as well as in `loadConfig`.
  */
 export function createSmsSender(provider: SmsProviderName, nodeEnv: string, logger: Logger): SmsSender {
-  if (nodeEnv === "production") {
-    throw new Error(`SMS provider "${provider}" is development-only and is refused in production`);
+  if (!isDevEnv(nodeEnv)) {
+    throw new Error(`SMS provider "${provider}" is development-only (NODE_ENV=development or test)`);
   }
   switch (provider) {
     case "console":

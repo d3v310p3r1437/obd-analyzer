@@ -94,11 +94,15 @@ export function decodeVin(data: Uint8Array): VinResult {
   return { vin, valid17: VIN17_RE.test(vin) };
 }
 
-/** For logs and telemetry: only the last 6 characters stay visible (CLAUDE.md rule 6). */
+/**
+ * For logs and telemetry (CLAUDE.md rule 6): at most the last 6 characters stay visible, and never more
+ * than half, so a short chassis number is not shown nearly whole. Up to 6 characters are hidden entirely.
+ */
 export function maskVin(vin: string | null): string {
   if (!vin) return "(none)";
   if (vin.length <= 6) return "*".repeat(vin.length);
-  return "*".repeat(vin.length - 6) + vin.slice(-6);
+  const visible = Math.min(6, Math.floor(vin.length / 2));
+  return "*".repeat(vin.length - visible) + vin.slice(-visible);
 }
 
 /** Calibration IDs: 16-byte ASCII blocks, NUL padded. */

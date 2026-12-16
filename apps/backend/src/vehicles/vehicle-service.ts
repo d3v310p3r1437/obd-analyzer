@@ -4,7 +4,7 @@ import type { ServerKeys } from "../shared/crypto.js";
 import { keyedHash, randomUuid } from "../shared/crypto.js";
 import { ApiError, conflict, notFound } from "../shared/errors.js";
 import { uuidSchema, versionSchema } from "../shared/schemas.js";
-import { VEHICLE_IDENTIFIER, normalizeVehicleIdentifier, protectVin } from "../shared/vin.js";
+import { VEHICLE_IDENTIFIER, normalizeVehicleIdentifier, protectVin, scrubText } from "../shared/vin.js";
 import type { RecordStore, WriteResult } from "../sync/record-store.js";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -68,7 +68,8 @@ const EMPTY_VEHICLE: VehicleData = {
 /** Applies client fields on top of `base` (absent = keep, null = clear). */
 export function mergeVehicle(base: VehicleData, fields: VehicleFields, keys: ServerKeys): VehicleData {
   const next: VehicleData = { ...base };
-  if (fields.name !== undefined) next.name = fields.name;
+  // Free text: a VIN or chassis number typed into the name is masked like everywhere else.
+  if (fields.name !== undefined) next.name = scrubText(fields.name);
   if (fields.make !== undefined) next.make = fields.make;
   if (fields.model !== undefined) next.model = fields.model;
   if (fields.year !== undefined) next.year = fields.year;

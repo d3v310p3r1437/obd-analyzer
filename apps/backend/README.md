@@ -9,7 +9,7 @@
 ## Ажиллуулах
 
 ```
-pnpm --filter @obda/backend start      # http://127.0.0.1:3000, SMS код консолд хэвлэгдэнэ (зөвхөн dev)
+NODE_ENV=development pnpm --filter @obda/backend start  # http://127.0.0.1:3000, SMS код консолд хэвлэгдэнэ (зөвхөн dev)
 pnpm --filter @obda/backend test
 ```
 
@@ -86,11 +86,12 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 
 | Хувьсагч | Анхдагч | Тайлбар |
 |---|---|---|
-| `NODE_ENV` | `development` | `production` бол доорх dev хэсгүүдийг татгалзана |
+| `NODE_ENV` | *заавал* | `development`, `test`, `production`-ийн аль нэг. Тохируулаагүй бол сервер эхлэхгүй; `production` бол доорх dev хэсгүүдийг татгалзана |
 | `HOST` / `PORT` | `127.0.0.1` / `3000` | |
 | `TRUST_PROXY_HOPS` | `0` | Урд талын итгэмжлэгдсэн proxy-ийн тоо; 0 бол `X-Forwarded-For`-ийг үл тооно |
 | `SERVER_SECRET` | dev-д санамсаргүй | ≥32 байт; бүх HMAC түлхүүр HKDF-ээр үүнээс гарна. Production-д заавал |
-| `SMS_PROVIDER` | `console` (тест: `outbox`) | Зөвхөн dev илгээгч байгаа; production-д татгалзана |
+| `SMS_PROVIDER` | `console` (тест: `outbox`) | Зөвхөн dev илгээгч байгаа; production-д татгалзана. `HOST` loopback биш бол (`0.0.0.0` г.м.) татгалзана |
+| `ALLOW_DEV_SMS` | `0` | `1` бол dev илгээгчийг loopback биш `HOST` дээр зөвшөөрнө (зөвхөн хаалттай тест сүлжээнд). Production-д нөлөөгүй |
 | `DATA_STORE` | `memory` | Зөвхөн in-memory байгаа; production-д татгалзана |
 | `OTP_TTL_SECONDS` | `300` | *эзэмшигчийн шийдвэр* |
 | `OTP_MAX_ATTEMPTS` | `5` | *эзэмшигчийн шийдвэр* |
@@ -108,8 +109,9 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 
 ## Зөвхөн хөгжүүлэлтийн хэсгүүд
 
-- `ConsoleSmsSender` — OTP кодыг консолд хэвлэнэ (дугаар маскласан). `NODE_ENV=production` үед үүсгэх
-  боломжгүй; `loadConfig` болон `createServices` хоёулаа татгалзана.
+- `ConsoleSmsSender` — OTP кодыг консолд хэвлэнэ (дугаар маскласан). Зөвхөн `NODE_ENV=development` эсвэл
+  `test` үед үүснэ (тохируулаагүй/өөр утгатай бол татгалзана); `loadConfig` болон `createServices` хоёулаа
+  production болон loopback биш host дээр (`ALLOW_DEV_SMS=1`-гүй бол) татгалзана.
 - `OutboxSmsSender` — тестэд кодыг санах ойд хадгална.
 - `adapters/memory.ts` — дахин эхлүүлэхэд өгөгдөл алдагдана; rate limit нэг процесс дотор л. Олон instance-д
   Redis хэрэгтэй (PLAN §4.1).

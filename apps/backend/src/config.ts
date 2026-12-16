@@ -39,6 +39,8 @@ export interface AppConfig {
   /** True when no SERVER_SECRET was given and a random one was made (dev/test only). */
   serverSecretEphemeral: boolean;
   smsProvider: SmsProviderName;
+  /** ALLOW_DEV_SMS=1: lets a dev SMS sender run on a non-loopback HOST (never in production). */
+  allowDevSms: boolean;
   dataStore: "memory";
   auth: AuthPolicy;
   shareLinks: ShareLinkPolicy;
@@ -81,12 +83,14 @@ const count = (def: number, min: number, max: number) =>
 
 const d = DEFAULT_AUTH_POLICY;
 const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  // No default: a server with NODE_ENV unset must not quietly run as development.
+  NODE_ENV: z.enum(["development", "test", "production"], "must be set to development, test or production"),
   HOST: z.string().min(1).default("127.0.0.1"),
   PORT: count(3000, 1, 65535),
   TRUST_PROXY_HOPS: count(0, 0, 5),
   SERVER_SECRET: z.string().optional(),
   SMS_PROVIDER: z.string().optional(),
+  ALLOW_DEV_SMS: z.enum(["0", "1"], "must be 0 or 1").default("0"),
   DATA_STORE: z.string().default("memory"),
   OTP_TTL_SECONDS: seconds(d.otpTtlMs, MINUTE, 15 * MINUTE),
   OTP_MAX_ATTEMPTS: count(d.otpMaxAttempts, 1, 10),
@@ -114,6 +118,12 @@ export class ConfigError extends Error {
 }
 
 const DEV_SMS_PROVIDERS: readonly string[] = ["console", "outbox"];
+
+/** True when `host` only accepts connections from this machine (127.0.0.0/8, ::1, localhost). */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return h === "localhost" || h === "::1" || h === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
 
 /**
  * Parses and checks the environment. Error messages name variables, never their values.
@@ -150,6 +160,11 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       "SMS_PROVIDER: no production SMS provider is integrated yet (owner decision, docs/OWNER-ACTIONS.md); " +
         "the dev senders are refused in production",
     );
+  } else if (!isLoopbackHost(e.HOST) && e.ALLOW_DEV_SMS !== "1") {
+    problems.push(
+      "SMS_PROVIDER: the dev senders print or keep codes and are refused on a non-loopback HOST " +
+        "(set ALLOW_DEV_SMS=1 only for a private test network)",
+    );
   }
 
   if (e.DATA_STORE !== "memory") {
@@ -175,6 +190,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     serverSecret,
     serverSecretEphemeral,
     smsProvider: smsProvider as SmsProviderName,
+    allowDevSms: !production && e.ALLOW_DEV_SMS === "1",
     dataStore: "memory",
     auth: {
       otpTtlMs: e.OTP_TTL_SECONDS * SECOND,

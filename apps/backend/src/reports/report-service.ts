@@ -9,7 +9,7 @@ import { ApiError, badRequest, conflict, notFound } from "../shared/errors.js";
 import { REPORT_CONTENT_LIMITS, checkJson } from "../shared/json.js";
 import type { Logger } from "../shared/logger.js";
 import { timestampSchema, uuidSchema } from "../shared/schemas.js";
-import { MASKED_VIN, scrubVins } from "../shared/vin.js";
+import { MASKED_VIN, isMaskedVin, scrubText, scrubVins } from "../shared/vin.js";
 import type { RecordStore } from "../sync/record-store.js";
 
 /** Largest stored report body (UTF-8 JSON). */
@@ -33,6 +33,7 @@ export const reportInputSchema = z.strictObject({
     .string()
     .max(20)
     .regex(MASKED_VIN, "masked VIN (at most 6 visible characters)")
+    .refine(isMaskedVin, "masked VIN (at least half of it hidden)")
     .nullable()
     .default(null),
   summary: z.strictObject({
@@ -100,16 +101,18 @@ export interface ReportServiceDeps {
   policy: ShareLinkPolicy;
 }
 
-/** Turns validated input into stored data: masks VIN-like values and enforces the size limit. */
+/** Turns validated input into stored data: masks VIN-like values (title and content) and enforces the size limit. */
 export function toReportData(input: ReportInput, logger?: Logger): ReportData {
-  const { value: content, masked } = scrubVins(input.content);
+  const scrubbed = scrubVins({ title: input.title, content: input.content });
+  const { title, content } = scrubbed.value;
+  const masked = scrubbed.masked;
   if (masked > 0) logger?.warn("report upload contained VIN-like values; masked", { masked });
   const sizeBytes = utf8Encode(JSON.stringify(content)).length;
   if (sizeBytes > MAX_REPORT_CONTENT_BYTES) throw new ApiError(413, "report_too_large");
   return {
     vehicleId: input.vehicleId,
     generatedAt: input.generatedAt,
-    title: input.title,
+    title,
     vinMasked: input.vinMasked,
     summary: input.summary,
     content,
@@ -228,12 +231,13 @@ export class ReportService {
     return {
       expiresAt: link.expiresAt,
       vehicle,
+      // Masked again on the way out (defence in depth, also covers data stored before a scrub rule existed).
       report: {
         generatedAt: d.generatedAt,
-        title: d.title,
-        vinMasked: d.vinMasked,
+        title: scrubText(d.title),
+        vinMasked: d.vinMasked !== null && isMaskedVin(d.vinMasked) ? d.vinMasked : null,
         summary: d.summary,
-        content: d.content,
+        content: scrubVins(d.content).value,
       },
     };
   }

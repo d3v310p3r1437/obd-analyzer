@@ -140,6 +140,19 @@ describe("OTP verify", () => {
     expect(app.repos.otpChallenges.dump()).toHaveLength(0);
   });
 
+  it("answers invalid_code when the attempt limit is already exceeded", async () => {
+    const app = createTestApp();
+    await app.services.otp.requestCode({ phone: PHONE_A, ip: IP_A });
+    const code = app.sms.lastCodeFor(PHONE_A)!;
+    // A concurrent burst can push the counter past the limit before the challenge is consumed.
+    const [challenge] = app.repos.otpChallenges.dump();
+    await app.repos.otpChallenges.put({ ...challenge!, attempts: 5 });
+    expect(await errorCode(app.services.otp.verifyCode({ phone: PHONE_A, code, ip: IP_A }))).toBe(
+      "401 invalid_code",
+    );
+    expect(app.repos.otpChallenges.dump()).toHaveLength(0);
+  });
+
   it("a new code replaces the old one", async () => {
     const app = createTestApp();
     await app.services.otp.requestCode({ phone: PHONE_A, ip: IP_A });

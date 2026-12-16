@@ -156,6 +156,32 @@ describe("share links", () => {
     expect(await errorCode(app.api.viewShared(l2.token))).toBe("404 not_found");
   });
 
+  it("never shows a full VIN or chassis number, in any case or field", async () => {
+    const app = createTestApp();
+    const a = await login(app, PHONE_A);
+    const vehicle = await app.services.vehicles.create(a.userId, {
+      name: "Prius zvw30-1234567",
+      make: "Toyota",
+    });
+    expect(vehicle.name).toBe("Prius *******234567");
+    const body = reportInput({
+      vehicleId: vehicle.id,
+      title: `Scan ${VIN.toLowerCase()}`,
+      content: {
+        note: `seen on ${VIN.toLowerCase()}`,
+        vehicle: { chassis: { raw: "zvw30-1234567" }, frame_no: ["ZVW30-1234567"] },
+      },
+    });
+    const { auth, report } = await upload(app, a.tokens.accessToken, body);
+    expect(report.title).toBe("Scan ***********123456");
+    const link = await app.api.createShareLink(auth, report.id, {});
+    const text = JSON.stringify(await app.api.viewShared(link.token)).toUpperCase();
+    expect(text).not.toContain(VIN);
+    expect(text).not.toContain("1234567");
+    expect(JSON.stringify(app.repos.records.dump()).toUpperCase()).not.toContain(VIN);
+    expect(JSON.stringify(app.repos.records.dump())).not.toContain("1234567");
+  });
+
   it("unknown and malformed tokens look the same as revoked ones", async () => {
     const app = createTestApp();
     expect(await errorCode(app.api.viewShared(`sh_${"A".repeat(43)}`))).toBe("404 not_found");

@@ -41,8 +41,11 @@ export interface OtpVerifyResult {
  * - Codes: 6 digits from a CSPRNG; only HMAC(server OTP key, phone key, challenge id, code) is stored.
  * - A code expires after `otpTtlMs`, allows `otpMaxAttempts` guesses, and works once.
  * - Requesting a new code replaces the old one; requests are limited by cooldown, per phone and per IP.
- * - No user enumeration: requesting a code never looks at users, and verification answers the same
- *   `invalid_code` whether the number is registered, unknown, has no code, or the code is wrong.
+ * - No user enumeration or state leak: requesting a code never looks at users, and every verification
+ *   failure (wrong code, expired, attempts used up, no pending code, unknown number) is the same
+ *   `401 invalid_code`. Only the per-IP verify limit answers differently (429); it says nothing about
+ *   the number. Requesting a code does answer 429 during the resend cooldown: that tells a caller that a
+ *   code was sent to the number in the last minute, an accepted trade-off for SMS cost control.
  * - Logs carry no codes and no phone numbers.
  */
 export class OtpService {
@@ -110,7 +113,7 @@ export class OtpService {
     if (attempts === null) throw invalidCode();
     if (attempts > policy.otpMaxAttempts) {
       await challenges.consume(phoneKey, challenge.id);
-      throw new ApiError(401, "too_many_attempts");
+      throw invalidCode();
     }
 
     const matches = hashesEqual(this.codeHash(phoneKey, challenge.id, input.code), challenge.codeHash);

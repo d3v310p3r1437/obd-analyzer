@@ -40,38 +40,87 @@ export function protectVin(identifier: string, vinKey: Uint8Array): VinFields {
 /** A masked VIN as produced by `maskVin`: at least one '*' and at most 6 visible characters. */
 export const MASKED_VIN = /^\*{1,20}[A-Z0-9-]{0,6}$/;
 
-const VIN_TOKEN = /\b[A-HJ-NPR-Z0-9]{17}\b/g;
-const VIN_KEYS = new Set(["vin", "fullvin", "full_vin", "vinfull", "vin_full"]);
+/** True for a masked VIN that also hides at least half of its characters (as `maskVin` does). */
+export function isMaskedVin(value: string): boolean {
+  if (!MASKED_VIN.test(value)) return false;
+  const visible = value.replace(/^\*+/, "").length;
+  return visible * 2 <= value.length;
+}
+
+/** 17-character VIN-shaped token (ISO 3779 letters and digits), any case. */
+const VIN_TOKEN = /\b[A-HJ-NPR-Z0-9]{17}\b/gi;
+/** JDM chassis (frame) number such as "ZVW30-1234567": model code with letters and digits, then a serial. */
+const CHASSIS_TOKEN = /\b[A-Z0-9]{2,7}-\d{5,8}\b/gi;
+
+/**
+ * Keys whose whole value (at any depth) is treated as a vehicle identifier. Compared lower-case with
+ * '_', '-', '.' and spaces removed: vin, fullVin, vin_full, rawVin, vinNumber, chassis, chassis_no,
+ * chassisNumber, frame, frame_no, frameNumber, vehicleIdentifier, ...
+ */
+const VIN_KEY = /^(full|raw)?(vin|chassis|frame|vehicleidentifier)(no|num|number|full|raw|code)?$/;
+
+function isVinKey(key: string): boolean {
+  return VIN_KEY.test(key.toLowerCase().replace(/[\s._-]/g, ""));
+}
+
+function hasLetterAndDigit(text: string): boolean {
+  return /[A-Z]/.test(text) && /\d/.test(text);
+}
+
+/** Masks VIN-shaped and chassis-shaped tokens inside `text`; returns the text and how many were masked. */
+function maskTokens(text: string): { text: string; masked: number } {
+  let masked = 0;
+  const out = text
+    .replace(VIN_TOKEN, (token) => {
+      const upper = token.toUpperCase();
+      if (!hasLetterAndDigit(upper)) return token;
+      masked += 1;
+      return maskVin(upper);
+    })
+    .replace(CHASSIS_TOKEN, (token) => {
+      const upper = token.toUpperCase();
+      if (!hasLetterAndDigit(upper.slice(0, upper.indexOf("-")))) return token;
+      masked += 1;
+      return maskVin(upper);
+    });
+  return { text: out, masked };
+}
+
+/** Masks VIN- and chassis-shaped tokens in a free-text field (report title, vehicle name, notes). */
+export function scrubText(text: string): string;
+export function scrubText(text: string | null): string | null;
+export function scrubText(text: string | null): string | null {
+  return text === null ? null : maskTokens(text).text;
+}
 
 /**
  * Masks VIN-like values inside free-form report content before it is stored:
- * - any string value under a key named like "vin" (and `vin.full`),
- * - any 17-character VIN-shaped token (letters and digits) inside any string.
- * Returns the scrubbed copy and how many values were masked.
+ * - every string anywhere under a VIN-like key (`vin`, `chassis`, `frame_no`, ... at any depth) that looks
+ *   like a vehicle identifier is masked whole; other strings there are scanned for tokens,
+ * - any 17-character VIN-shaped token and any JDM chassis-shaped token inside any string, any case.
+ * Already masked values are kept. Returns the scrubbed copy and how many values were masked.
  */
 export function scrubVins<T>(value: T): { value: T; masked: number } {
   let masked = 0;
-  const maskToken = (text: string) =>
-    text.replace(VIN_TOKEN, (token) => {
-      if (!/[A-Z]/.test(token) || !/\d/.test(token)) return token;
-      masked += 1;
-      return maskVin(token);
-    });
-  const walk = (v: unknown, parentKey: string | null): unknown => {
-    if (typeof v === "string") return maskToken(v);
-    if (Array.isArray(v)) return v.map((item) => walk(item, parentKey));
+  const scrubString = (text: string, underVinKey: boolean): string => {
+    if (underVinKey && text.length > 0 && !isMaskedVin(text)) {
+      const normalized = normalizeVehicleIdentifier(text);
+      if (VEHICLE_IDENTIFIER.test(normalized) && /\d/.test(normalized)) {
+        masked += 1;
+        return maskVin(normalized);
+      }
+    }
+    const result = maskTokens(text);
+    masked += result.masked;
+    return result.text;
+  };
+  const walk = (v: unknown, underVinKey: boolean): unknown => {
+    if (typeof v === "string") return scrubString(v, underVinKey);
+    if (Array.isArray(v)) return v.map((item) => walk(item, underVinKey));
     if (v !== null && typeof v === "object") {
       const out: Record<string, unknown> = {};
       for (const [key, child] of Object.entries(v)) {
-        const lower = key.toLowerCase();
-        const vinKey = VIN_KEYS.has(lower) || (parentKey === "vin" && lower === "full");
-        let next: unknown;
-        if (vinKey && typeof child === "string" && child.length > 0 && !MASKED_VIN.test(child)) {
-          masked += 1;
-          next = maskVin(normalizeVehicleIdentifier(child));
-        } else {
-          next = walk(child, lower);
-        }
+        const next = walk(child, underVinKey || isVinKey(key));
         // defineProperty: a "__proto__" key from JSON.parse stays a plain data property.
         Object.defineProperty(out, key, {
           value: next,
@@ -84,5 +133,5 @@ export function scrubVins<T>(value: T): { value: T; masked: number } {
     }
     return v;
   };
-  return { value: walk(value, null) as T, masked };
+  return { value: walk(value, false) as T, masked };
 }

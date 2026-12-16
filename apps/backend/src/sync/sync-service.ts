@@ -13,6 +13,7 @@ import { ApiError, badRequest } from "../shared/errors.js";
 import type { Logger } from "../shared/logger.js";
 import { uuidSchema, versionSchema } from "../shared/schemas.js";
 import { reportInputSchema, toReportData } from "../reports/report-service.js";
+import { scrubText } from "../shared/vin.js";
 import {
   mergeVehicle,
   newVehicleData,
@@ -227,7 +228,9 @@ export class SyncService {
     const input = serviceNoteSchema.safeParse(c.data);
     if (!input.success) return rejected(c, "invalid_data");
     if (!(await this.liveVehicle(userId, input.data.vehicleId))) return rejected(c, "unknown_vehicle");
-    return this.finish(c, await store.write(userId, "serviceNote", c.id, c.baseVersion, input.data));
+    // Free text: VIN- and chassis-shaped tokens are masked before storing.
+    const data = { ...input.data, title: scrubText(input.data.title), notes: scrubText(input.data.notes) };
+    return this.finish(c, await store.write(userId, "serviceNote", c.id, c.baseVersion, data));
   }
 
   private async liveVehicle(userId: string, vehicleId: string | null): Promise<boolean> {

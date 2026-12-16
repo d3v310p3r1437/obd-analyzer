@@ -157,6 +157,25 @@ describe("sync", () => {
     ).toBe("400 duplicate_change");
   });
 
+  it("masks VINs and chassis numbers in vehicle names and service notes", async () => {
+    const app = createTestApp();
+    const { userId } = await login(app, PHONE_A);
+    const { results } = await app.services.sync.push(userId, [
+      change({ kind: "vehicle", id: uuid(1), data: { name: `Car ${VIN.toLowerCase()}` } }),
+      change({
+        kind: "serviceNote",
+        id: uuid(2),
+        data: { ...note(uuid(1), `Oil ${VIN}`), notes: "frame zvw30-1234567 checked" },
+      }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["applied", "applied"]);
+    const text = JSON.stringify(await app.services.sync.pull(userId, pull));
+    expect(text.toUpperCase()).not.toContain(VIN);
+    expect(text).not.toContain("1234567");
+    expect(text).toContain("Oil ***********123456");
+    expect(text).toContain("frame *******234567 checked");
+  });
+
   it("is strictly per user", async () => {
     const app = createTestApp();
     const a = await login(app, PHONE_A);
