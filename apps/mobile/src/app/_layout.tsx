@@ -28,6 +28,7 @@ export default function RootLayout() {
           <Stack.Screen name="connect" options={{ presentation: "modal" }} />
           <Stack.Screen name="clear-dtcs" options={{ presentation: "modal" }} />
           <Stack.Screen name="prepurchase" />
+          <Stack.Screen name="hybrid-battery" />
           <Stack.Screen name="recordings" options={{ presentation: "modal" }} />
           <Stack.Screen name="share-qr" options={{ presentation: "modal" }} />
         </Stack>

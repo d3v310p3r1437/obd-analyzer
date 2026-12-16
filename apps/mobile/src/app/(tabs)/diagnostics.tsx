@@ -25,6 +25,13 @@ export default function DiagnosticsScreen() {
           <Label muted>{t("diagnostics.notConnected")}</Label>
           <Button title={t("diagnostics.connect")} onPress={() => router.push("/connect")} />
         </Card>
+        <Card>
+          <Label variant="heading">{t("hybrid.title")}</Label>
+          <Label variant="caption" muted>
+            {t("hybrid.intro")}
+          </Label>
+          <Button title={t("hybrid.open")} onPress={() => router.push("/hybrid-battery")} />
+        </Card>
       </Screen>
     );
   }
@@ -91,6 +98,13 @@ export default function DiagnosticsScreen() {
           <Button title={t("prepurchase.open")} onPress={() => router.push("/prepurchase")} />
         </Card>
       )}
+      <Card>
+        <Label variant="heading">{t("hybrid.title")}</Label>
+        <Label variant="caption" muted>
+          {t("hybrid.intro")}
+        </Label>
+        <Button title={t("hybrid.open")} onPress={() => router.push("/hybrid-battery")} />
+      </Card>
       <Button
         title={t("diagnostics.disconnect")}
         onPress={() => void connectionStore.getState().disconnect()}

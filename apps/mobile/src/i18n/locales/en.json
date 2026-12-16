@@ -247,7 +247,7 @@
       "recent_clear": "A seller may clear codes just before a sale to hide problems.",
       "odometer": "Compares the mileage stored in different modules, where the car reports it.",
       "monitor_tests": "Measured values of the car's own tests against their limits.",
-      "hybrid_battery": "Not checked yet (coming in a later version)."
+      "hybrid_battery": "Checks the block voltage spread when the vehicle's verified profile has battery data. No such profile exists yet."
     },
     "parkedNote": "Keep the car parked with the ignition on during the check. It takes about a minute.",
     "disclaimer": "This check is an estimate from data read over OBD. It does not replace an inspection by a mechanic: bodywork, accident damage, brakes, tyres, suspension and many faults cannot be seen this way.",
@@ -260,6 +260,7 @@
       "scan": "Reading trouble codes, readiness and counters",
       "odometer": "Reading odometers",
       "monitor_tests": "Reading on-board test results",
+      "hybrid_battery": "Reading the hybrid battery",
       "assess": "Calculating the score"
     },
     "scoreValue": "{{score}} / 100",
@@ -312,7 +313,8 @@
       "read_failed": "could not be read",
       "single_source": "only one source, nothing to compare",
       "not_implemented": "not available yet",
-      "partial": "partly read"
+      "partial": "partly read",
+      "no_profile": "no profile for this vehicle"
     },
     "odometerTitle": "Odometer readings",
     "odometerSource": {
@@ -329,6 +331,71 @@
       "not_connected": "No adapter connected.",
       "failed": "The check could not be completed. Please try again."
     }
+  },
+  "hybrid": {
+    "title": "Hybrid battery",
+    "open": "View hybrid battery",
+    "intro": "Estimates the health of the high-voltage battery by comparing each block's voltage, the spread between blocks, internal resistance and temperatures.",
+    "vehicleTitle": "This vehicle",
+    "noProfile": "There is no verified hybrid battery profile for this vehicle yet, so nothing is read from it. Demo data is shown below.",
+    "notConnected": "No adapter connected. Demo data is shown below.",
+    "demoTitle": "Demo data",
+    "demoNote": "These values are made up, not read from a vehicle.",
+    "demo": {
+      "healthy": "Healthy",
+      "one_weak_block": "1 weak block",
+      "worn_under_load": "Worn"
+    },
+    "healthValue": "Health ≈ {{percent}}%",
+    "noScore": "Not enough data to judge",
+    "band": {
+      "good": "Good",
+      "fair": "Fair: have it checked in detail",
+      "poor": "Poor: may need repair",
+      "bad": "Bad: several weak blocks",
+      "insufficient_data": "Not enough data to judge"
+    },
+    "confidence": "Confidence",
+    "condition": {
+      "rest": "measured at rest",
+      "load": "measured under load",
+      "unknown": "measuring conditions unknown"
+    },
+    "estimateNote": "This is an estimate based on how evenly the blocks behave, not a capacity (Ah) measurement. Thresholds are experimental.",
+    "statsTitle": "Summary",
+    "stats": {
+      "blocks": "Blocks: {{count}}",
+      "total": "Total voltage: {{value}} V",
+      "range": "Lowest / highest: {{min}} V / {{max}} V",
+      "spread": "Spread: {{value}} V (normal ≤ {{limit}} V)",
+      "resistance": "Internal resistance: median {{median}} mΩ, highest {{max}} mΩ",
+      "temperature": "Temperature: {{min}}–{{max}} °C"
+    },
+    "blocksTitle": "Block voltages",
+    "blocksNote": "The axis does not start at zero so small differences show. The sign is the difference from the median block.",
+    "block": "Block {{index}}",
+    "blockStatus": {
+      "ok": "normal",
+      "weak": "weak",
+      "high": "higher than the others",
+      "invalid": "invalid value"
+    },
+    "findingsTitle": "Findings",
+    "noFindings": "No warning signs found.",
+    "findings": {
+      "block_spread_high": "Block voltage spread is {{spreadV}} V ({{minV}}–{{maxV}} V); normal is ≤ {{limitV}} V.",
+      "weak_blocks": "Weak blocks: {{blocks}} (more than {{deltaV}} V below the median).",
+      "high_blocks": "Blocks higher than the others: {{blocks}}.",
+      "resistance_spread_high": "Internal resistance is uneven: the highest is {{ratio}}× the median ({{maxMohm}} mΩ). Blocks: {{blocks}}.",
+      "temperature_spread_high": "Battery sensors differ by {{spreadC}} °C. The cooling fan or its filter may be blocked.",
+      "temperature_high": "Battery temperature is high: {{maxC}} °C.",
+      "block_count_mismatch": "The profile expects {{expected}} blocks, {{actual}} values were read.",
+      "invalid_values": "Blocks with invalid or impossible values: {{blocks}}. They were left out.",
+      "conditions_unknown": "No current reading, so it is unknown whether this was measured at rest or under load.",
+      "soc_out_of_range": "State of charge is {{socPercent}}%. Outside 40–80% the block spread can look different from reality.",
+      "unverified_profile": "The data comes from an unverified (experimental) profile or demo data."
+    },
+    "disclaimer": "This analysis does not replace a mechanic's inspection or a battery load test. Do not open the battery case yourself: the high voltage can kill."
   },
   "engineering": {
     "title": "Mechanic tools",

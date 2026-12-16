@@ -37,7 +37,7 @@ const ecuTests = (records: [mid: number, tid: number, value: number, min: number
     },
   ] satisfies EcuMonitorTests[];
 
-/** A healthy vehicle with every area checked except the hybrid battery (P2-04). */
+/** A healthy vehicle with every area checked except the hybrid battery (no profile). */
 const CLEAN: PrePurchaseInput = {
   dtcs: {
     stored: [{ ecu: "7E8", dtcs: [] }],
@@ -62,7 +62,7 @@ describe("assessPrePurchase: clean vehicle", () => {
       area: "hybrid_battery",
       status: "not_checked",
       partial: false,
-      reason: "not_implemented",
+      reason: "no_profile",
     });
     expect(a.coverage).toBe(0.91); // 10 of 11
     expect(a.confidence).toBe("high");

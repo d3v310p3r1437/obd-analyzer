@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DiagnosticSession,
+  HYBRID_DEMO_READINGS,
   TransportAbortError,
   runPrePurchaseCheck,
   utf8Encode,
@@ -141,6 +142,58 @@ describe("runPrePurchaseCheck", () => {
     const res = await runPrePurchaseCheck(s, { hybridBattery: "not_applicable" });
     expect(res.assessment.notChecked).toEqual([]);
     expect(res.assessment.coverage).toBe(1);
+  });
+
+  it("reads and analyzes the hybrid battery through the reader", async () => {
+    const { s } = session();
+    const steps: PrePurchaseStep[] = [];
+    const res = await runPrePurchaseCheck(s, {
+      onProgress: (st) => steps.push(st),
+      hybridBatteryReader: { read: () => Promise.resolve(HYBRID_DEMO_READINGS.one_weak_block) },
+    });
+    expect(steps).toEqual(["scan", "odometer", "monitor_tests", "hybrid_battery", "assess"]);
+    expect(res.hybridBattery?.blocks.find((b) => b.index === 7)?.status).toBe("weak");
+    const check = res.assessment.checks.find((c) => c.area === "hybrid_battery");
+    // Demo data is unverified: checked, but counts as partial.
+    expect(check).toMatchObject({ status: "issue", partial: true });
+    expect(res.assessment.findings.map((f) => f.id)).toContain("hybrid_battery_weak");
+  });
+
+  it("an unanswered or failing hybrid reader leaves the area not checked", async () => {
+    const quiet = await runPrePurchaseCheck(session().s, {
+      hybridBatteryReader: { read: () => Promise.resolve(null) },
+    });
+    expect(quiet.hybridBattery).toBeNull();
+    expect(quiet.assessment.notChecked).toEqual(["hybrid_battery"]);
+
+    const failing = await runPrePurchaseCheck(session().s, {
+      hybridBatteryReader: { read: () => Promise.reject(new Error("NO DATA")) },
+    });
+    expect(failing.errors.map((e) => e.step)).toEqual(["hybrid_battery"]);
+    expect(failing.assessment.notChecked).toEqual(["hybrid_battery"]);
+
+    const empty = await runPrePurchaseCheck(session().s, {
+      hybridBatteryReader: {
+        read: () => Promise.resolve({ blockVoltages: [15.6], verified: true, source: "test" }),
+      },
+    });
+    expect(empty.hybridBattery?.band).toBe("insufficient_data");
+    expect(empty.assessment.checks.find((c) => c.area === "hybrid_battery")?.reason).toBe("no_data");
+  });
+
+  it("a direct hybrid input wins over the reader", async () => {
+    let called = false;
+    const res = await runPrePurchaseCheck(session().s, {
+      hybridBattery: "not_applicable",
+      hybridBatteryReader: {
+        read: () => {
+          called = true;
+          return Promise.resolve(null);
+        },
+      },
+    });
+    expect(called).toBe(false);
+    expect(res.assessment.notChecked).toEqual([]);
   });
 
   it("stops on abort", async () => {

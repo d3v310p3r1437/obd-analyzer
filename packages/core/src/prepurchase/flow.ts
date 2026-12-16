@@ -3,6 +3,12 @@
 // the app gates every request on the user's ignition-on confirmation.
 
 import { ElmError } from "../elm/errors.js";
+import {
+  analyzeHybridBattery,
+  hybridPrePurchaseInput,
+  type HybridBatteryAnalysis,
+  type HybridBatteryReading,
+} from "../hybrid/battery.js";
 import type { DecodedPid } from "../obd2/pids.js";
 import type { MonitorTestsReport, StepError, VehicleScan } from "../session/session.js";
 import { TransportAbortError } from "../transport/errors.js";
@@ -41,9 +47,23 @@ export interface OdometerReader {
   read(opts: { signal?: AbortSignalLike }): Promise<number | null>;
 }
 
-export type PrePurchaseStep = "scan" | "odometer" | "monitor_tests" | "assess";
+/**
+ * Reads the HV battery snapshot from vehicle-profile signals (P2-04), e.g. Toyota 0x21 block
+ * voltages. `read` must only send read-only requests; null = the battery ECU did not answer.
+ */
+export interface HybridBatteryReader {
+  read(opts: { signal?: AbortSignalLike }): Promise<HybridBatteryReading | null>;
+}
 
-export const PREPURCHASE_STEPS: readonly PrePurchaseStep[] = ["scan", "odometer", "monitor_tests", "assess"];
+export type PrePurchaseStep = "scan" | "odometer" | "monitor_tests" | "hybrid_battery" | "assess";
+
+export const PREPURCHASE_STEPS: readonly PrePurchaseStep[] = [
+  "scan",
+  "odometer",
+  "monitor_tests",
+  "hybrid_battery",
+  "assess",
+];
 
 export interface PrePurchaseOptions {
   signal?: AbortSignalLike;
@@ -52,8 +72,13 @@ export interface PrePurchaseOptions {
   odometerReaders?: OdometerReader[];
   /** Default true. */
   readMonitorTests?: boolean;
-  /** Result of the hybrid battery analysis (P2-04) when available. */
+  /**
+   * Hybrid battery input given directly ("not_applicable" for a known non-hybrid). Takes precedence
+   * over `hybridBatteryReader`.
+   */
   hybridBattery?: HybridBatteryInput | "not_applicable";
+  /** Reads and analyzes the HV battery (P2-04) when the vehicle's profile has the signals. */
+  hybridBatteryReader?: HybridBatteryReader;
   thresholds?: Partial<PrePurchaseThresholds>;
 }
 
@@ -62,6 +87,8 @@ export interface PrePurchaseReport {
   odometers: OdometerReading[];
   /** null when Mode 06 was not read. */
   monitorTests: MonitorTestsReport | null;
+  /** null when no hybrid reader ran or the battery ECU did not answer. */
+  hybridBattery: HybridBatteryAnalysis | null;
   assessment: PrePurchaseAssessment;
   /** Every failed step (scan, odometer sources, Mode 06); the other steps still ran. */
   errors: StepError[];
@@ -152,6 +179,24 @@ export async function runPrePurchaseCheck(
     }
   }
 
+  let hybridBattery: HybridBatteryAnalysis | null = null;
+  let hybridInput = options.hybridBattery;
+  if (hybridInput === undefined && options.hybridBatteryReader) {
+    throwIfAborted();
+    options.onProgress?.("hybrid_battery");
+    try {
+      const reading = await options.hybridBatteryReader.read(sig);
+      if (reading !== null) {
+        hybridBattery = analyzeHybridBattery(reading);
+        // Not enough valid blocks: listed as "not checked — no data", never as healthy.
+        hybridInput = hybridPrePurchaseInput(hybridBattery) ?? { healthPercent: Number.NaN, verified: false };
+      }
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      errors.push(stepError("hybrid_battery", e));
+    }
+  }
+
   throwIfAborted();
   options.onProgress?.("assess");
   const primary = scan.ecus[0];
@@ -166,10 +211,10 @@ export async function runPrePurchaseCheck(
       distanceWithMilKm: scan.counters.distanceWithMilKm,
       odometers,
       monitorTests: mode06Read && monitorTests ? monitorTests.ecus : undefined,
-      hybridBattery: options.hybridBattery,
+      hybridBattery: hybridInput,
     },
     options.thresholds,
   );
 
-  return { scan, odometers, monitorTests, assessment, errors };
+  return { scan, odometers, monitorTests, hybridBattery, assessment, errors };
 }

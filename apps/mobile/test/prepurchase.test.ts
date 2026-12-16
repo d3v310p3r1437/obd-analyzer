@@ -56,6 +56,7 @@ const REPORT: PrePurchaseReport = {
   scan: SCAN,
   odometers: ODOMETERS,
   monitorTests: null,
+  hybridBattery: null,
   assessment: assessPrePurchase({
     dtcs: SCAN.dtcs,
     readiness: READINESS,
@@ -123,7 +124,7 @@ describe("format helpers", () => {
 
   it("describes checks with their reason", () => {
     const hybrid = REPORT.assessment.checks.find((c) => c.area === "hybrid_battery")!;
-    expect(checkText(hybrid, tEn)).toBe("Not checked — not available yet");
+    expect(checkText(hybrid, tEn)).toBe("Not checked — no profile for this vehicle");
     const dtcs = REPORT.assessment.checks.find((c) => c.area === "dtcs")!;
     expect(checkText(dtcs, tEn)).toBe("Warning signs");
   });
@@ -160,7 +161,7 @@ describe("pre-purchase PDF report", () => {
       `${a.score} / 100`,
       mn.prepurchase.band[a.band],
       mn.prepurchase.areas.hybrid_battery,
-      mn.prepurchase.reasons.not_implemented,
+      mn.prepurchase.reasons.no_profile,
       mn.prepurchase.odometerTitle,
       "80000 км",
       mn.prepurchase.disclaimer,
