@@ -48,7 +48,7 @@ export default function HybridBatteryScreen() {
         <Label variant="caption" muted>
           {t("hybrid.demoNote")}
         </Label>
-        <Segmented
+        <Segmented<HybridDemoId>
           value={demo}
           options={DEMO_IDS.map((id) => ({ value: id, label: t(`hybrid.demo.${id}`) }))}
           onChange={setDemo}
