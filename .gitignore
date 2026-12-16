@@ -13,6 +13,11 @@ __pycache__/
 .env.*
 obd-assistant.zip
 firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+firmware/test/host/build/
 
 # Expo
 .expo/

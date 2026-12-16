@@ -77,3 +77,23 @@ jobs:
       - run: pip install "cryptography==44.*"
       - run: python docs/specs/test-vectors/gen/gen_vectors.py
       - run: git diff --exit-code docs/specs/test-vectors
+
+  firmware-host:
+    # Unit tests for the hardware-free firmware code (Unity + CTest, ASan/UBSan, -Werror).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S firmware/test/host -B firmware/test/host/build
+      - run: cmake --build firmware/test/host/build
+      - run: ctest --test-dir firmware/test/host/build --output-on-failure
+
+  firmware-build:
+    # ESP-IDF build for the ESP32-S3 target (idf.py build).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.1
+          target: esp32s3
+          path: firmware

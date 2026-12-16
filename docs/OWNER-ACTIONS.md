@@ -30,6 +30,10 @@
   (баталгаажуулах). Сонголт: (1) CLAUDE.md дүрэм 5-д үл хамаарал нэмж libsodium/Monocypher ашиглах;
   (2) MQTT гарын үсгийг ECDSA P-256 болгох (spec, вектор, TS кодыг өөрчилнө).
 
+- [ ] **P3-02 firmware-ийн командын whitelist** — `firmware/components/cmd/` (компайл хийгдсэн 8 команд, SMS/MQTT
+  кодыг яг таг, том жижиг үсгийг ялгаж таних; бие/мотор руу нөлөөлөх бүх команд `requires_standstill`) болон
+  `firmware/components/crypto/` (P3-05 хүртэл бүх функц "fail closed": MAC шалгалт хэзээ ч амжилттай болохгүй).
+
 ## 2. Утсан дээрх туршилт (блок) — P1-ийг бодитоор шалгах
 
 Одоогоор бүх зүйлийг тест, симулятор, Metro bundle-аар л шалгасан. Утсан дээр нэг ч удаа ажиллуулаагүй.
@@ -131,6 +135,15 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
 - [ ] P2-10 — засварын газруудын туршилт
 - [ ] P3-01, P3-08, P3-09 — dev board, PCB, талбайн туршилт
 - [ ] P4-03, P4-04, P4-06 — body командын судалгаа, remote-start модуль, гадны pentest
+
+- [ ] **Firmware release-ийн аюулгүй байдлын тохиргоо** (P3-02-оос; production төхөөрөмжөөс өмнө **(блок)**) —
+  Secure Boot v2 гарын үсгийн түлхүүр болон OTA гарын үсгийн түлхүүрийг offline үүсгэж хадгалах (CI-д биш),
+  flash encryption ба NVS encryption-ийг release горимд асаах, anti-rollback (eFuse secure version), JTAG унтраах.
+  Эдгээр нь eFuse-ийг буцаах боломжгүйгээр шатаадаг тул dev board дээр туршихаас өмнө шийдэх.
+  `firmware/sdkconfig.defaults`-д санаатайгаар асаагаагүй.
+- [ ] **Firmware-ийн босго утгыг bench дээр шалгах** (P3-01/P3-08) — батарейн хүчдэлийн хил 13.2/12.2/11.8 V
+  (`components/power`), LIS2DH12-ийн босгын алхам 16/32/62/186 mg (`components/imu`, datasheet-ээс),
+  8 MB flash-ийн A/B хуваалт (`firmware/partitions.csv`, слот бүр 3 MB).
 
 ## Шийдвэрлэсэн
 
