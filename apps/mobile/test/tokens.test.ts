@@ -14,6 +14,12 @@ describe("design tokens", () => {
     }
   });
 
+  it("QR codes are dark on light in both themes", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      expect(contrastRatio(colors[scheme].qrDark, colors[scheme].qrLight)).toBeCloseTo(21, 5);
+    }
+  });
+
   it("maps DTC severity 0..3 to distinct colors", () => {
     const s = [0, 1, 2, 3].map((n) => severityColor(n, "light"));
     expect(new Set(s).size).toBe(4);

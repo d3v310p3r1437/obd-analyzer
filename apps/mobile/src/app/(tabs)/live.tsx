@@ -2,12 +2,14 @@ import { PID_DEFINITIONS } from "@obda/core";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, Switch, View } from "react-native";
+import { EngineeringLinks, EngineeringLive } from "../../components/EngineeringLive";
 import { LineChart } from "../../components/LineChart";
 import { Button, Card, Label, Screen, Segmented } from "../../components/ui";
 import { useConnection } from "../../connection";
 import { localized } from "../../dtc/dtc-store";
 import { HZ_OPTIONS, MAX_SELECTED, type Hz } from "../../live/live-store";
 import { liveStore, useLive } from "../../live";
+import { useSettings } from "../../store/settings";
 import { useTheme } from "../../theme/useTheme";
 
 const MAX_CHARTS = 4;
@@ -31,6 +33,7 @@ export default function LiveScreen() {
   const series = useLive((s) => s.series);
   const recordingId = useLive((s) => s.recordingId);
   const recordedCount = useLive((s) => s.recordedCount);
+  const engineerMode = useSettings((s) => s.engineerMode);
   const store = liveStore.getState();
 
   useEffect(() => {
@@ -44,6 +47,7 @@ export default function LiveScreen() {
         <Card>
           <Label muted>{t("live.notConnected")}</Label>
         </Card>
+        {engineerMode && <EngineeringLinks />}
       </Screen>
     );
   }
@@ -134,14 +138,21 @@ export default function LiveScreen() {
         </Label>
       ))}
 
-      {charts.map(([key, s]) => {
-        const pid = Number(key.split(":")[1]);
-        return (
-          <Card key={key}>
-            <LineChart title={pidName(pid, i18n.language)} series={s} />
-          </Card>
-        );
-      })}
+      {engineerMode ? (
+        <>
+          {Object.keys(series).length > 0 && <EngineeringLive series={series} />}
+          <EngineeringLinks />
+        </>
+      ) : (
+        charts.map(([key, s]) => {
+          const pid = Number(key.split(":")[1]);
+          return (
+            <Card key={key}>
+              <LineChart title={pidName(pid, i18n.language)} series={s} />
+            </Card>
+          );
+        })
+      )}
     </Screen>
   );
 }

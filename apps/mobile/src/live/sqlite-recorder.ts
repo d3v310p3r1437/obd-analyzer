@@ -10,7 +10,8 @@ export interface SqlExecutor {
   withTransactionAsync(task: () => Promise<void>): Promise<void>;
 }
 
-const SCHEMA = `
+/** Idempotent schema of the live-data recordings (shared with the recording library). */
+export const RECORDINGS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS recordings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   vehicle_id TEXT,
@@ -33,7 +34,7 @@ CREATE INDEX IF NOT EXISTS samples_by_recording ON samples (recording_id, t);
 /** Live-data recordings in SQLite. Stores the garage vehicle id, never the VIN (CLAUDE.md rule 6). */
 export function createSqliteRecorder(db: SqlExecutor): Recorder {
   let ready: Promise<void> | null = null;
-  const ensureSchema = () => (ready ??= db.execAsync(SCHEMA));
+  const ensureSchema = () => (ready ??= db.execAsync(RECORDINGS_SCHEMA));
 
   return {
     async start({ vehicleId, pids, hz, startedAt }) {
