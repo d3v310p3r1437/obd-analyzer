@@ -322,8 +322,16 @@ describe("assessPrePurchase: unknown inputs never count as good", () => {
     });
     expect(partial({ ...CLEAN, dtcs: { ...CLEAN.dtcs!, pending: [] } }).partial).toBe(true);
     expect(
-      partial({ ...CLEAN, dtcs: { ...CLEAN.dtcs!, stored: [{ ecu: "7E8", dtcs: [], error: "bad length" }] } })
-        .partial,
+      partial({
+        ...CLEAN,
+        dtcs: {
+          ...CLEAN.dtcs!,
+          stored: [
+            { ecu: "7E8", dtcs: [] },
+            { ecu: "7E9", dtcs: [], error: "bad length" },
+          ],
+        },
+      }).partial,
     ).toBe(true);
     expect(partial(CLEAN).partial).toBe(false);
   });
