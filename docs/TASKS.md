@@ -114,14 +114,14 @@
 - [ ] P3-03 Power state machine (PLAN §5.2) + гал асаалт илрүүлэх
 - [ ] P3-04 Modem driver: бүртгэл, APN, LTE↔2G, MQTT/TLS, SMS, RI сэрэлт
 - [~] P3-05 C хэл дээрх протоколын хэрэгжүүлэлт — `test-vectors`-оор тэнцэх (host test) `SECURITY-REVIEW`
-  *Тэмдэглэл:* `firmware/components/cmd/` (SMS verify/reply, MQTT envelope, strict JSON + canonical) ба `crypto/` (mbedTLS: HMAC, HKDF, тогтмол хугацааны харьцуулалт). SMS ба reply векторууд бүгд тэнцэнэ. MQTT: mbedTLS 3.6-д Ed25519 байхгүй тул төхөөрөмж дээр бүх MQTT команд fail-closed (`BAD_SIGNATURE`); host тест зөвхөн тестэд OpenSSL Ed25519-өөр векторуудыг тулгана. Ed25519 шийдвэр, хүний SECURITY-REVIEW, `cmd_id` cache — `OWNER-ACTIONS.md §1`.
+  *Тэмдэглэл:* `firmware/components/cmd/` (SMS verify/reply, MQTT envelope, strict JSON + canonical) ба `crypto/` (mbedTLS: HMAC, HKDF, тогтмол хугацааны харьцуулалт). SMS ба reply векторууд бүгд тэнцэнэ. MQTT: mbedTLS 3.6-д Ed25519 байхгүй тул гарын үсгийг ECDSA P-256 болгосон (spec §6 дүгнэлт 10; TS, вектор, firmware зэрэг), бүх MQTT вектор firmware-ийн mbedTLS шалгагчаар тэнцэнэ. Хүний SECURITY-REVIEW, `cmd_id` cache — `OWNER-ACTIONS.md §1`.
 - [ ] P3-06 Backend: device provisioning, EMQX mTLS, telemetry → Timescale, alerts
 - [ ] P3-07 Апп: төхөөрөмж холбох (BLE provisioning), газрын зураг, сэрэмжлүүлэг
 - [!] P3-08 PCB rev A (КиКад), эрчим хүчний хэмжилт, 30 хоногийн bench туршилт
 - [!] P3-09 Талбайн туршилт (хот/аймаг/хөдөө)
 
 ## P4 — Удирдлага (12+ долоо хоног)
-- [ ] P4-01 Command service production (Ed25519 KMS, аудит, rate limit)
+- [ ] P4-01 Command service production (P-256 KMS, аудит, rate limit)
 - [ ] P4-02 Firmware whitelist + interlock-ууд (SECURITY §2) — bench дээр
 - [!] P4-03 2–3 загварт body командын судалгаа (bench/trace) → `verified`
 - [!] P4-04 Remote-start модулийн сонголт, суурилуулах түнш, trigger интеграц

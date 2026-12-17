@@ -1,20 +1,17 @@
 /*
  * MQTT command envelope (docs/specs/command-protocol.md sections 4 and 6). SECURITY-REVIEW.
  *
- *   {"payload": {...}, "sig": "<base64url Ed25519 over canonical_json(payload)>"}
+ *   {"payload": {...}, "sig": "<base64url ECDSA P-256 r||s over canonical_json(payload)>"}
  *
  * Checks, in the same order and with the same outcome codes as packages/protocol verifyCommand
  * and docs/specs/test-vectors/mqtt-v1.json:
  *   FORMAT        not JSON, not exactly {payload, sig}, sig not 64 canonical base64url bytes,
  *                 payload outside the canonical JSON domain, or over the device limits below
- *   BAD_SIGNATURE strict Ed25519 against every pinned server key failed
+ *   BAD_SIGNATURE strict P-256 (low-S) against every pinned server key failed
  *   SCHEMA        payload is not exactly the v1 command schema
  *   WRONG_DEVICE  payload.device_id is another device
  *   REPLAY        ctr <= last accepted server counter (QoS1 redelivery: look up cmd_id, resend)
  *   EXPIRED       trusted clock and now > expires_at
- *
- * Until the owner picks an Ed25519 implementation the firmware build's verifier always fails,
- * so every envelope ends at BAD_SIGNATURE (fail closed).
  *
  * Device limits (the TS library has none; a signed command from our own server stays far below):
  * envelope <= OBDA_MQTT_MAX_LEN bytes and <= OBDA_MQTT_MAX_NODES JSON values, nesting depth <= 4
@@ -56,7 +53,7 @@ typedef enum {
 const char *obda_mqtt_result_name(obda_mqtt_result_t result);
 
 typedef struct {
-    const uint8_t (*server_pks)[OBDA_CRYPTO_ED25519_PK_LEN]; /* pinned keys, 1..OBDA_MQTT_MAX_SERVER_KEYS */
+    const uint8_t (*server_pks)[OBDA_CRYPTO_P256_PK_LEN]; /* pinned keys, 1..OBDA_MQTT_MAX_SERVER_KEYS */
     size_t server_pk_count;
     const char *device_id; /* NUL-terminated */
     uint32_t last_ctr;     /* last accepted server counter for this device */

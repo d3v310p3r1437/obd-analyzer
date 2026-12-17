@@ -1,6 +1,6 @@
 /*
  * Strict JSON parser and canonical JSON writer for MQTT commands (command-protocol.md section 4
- * and section 6 item 6). SECURITY-REVIEW: the canonical bytes are what the Ed25519 signature
+ * and section 6 item 6). SECURITY-REVIEW: the canonical bytes are what the P-256 signature
  * covers, so they must be byte-identical to packages/protocol canonicalJson.
  *
  * No heap: the caller owns the node array and the string buffer. The parser is stricter than

@@ -1,25 +1,24 @@
 /*
  * MQTT command envelopes against docs/specs/test-vectors/mqtt-v1.json.
  *
- * This test links support/ed25519_openssl_testonly.c in place of the firmware's Ed25519
- * (which fails closed until the owner decision), so it proves everything around the signature:
- * envelope format, canonical bytes, schema, device, counter and expiry, in the spec's order.
+ * Every vector runs through the firmware's own ECDSA P-256 verifier (mbedTLS): envelope format,
+ * canonical bytes, signature, schema, device, counter and expiry, in the spec's order.
+ * support/p256_sign_testonly.c signs extra envelopes that the file does not have.
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "obda_b64url.h"
 #include "obda_mqtt_cmd.h"
+#include "p256_sign_testonly.h"
 #include "unity.h"
 #include "vectors.h"
-
-int test_ed25519_sign(const uint8_t seed[32], const uint8_t *msg, size_t msg_len, uint8_t sig[64]);
 
 void setUp(void) {}
 void tearDown(void) {}
 
 static vec_file_t g_v;
-static uint8_t g_pks[2][32]; /* [0] server key, [1] the other test key */
+static uint8_t g_pks[2][OBDA_CRYPTO_P256_PK_LEN]; /* [0] server key, [1] the other test key */
 static uint8_t g_sk[32];
 static obda_mqtt_workspace_t g_ws;
 static char g_text[2048];
@@ -27,14 +26,16 @@ static char g_text[2048];
 static void load(void)
 {
     vec_load(&g_v, "mqtt-v1.json");
-    TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_v, 0u, "server_pk_hex", g_pks[0], 32u));
-    TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_v, 0u, "other_pk_hex", g_pks[1], 32u));
+    TEST_ASSERT_EQUAL_UINT(OBDA_CRYPTO_P256_PK_LEN,
+                           vec_hex(&g_v, 0u, "server_pk_hex", g_pks[0], OBDA_CRYPTO_P256_PK_LEN));
+    TEST_ASSERT_EQUAL_UINT(OBDA_CRYPTO_P256_PK_LEN,
+                           vec_hex(&g_v, 0u, "other_pk_hex", g_pks[1], OBDA_CRYPTO_P256_PK_LEN));
     TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_v, 0u, "server_sk_hex", g_sk, 32u));
 }
 
 static obda_mqtt_verify_ctx_t ctx_for(const char *device_id, uint32_t last_ctr, bool trusted, uint32_t now)
 {
-    obda_mqtt_verify_ctx_t ctx = {(const uint8_t(*)[32])g_pks, 1u, device_id, last_ctr, trusted, now};
+    obda_mqtt_verify_ctx_t ctx = {(const uint8_t(*)[OBDA_CRYPTO_P256_PK_LEN])g_pks, 1u, device_id, last_ctr, trusted, now};
     return ctx;
 }
 
@@ -61,7 +62,7 @@ static size_t sign_envelope(const char *payload)
 {
     uint8_t sig[64];
     char sig_text[90];
-    TEST_ASSERT_EQUAL_INT(1, test_ed25519_sign(g_sk, (const uint8_t *)payload, strlen(payload), sig));
+    TEST_ASSERT_EQUAL_INT(1, test_p256_sign(g_sk, (const uint8_t *)payload, strlen(payload), sig));
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_b64url_encode(sig, sizeof sig, sig_text, sizeof sig_text, NULL));
     int n = snprintf(g_text, sizeof g_text, "{\"sig\":\"%s\",\"payload\":%s}", sig_text, payload);
     TEST_ASSERT_TRUE(n > 0 && (size_t)n < sizeof g_text);
@@ -90,6 +91,17 @@ static void test_signed_vectors_verify(void)
         TEST_ASSERT_EQUAL_UINT32((uint32_t)vec_int(&g_v, payload, "ctr"), cmd.ctr);
         TEST_ASSERT_EQUAL_UINT32((uint32_t)vec_int(&g_v, payload, "issued_at"), cmd.issued_at);
         TEST_ASSERT_EQUAL_UINT32((uint32_t)vec_int(&g_v, payload, "expires_at"), cmd.expires_at);
+        /* The test signer (mbedTLS, RFC 6979, low-S) reproduces the reference signature. */
+        char canonical[512];
+        char sig_text[90];
+        uint8_t sig[64];
+        vec_cstr(&g_v, c, "canonical", canonical, sizeof canonical);
+        TEST_ASSERT_EQUAL_INT(1, test_p256_sign(g_sk, (const uint8_t *)canonical, strlen(canonical), sig));
+        TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_b64url_encode(sig, sizeof sig, sig_text, sizeof sig_text, NULL));
+        size_t ref_len;
+        const char *ref = vec_str(&g_v, c, "sig", &ref_len);
+        TEST_ASSERT_EQUAL_UINT(ref_len, strlen(sig_text));
+        TEST_ASSERT_EQUAL_MEMORY(ref, sig_text, ref_len);
         seen++;
     }
     TEST_ASSERT_EQUAL_UINT(3u, seen);
@@ -147,7 +159,7 @@ static void test_negative_vectors(void)
         }
         seen++;
     }
-    TEST_ASSERT_EQUAL_UINT(20u, seen);
+    TEST_ASSERT_EQUAL_UINT(24u, seen);
     vec_free(&g_v);
 }
 
@@ -157,10 +169,10 @@ static void test_key_rotation_two_pinned_keys(void)
     uint32_t list = vec_get(&g_v, 0u, "vectors");
     size_t len = envelope_of(g_v.doc.nodes[list].first_child);
     obda_mqtt_command_t cmd;
-    uint8_t pks[2][32];
-    memcpy(pks[0], g_pks[1], 32u); /* other key first */
-    memcpy(pks[1], g_pks[0], 32u);
-    obda_mqtt_verify_ctx_t ctx = {(const uint8_t(*)[32])pks, 2u, "OBDA0000000001", 0u, false, 0u};
+    uint8_t pks[2][OBDA_CRYPTO_P256_PK_LEN];
+    memcpy(pks[0], g_pks[1], OBDA_CRYPTO_P256_PK_LEN); /* other key first */
+    memcpy(pks[1], g_pks[0], OBDA_CRYPTO_P256_PK_LEN);
+    obda_mqtt_verify_ctx_t ctx = {(const uint8_t(*)[OBDA_CRYPTO_P256_PK_LEN])pks, 2u, "OBDA0000000001", 0u, false, 0u};
     TEST_ASSERT_EQUAL_INT(OBDA_MQTT_OK, run(g_text, len, &ctx, &cmd));
     ctx.server_pk_count = 1u; /* only the other key */
     TEST_ASSERT_EQUAL_INT(OBDA_MQTT_BAD_SIGNATURE, run(g_text, len, &ctx, &cmd));

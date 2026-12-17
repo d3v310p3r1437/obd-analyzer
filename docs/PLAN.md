@@ -99,7 +99,7 @@
                           ┌──────────────────────── Cloud ─────────────────────────┐
 ┌──────────┐   BLE        │  API (NestJS) ── Postgres/Timescale ── KB/AI service   │
 │ T1 адаптер├──────┐       │       │                                                │
-└────┬─────┘       │       │   EMQX (MQTT, mTLS) ── Command service (Ed25519 sign)  │
+└────┬─────┘       │       │   EMQX (MQTT, mTLS) ── Command service (P-256 sign)    │
      │ OBD         ▼       └───────┬──────────────────────────────┬─────────────────┘
 ┌────┴─────┐  ┌──────────┐  HTTPS  │                     LTE/2G   │ MQTT
 │  Машин   │  │ Мобайл   ├─────────┘                              │

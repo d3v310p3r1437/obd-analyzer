@@ -161,11 +161,11 @@ obda_mqtt_result_t obda_mqtt_verify(const char *text, size_t len, const obda_mqt
         doc.nodes[sig_idx].type != OBDA_JSON_STRING) {
         return OBDA_MQTT_FORMAT;
     }
-    uint8_t sig[OBDA_CRYPTO_ED25519_SIG_LEN + 3u]; /* room to notice a too-long signature */
+    uint8_t sig[OBDA_CRYPTO_P256_SIG_LEN + 3u]; /* room to notice a too-long signature */
     size_t sig_len = 0u;
     if (obda_b64url_decode(doc.nodes[sig_idx].str, doc.nodes[sig_idx].str_len, sig, sizeof sig, &sig_len) !=
             OBDA_OK ||
-        sig_len != OBDA_CRYPTO_ED25519_SIG_LEN) {
+        sig_len != OBDA_CRYPTO_P256_SIG_LEN) {
         return OBDA_MQTT_FORMAT;
     }
     size_t canon_len = 0u;
@@ -176,7 +176,7 @@ obda_mqtt_result_t obda_mqtt_verify(const char *text, size_t len, const obda_mqt
     /* Signature against any pinned server key. */
     bool signed_ok = false;
     for (size_t k = 0u; k < ctx->server_pk_count && !signed_ok; k++) {
-        signed_ok = obda_crypto_ed25519_verify(ctx->server_pks[k], (const uint8_t *)ws->canonical, canon_len, sig) ==
+        signed_ok = obda_crypto_p256_verify(ctx->server_pks[k], (const uint8_t *)ws->canonical, canon_len, sig) ==
                     OBDA_OK;
     }
     if (!signed_ok) {

@@ -29,7 +29,7 @@ apps/mobile                React Native (Expo) апп — P1-11-ээс эхэл�
 apps/backend               NestJS backend — P2-07-оос эхэлнэ
 packages/core              OBD/UDS протоколын цэвэр TS сан (I/O-гүй): bytes, transport, ...
 packages/core-node         Node-д зориулсан транспорт (TCP)
-packages/protocol          Алсын командын протокол: SMS HMAC, MQTT Ed25519
+packages/protocol          Алсын командын протокол: SMS HMAC, MQTT ECDSA P-256
 packages/vehicle-profiles  Машины профайлууд (YAML + zod)
 packages/dtc-kb            Алдааны кодын мэдлэгийн сан (mn/en)
 tools/cli                  `obda` CLI — симулятор/адаптераас унших

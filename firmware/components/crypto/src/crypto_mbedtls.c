@@ -5,7 +5,10 @@
 
 #include <string.h>
 
+#include "mbedtls/bignum.h"
 #include "mbedtls/constant_time.h"
+#include "mbedtls/ecdsa.h"
+#include "mbedtls/ecp.h"
 #include "mbedtls/hkdf.h"
 #include "mbedtls/md.h"
 
@@ -66,4 +69,57 @@ bool obda_crypto_mac_equal(const uint8_t *a, const uint8_t *b, size_t len)
         return false;
     }
     return mbedtls_ct_memcmp(a, b, len) == 0;
+}
+
+/*
+ * ECDSA P-256 / SHA-256 verification with mbedTLS (SECURITY-REVIEW).
+ *
+ * mbedtls_ecdsa_verify already rejects r or s outside [1, n-1]; the protocol also requires
+ * s <= n/2 (low-S) so that a signature cannot be malleated into a second valid one, and an
+ * uncompressed public key that mbedtls_ecp_check_pubkey accepts as a point on the curve.
+ */
+obda_err_t obda_crypto_p256_verify(const uint8_t pk[OBDA_CRYPTO_P256_PK_LEN], const uint8_t *msg, size_t msg_len,
+                                   const uint8_t sig[OBDA_CRYPTO_P256_SIG_LEN])
+{
+    if (pk == NULL || sig == NULL || (msg == NULL && msg_len > 0u)) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    if (pk[0] != 0x04u) {
+        return OBDA_ERR_PARSE; /* only the uncompressed form is pinned */
+    }
+
+    uint8_t hash[OBDA_CRYPTO_SHA256_LEN];
+    if (mbedtls_md(sha256_info(), msg != NULL ? msg : &k_empty, msg_len, hash) != 0) {
+        return OBDA_ERR_PARSE;
+    }
+
+    mbedtls_ecp_group grp;
+    mbedtls_ecp_point q;
+    mbedtls_mpi r;
+    mbedtls_mpi s;
+    mbedtls_mpi half_n;
+    mbedtls_ecp_group_init(&grp);
+    mbedtls_ecp_point_init(&q);
+    mbedtls_mpi_init(&r);
+    mbedtls_mpi_init(&s);
+    mbedtls_mpi_init(&half_n);
+
+    obda_err_t result = OBDA_ERR_PARSE;
+    if (mbedtls_ecp_group_load(&grp, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
+        mbedtls_ecp_point_read_binary(&grp, &q, pk, OBDA_CRYPTO_P256_PK_LEN) == 0 &&
+        mbedtls_ecp_check_pubkey(&grp, &q) == 0 &&
+        mbedtls_mpi_read_binary(&r, sig, OBDA_CRYPTO_P256_SIG_LEN / 2u) == 0 &&
+        mbedtls_mpi_read_binary(&s, sig + OBDA_CRYPTO_P256_SIG_LEN / 2u, OBDA_CRYPTO_P256_SIG_LEN / 2u) == 0 &&
+        mbedtls_mpi_copy(&half_n, &grp.N) == 0 && mbedtls_mpi_shift_r(&half_n, 1u) == 0 &&
+        mbedtls_mpi_cmp_mpi(&s, &half_n) <= 0 &&
+        mbedtls_ecdsa_verify(&grp, hash, sizeof hash, &q, &r, &s) == 0) {
+        result = OBDA_OK;
+    }
+
+    mbedtls_mpi_free(&half_n);
+    mbedtls_mpi_free(&s);
+    mbedtls_mpi_free(&r);
+    mbedtls_ecp_point_free(&q);
+    mbedtls_ecp_group_free(&grp);
+    return result;
 }

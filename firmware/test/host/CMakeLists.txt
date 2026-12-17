@@ -4,8 +4,6 @@
 # (for example $IDF_PATH/components/unity/unity): cmake -B build -DOBDA_UNITY_DIR=/path/to/unity
 # mbedTLS (the crypto component's backend, same 3.6 line as ESP-IDF v5.4) is fetched as a pinned
 # release tarball; OBDA_MBEDTLS_DIR points at a local mbedTLS 3.6 source tree instead.
-# OpenSSL (libssl-dev) is needed only by test_mqtt, as a TEST-ONLY Ed25519 verifier: the firmware
-# has no Ed25519 yet (docs/OWNER-ACTIONS.md section 1) and fails closed.
 cmake_minimum_required(VERSION 3.16)
 project(obda_firmware_host_tests C)
 
@@ -55,8 +53,6 @@ set(OBDA_WARNINGS -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshad
 set(COMPONENTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../components")
 
 # Production sources that build without ESP-IDF. Component glue that needs IDF stays out.
-# The firmware's Ed25519 (crypto_ed25519_unavailable.c, always fails) is a separate library so
-# that test_mqtt can link the test-only OpenSSL verifier in its place.
 add_library(obda_components STATIC
   "${COMPONENTS_DIR}/obda_common/src/obda_err.c"
   "${COMPONENTS_DIR}/obda_common/src/b64url.c"
@@ -81,18 +77,8 @@ target_include_directories(obda_components PRIVATE "${COMPONENTS_DIR}/cmd/src")
 target_compile_options(obda_components PRIVATE ${OBDA_WARNINGS})
 target_link_libraries(obda_components PUBLIC mbedcrypto)
 
-set(OBDA_CRYPTO_INCLUDES "${COMPONENTS_DIR}/crypto/include" "${COMPONENTS_DIR}/obda_common/include")
-add_library(obda_ed25519_firmware STATIC "${COMPONENTS_DIR}/crypto/src/crypto_ed25519_unavailable.c")
-target_include_directories(obda_ed25519_firmware PRIVATE ${OBDA_CRYPTO_INCLUDES})
-target_compile_options(obda_ed25519_firmware PRIVATE ${OBDA_WARNINGS})
-
-find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-add_library(obda_ed25519_openssl_testonly STATIC "support/ed25519_openssl_testonly.c")
-target_include_directories(obda_ed25519_openssl_testonly PRIVATE ${OBDA_CRYPTO_INCLUDES})
-target_link_libraries(obda_ed25519_openssl_testonly PUBLIC OpenSSL::Crypto)
-target_compile_options(obda_ed25519_openssl_testonly PRIVATE ${OBDA_WARNINGS})
-
-add_library(obda_test_support STATIC "support/vectors.c")
+# support/p256_sign_testonly.c signs envelopes for the tests; the firmware only verifies.
+add_library(obda_test_support STATIC "support/vectors.c" "support/p256_sign_testonly.c")
 target_include_directories(obda_test_support PUBLIC support)
 target_link_libraries(obda_test_support PUBLIC obda_components unity)
 target_compile_options(obda_test_support PRIVATE ${OBDA_WARNINGS})
@@ -108,11 +94,7 @@ endif()
 enable_testing()
 foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sms mqtt)
   add_executable(test_${name} "test/test_${name}.c")
-  if(name STREQUAL "mqtt")
-    target_link_libraries(test_${name} PRIVATE obda_test_support obda_components obda_ed25519_openssl_testonly unity)
-  else()
-    target_link_libraries(test_${name} PRIVATE obda_test_support obda_components obda_ed25519_firmware unity)
-  endif()
+  target_link_libraries(test_${name} PRIVATE obda_test_support obda_components unity)
   target_compile_options(test_${name} PRIVATE ${OBDA_WARNINGS})
   add_test(NAME ${name} COMMAND test_${name})
   set_tests_properties(${name} PROPERTIES TIMEOUT 30)

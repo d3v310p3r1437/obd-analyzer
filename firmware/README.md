@@ -21,7 +21,7 @@ firmware/
     gnss                NMEA checksum, RMC → 1e-7 градус (float-гүй)
     imu                 LIS2DH12 сэрээх босгын регистр
     cmd                 whitelist, SMS/MQTT команд шалгах, strict JSON — SECURITY-REVIEW
-    crypto              mbedTLS HMAC/HKDF/тогтмол хугацааны харьцуулалт; Ed25519 fail-closed (OWNER-ACTIONS §1)
+    crypto              mbedTLS: HMAC/HKDF, тогтмол хугацааны харьцуулалт, ECDSA P-256 шалгалт
     ota                 хувилбар parse, downgrade хориглох (SECURITY §5)
   test/host/            Unity + CTest host тест
 ```
@@ -42,8 +42,8 @@ Host тест Unity-г (v2.6.1) CMake FetchContent-оор татна. Интер
 асаалттай (`-DOBDA_SANITIZE=OFF` унтраана).
 
 Host тест mbedTLS 3.6.2-ийг (ESP-IDF v5.4.1-тэй ижил) хувилбарын архиваар, SHA256-аар шалган татна; бэлэн хавтас:
-`-DOBDA_MBEDTLS_DIR=$IDF_PATH/components/mbedtls/mbedtls`. MQTT тестэд OpenSSL (`libssl-dev`) хэрэгтэй: зөвхөн
-тестийн Ed25519 шалгагч (`test/host/support/ed25519_openssl_testonly.c`), firmware-д холбогдохгүй.
+`-DOBDA_MBEDTLS_DIR=$IDF_PATH/components/mbedtls/mbedtls`. Тест өөрийн envelope-д гарын үсэг зурахдаа
+`test/host/support/p256_sign_testonly.c`-ийг (mbedTLS, зөвхөн тест) ашиглана; firmware зөвхөн шалгана.
 
 ## Аюулгүй байдал
 

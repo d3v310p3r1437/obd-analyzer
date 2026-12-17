@@ -9,7 +9,7 @@
 
 - [ ] **P0-05 командын протоколын сан** — `packages/protocol/` болон `docs/specs/command-protocol.md §6`-ийг
   хянаж батлах. Spec-д тодорхойгүй байсан 9 зүйлийг санал болгон шийдсэн: ctr/ts-ийн хүрээ (u32), kid-ийн
-  тэмдэгт, хариу SMS-ийн `data`-д цэг байж болох, canonical JSON-ийн хязгаар, strict Ed25519, QoS1 давталт ба
+  тэмдэгт, хариу SMS-ийн `data`-д цэг байж болох, canonical JSON-ийн хязгаар, strict ECDSA P-256 (2026-12-17-нд Ed25519-өөс сольсон), QoS1 давталт ба
   `cmd_id` cache зэрэг.
 - [ ] **P1-15 DTC арилгах урсгал** — `packages/core/src/session/` (`clearDtcs`, `WriteGate`),
   `apps/mobile/src/app/clear-dtcs.tsx`. Бодит машин руу бичих анхны үйлдэл.
@@ -26,12 +26,9 @@
   (OTP request/verify, refresh, share view), `X-Forwarded-For`-д итгэх нөхцөл, VIN/утасны дугаарын маск.
 - [ ] **`EXPO_PUBLIC_OBDA_LIVE=1`-ийг хэрэглэгчийн build-д хэзээ идэвхжүүлэх** — bench/машин дээр DTC арилгах
   урсгалыг туршсаны дараа шийдэх. Одоо анхдагчаар хаалттай (бодит машин руу бичихгүй).
-- [ ] **Firmware дахь Ed25519** — P3-05 дээр баталгаажсан: mbedTLS 3.6.2 (ESP-IDF v5.4.1-ийнх) Ed25519/EdDSA-гүй.
-  Шийдвэр гартал төхөөрөмж дээрх `obda_crypto_ed25519_verify` үргэлж татгалзаж, бүх MQTT команд `BAD_SIGNATURE`
-  болно (SMS ажиллана). Сонголт: (1) CLAUDE.md дүрэм 5-д үл хамаарал нэмж libsodium/Monocypher ашиглах;
-  (2) MQTT гарын үсгийг ECDSA P-256 болгох (spec, вектор, TS кодыг өөрчилнө).
 - [ ] **P3-05 C дээрх командын протокол** — `firmware/components/cmd/src/cmd_sms.c`, `cmd_mqtt.c`, `cmd_json.c`,
-  `cmd_validate.c`, `firmware/components/crypto/src/crypto_mbedtls.c`, `obda_common/src/b64url.c`. Хянах зүйл:
+  `cmd_validate.c`, `firmware/components/crypto/src/crypto_mbedtls.c` (P-256 шалгалт: low-S, түлхүүр муруй дээр),
+  `obda_common/src/b64url.c`, `packages/protocol/src/mqtt.ts`. Хянах зүйл:
   шалгалтын дараалал (spec §2.3/§3), MAC-ийг тогтмол хугацаагаар харьцуулах, `commit_ctr`-ийг `EXPIRED` үед ч
   тавьдаг (TS-ээс хатуу), JSON-ийн давхар түлхүүр ба `1.0`/`1e3` тоог татгалзах (TS зөвшөөрдөг), төхөөрөмжийн
   хязгаар (1024 байт, 48 зангилаа, гүн 4, ≤8 параметр), сервер түлхүүр ≤2 (ротаци). Хийгдээгүй: `cmd_id`-ийн сүүлийн
@@ -154,6 +151,8 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
 
 ## Шийдвэрлэсэн
 
+- [x] 2026-12-17 — MQTT командын гарын үсэг Ed25519 → ECDSA P-256 (mbedTLS 3.6-д Ed25519 байхгүй; нэмэлт сан
+  шаардахгүй, CLAUDE.md дүрэм 5 хэвээр). Сонголтыг эзэмшигч Claude-д даатгасан.
 - [x] 2026-09-30 — GitHub репо: `https://github.com/d3v310p3r1437/obd-analyzer`
 - [x] 2026-09-30 — README болон баримт бичгүүд Монгол хэлээр (код, identifier, commit англиар — CLAUDE.md)
 - [x] 2026-09-30 — P1-10-ыг хийж, дараа нь P1-11 (апп)
