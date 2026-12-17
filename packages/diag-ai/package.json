@@ -1,0 +1,28 @@
+{
+  "name": "@obda/diag-ai",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AI diagnosis assistant: KB retrieval (pgvector), JSON-schema output, safety rules, eval set",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./anthropic": "./src/anthropic/index.ts",
+    "./node": "./src/node/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "eval": "tsx scripts/eval.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@obda/dtc-kb": "workspace:*",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  }
+}

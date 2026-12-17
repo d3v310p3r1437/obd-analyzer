@@ -1,4 +1,7 @@
+import type { DtcLookup } from "@obda/dtc-kb";
+import { type Diagnosis, diagnosisRequestSchema } from "@obda/diag-ai";
 import { z } from "zod";
+import { kbLookupParamsSchema } from "../ai/ai-service.js";
 import type { AppServices } from "../app.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
 import type { AuthContext, SessionView, TokenPair } from "../auth/session-service.js";
@@ -208,6 +211,18 @@ export class Api {
 
   async push(auth: AuthContext, body: unknown): Promise<{ results: PushResult[] }> {
     return this.s.sync.push(auth.userId, parseInput(pushRequestSchema, body).changes);
+  }
+
+  // --- AI assistant and knowledge base -------------------------------------------------------------------
+
+  /** PLAN §6.4: DTCs, freeze frame, live data, vehicle (no VIN) and symptoms in; a checked diagnosis out. */
+  async diagnose(auth: AuthContext, body: unknown): Promise<Diagnosis> {
+    return this.s.ai.diagnose(auth.userId, parseInput(diagnosisRequestSchema, body));
+  }
+
+  lookupDtc(_auth: AuthContext, code: string, query: unknown): DtcLookup {
+    const q = query !== null && typeof query === "object" ? query : {};
+    return this.s.ai.lookup(parseInput(kbLookupParamsSchema, { ...q, code }));
   }
 
   private id(raw: string): string {

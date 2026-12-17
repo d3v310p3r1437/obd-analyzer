@@ -29,6 +29,21 @@ export interface ShareLinkPolicy {
 
 export type SmsProviderName = "console" | "outbox";
 
+export const AI_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export interface AiConfig {
+  /** "none": answers from the knowledge base only (default until the owner picks a provider). */
+  provider: "none" | "anthropic";
+  /** Secret. Never logged; only checked for presence. */
+  anthropicApiKey: string | null;
+  model: string;
+  effort: (typeof AI_EFFORTS)[number];
+  timeoutMs: number;
+  maxRequestsPerUserPerHour: number;
+  /** KB content directory (YAML); null = packages/dtc-kb/data in this repository. */
+  kbDataDir: string | null;
+}
+
 export interface AppConfig {
   env: "development" | "test" | "production";
   host: string;
@@ -44,6 +59,7 @@ export interface AppConfig {
   dataStore: "memory";
   auth: AuthPolicy;
   shareLinks: ShareLinkPolicy;
+  ai: AiConfig;
 }
 
 const SECOND = 1000;
@@ -108,6 +124,16 @@ const envSchema = z.object({
   SESSION_MAX_AGE_SECONDS: seconds(d.sessionMaxAgeMs, DAY, 365 * DAY),
   SHARE_LINK_DEFAULT_TTL_SECONDS: seconds(DEFAULT_SHARE_LINK_POLICY.defaultTtlMs, HOUR, 30 * DAY),
   SHARE_LINK_MAX_TTL_SECONDS: seconds(DEFAULT_SHARE_LINK_POLICY.maxTtlMs, HOUR, 90 * DAY),
+  AI_PROVIDER: z.enum(["none", "anthropic"], "must be none or anthropic").default("none"),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  AI_MODEL: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{1,63}$/, "a model id such as claude-opus-5-5")
+    .default("claude-opus-5-5"),
+  AI_EFFORT: z.enum(AI_EFFORTS, `must be one of ${AI_EFFORTS.join(", ")}`).default("medium"),
+  AI_TIMEOUT_SECONDS: seconds(60 * SECOND, 5 * SECOND, 5 * MINUTE),
+  AI_MAX_REQUESTS_PER_USER_PER_HOUR: count(20, 1, 1000),
+  KB_DATA_DIR: z.string().min(1).optional(),
 });
 
 export class ConfigError extends Error {
@@ -180,6 +206,11 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     problems.push("ACCESS_TOKEN_TTL_SECONDS: must be shorter than REFRESH_TOKEN_TTL_SECONDS");
   }
 
+  const anthropicApiKey = e.ANTHROPIC_API_KEY?.trim() ? e.ANTHROPIC_API_KEY.trim() : null;
+  if (e.AI_PROVIDER === "anthropic" && anthropicApiKey === null) {
+    problems.push("ANTHROPIC_API_KEY: required when AI_PROVIDER=anthropic");
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -209,6 +240,15 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       defaultTtlMs: e.SHARE_LINK_DEFAULT_TTL_SECONDS * SECOND,
       maxTtlMs: e.SHARE_LINK_MAX_TTL_SECONDS * SECOND,
       maxActivePerReport: DEFAULT_SHARE_LINK_POLICY.maxActivePerReport,
+    },
+    ai: {
+      provider: e.AI_PROVIDER,
+      anthropicApiKey,
+      model: e.AI_MODEL,
+      effort: e.AI_EFFORT,
+      timeoutMs: e.AI_TIMEOUT_SECONDS * SECOND,
+      maxRequestsPerUserPerHour: e.AI_MAX_REQUESTS_PER_USER_PER_HOUR,
+      kbDataDir: e.KB_DATA_DIR ?? null,
     },
   };
 }

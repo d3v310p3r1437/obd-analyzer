@@ -17,10 +17,10 @@
   },
   "dependencies": {
     "@obda/core": "workspace:*",
+    "yaml": "^2.9.1",
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "tsx": "^4.23.15",
-    "yaml": "^2.9.1"
+    "tsx": "^4.23.15"
   }
 }
