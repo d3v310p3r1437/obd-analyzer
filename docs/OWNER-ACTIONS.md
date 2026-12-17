@@ -70,6 +70,26 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   лог бичиж `tools/simulator/traces/<make>/<id>/`-д хадгална (формат: `tools/simulator/README.md`). Бичлэг
   нэмэгдэхэд golden тест автоматаар үүснэ. "Саяхан арилгасан" үнэлгээний босго утгыг эдгээрээр тохируулна.
 - [ ] **P1-19** — 5 машин дээрх хүлээн авах туршилт; crash reporting-д Sentry бүртгэл (DSN) хэрэгтэй.
+- [ ] **P3-04 модем драйвер** (`firmware/components/modem`) — hardware-гүй хийсэн, bench дээр огт ажиллуулаагүй:
+  - **Модемын загвар** — анхдагч SIMCom A7670 (`obda_modem_cmdset_a7670`). Quectel EG915U сонговол шинэ
+    командын хүснэгт + `+QMTRECV` хүлээн авах зам нэмнэ. LTE B3/B28, GSM 900/1800-ийг Монголын сүлжээнд шалгах (P3-01).
+  - **APN** — анхдагч утгагүй (тохиргоонд заавал). Unitel, Mobicom, Skytel, G-Mobile-ийн data/IoT APN-ийг
+    операторуудаас албан ёсоор авах; ямар SIM (энгийн эсвэл IoT/M2M, roaming гэж бүртгэгддэг эсэх) хэрэглэхийг
+    шийдэх. `allow_roaming` анхдагч `true` (IoT SIM ихэвчлэн roaming гэж бүртгэгддэг) — зардлын үүднээс шалгах.
+  - **SIM PIN** — firmware PIN оруулахгүй (PIN шаардвал `SIM_LOCKED` төлөвт зогсоно). PIN-гүй SIM ашиглах эсэх.
+  - **ESP32 пин** (P3-08) — Kconfig "OBDA modem"-ийн placeholder: UART1, TX 17, RX 18, PWRKEY 21 (active high,
+    NPN), RI 16 (active low). PCB-ийн дагуу засах. RI-г light sleep-ээс сэрээх эх үүсвэр болгохыг P3-03-тай уялдуулна.
+  - **Bench дээр шалгах (`unverified`)** — `modem_cmds.c`-ийн бүх AT команд ба URC формат (`AT+CNMP=38/13`,
+    `AT+CSSLCFG`, `AT+CMQTT*`, `+CMQTTRX*`), PWRKEY 100 ms / 2.6 s, ачаалах 8 s, RI-ийн импульс (SMS ≈120 ms,
+    URC ≈60 ms, дуудлага ≥1 s), хугацаанууд (LTE 90 s, GSM 120 s, алдагдлын grace 30 s, LTE-г 15 мин тутам
+    дахин оролдох, backoff 5 s…5 мин, 6 алдааны дараа power cycle). Модем унтсан үед (`AT+CSCLK`) UART-ийн эхний
+    байт алдагдах эсэх.
+  - **TLS сертификат хадгалах** — модемын файлын систем дэх `ca`, `client cert`, `client key` файлын нэрийг
+    тохиргоонд өгнө; файлуудыг байршуулах, эргүүлэх, private key-г модем дотор хамгаалах нь P3-06/P4-01
+    (provisioning). Mutual TLS 1.2 (`authmode 2`) тогтмол, шалгалтгүй горим байхгүй. TLS-ийн цагийн шалгалтад NITZ
+    (`AT+CTZU=1`) ашиглана — сүлжээ цаг өгөхгүй бол handshake унах эсэхийг шалгах.
+  - **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — SMS хүлээн авах зам (`modem_at.c` body/data дүрэм, `modem_link.c`
+    SMS queue, устгах), TLS тохиргоо (`modem_cmds.c`), тохиргооны мөрийг AT команд руу оруулахын өмнөх charset шалгалт.
 
 ## 4. Агуулгын хяналт
 
@@ -154,6 +174,14 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     `eval/cases.json`-ийн хүлээлтүүд. KB-ийн 301 бичлэг бүгд `draft` хэвээр.
   - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `apps/backend/src/ai/`, `/v1/ai/diagnose`, `/v1/kb/dtc/:code`,
     prompt injection-ий хамгаалалт (`packages/diag-ai/src/safety.ts`, `prompt.ts`).
+  - [ ] **Мобайл AI дэлгэцийг backend-тэй холбох** (P2-08 апп) — апп анхдагчаар утсан дээрх KB-ийн офлайн
+    хариу өгнө (сүлжээгүй). Backend ашиглах бол build-д `EXPO_PUBLIC_API_URL` (https; http зөвхөн localhost /
+    10.0.2.2) тавьж, мобайл нэвтрэлт (P2-07 OTP) бэлэн болмогц `setSessionTokenProvider`
+    (`apps/mobile/src/ai/index.ts`)-оор access token өгөх. Token байхгүй бол сервер рүү хүсэлт огт явахгүй.
+    LLM асаахаас өмнө дээрх "гадагш илгээх зөвшөөрөл"-ийн текстийг апп дотор харуулах эсэхийг шийдэх.
+  - [ ] **Апп дахь AI текстийн хяналт** — `apps/mobile/src/i18n/locales/{mn,en}.json`-ийн `ai.*` (анхааруулга
+    "Мэргэжлийн засварчинд хандах", "засварчны оношлогоог орлохгүй" disclaimer, офлайн/алдааны мэдэгдэл)-ийг
+    засварчин хянах.
 
 - [ ] **Telematics backend (P3-06)-ийн шийдвэрүүд** — төхөөрөмж холбох, телеметр, сэрэмжлүүлгийн код бэлэн
   (`apps/backend/src/devices/`, `telemetry/`, `alerts/`; spec санал `docs/specs/device-provisioning.md`). Анхдагч
@@ -195,6 +223,10 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
 - [ ] **Firmware-ийн босго утгыг bench дээр шалгах** (P3-01/P3-08) — батарейн хүчдэлийн хил 13.2/12.2/11.8 V
   (`components/power`), LIS2DH12-ийн босгын алхам 16/32/62/186 mg (`components/imu`, datasheet-ээс),
   8 MB flash-ийн A/B хуваалт (`firmware/partitions.csv`, слот бүр 3 MB).
+- [ ] **P3-03 тэжээлийн төлөвийн машиныг bench дээр шалгах** (P3-01/P3-08) — `firmware/components/power`-ийн анхдагч утгууд таамаг: гал асаалт 5 сек, унтраалт 30 сек, цэнэглэх хүчдэлийн hold 12.9 V (smart alternator-тай машин 12.9 V-оос доош унаж болно — CAN эсвэл хөдөлгөөн барина), батарейн debounce 60 сек, LOW_BATT-аас гарах 12.3 V, SLEEP таймер 30 мин, LOW_BATT таймер 2 цаг. Хэмжих зүйл: асаах үеийн хүчдэлийн уналт ба хугацаа, мотор унтарсны дараах surface charge, төлөв бүрийн дундаж гүйдэл (зорилт ≤ 3 mA @12V зогсож байхад), "last gasp" илгээх хүртэл супер конденсатор хүрэлцэх эсэх.
+- [ ] **P3-03 шийдвэр: CAN урсгалыг гал асаалт гэж тооцох эсэх** — PLAN §5.2 "CAN идэвхтэй → DRIVING" гэсэн тул анхдагчаар асаалттай. Эрсдэл: зарим машинд хаалга онгойлгох/түлхүүрээр unlock хийхэд body CAN 1 минут орчим идэвхждэг тул гал унтраалттай байхад DRIVING болж OBD хүсэлт илгээж ECU сэрээж болзошгүй (CLAUDE.md дүрэм 4). Шинэ машинуудад OBD портын CAN gateway-ийн ард чимээгүй байдаг тул эсрэгээр CAN-аар илрэхгүй. Санал: профайл бүрт `can_counts_as_ignition`-ийг bench trace-ээр тогтоох; баталгаагүй машинд унтраах.
+- [ ] **P3-03 шийдвэр: LOW_BATT дахь таймер сэрэлт** — PLAN §5.2-т LOW_BATT "зөвхөн SMS/RI-гаар сэрнэ" гэсэн. Таймергүй бол батарей цааш суларч байгааг хэмжихгүй тул CUTOFF-д орохгүй (модем асаалттай үлдэнэ). Код 2 цаг тутамд зөвхөн хүчдэл шалгахаар сэрдэг (телеметр илгээхгүй). Зөвшөөрвөл PLAN §5.2-ын хүснэгтэд нэмье.
+- [ ] **P3-03 шийдвэр: гал асаалтын hardware оролт** — LOW_BATT/CUTOFF-оос сэрэхийн тулд PCB-д гал асаалт мэдрэх оролт хэрэгтэй (цэнэглэх хүчдэлийн comparator, ULP ADC эсвэл OBD pin 16-ийн хүчдэл хуваагч). P3-08 PCB rev A-д сонгоно.
 
 ## Шийдвэрлэсэн
 

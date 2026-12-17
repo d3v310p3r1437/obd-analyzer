@@ -14,7 +14,7 @@ firmware/
   main/main.c           app_main
   components/
     obda_common         алдааны код (obda_err_t), fail-safe tri-state (UNKNOWN = аюултай)
-    power               тэжээлийн төлөвүүд, хүчдэлийн бүс (PLAN §5.2)
+    power               тэжээлийн төлөвийн машин, гал асаалт илрүүлэх, сэрэх эх үүсвэр (PLAN §5.2)
     modem               LTE/GSM; AT хариу parse (+CSQ → dBm)
     can                 TWAI; OBD хариуны ID, ≤10 хүсэлт/сек хязгаар (SECURITY §2)
     kline               ISO 9141-2 / 14230 checksum
