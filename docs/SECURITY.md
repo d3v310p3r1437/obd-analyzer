@@ -30,7 +30,7 @@
 
 ## 3. Команд ба криптограф
 - Дурын CAN/UDS-ийг алсаас гүйцэтгэх **API байхгүй**. Firmware-д whitelist компайл хийгдсэн байна.
-- MQTT команд: серверийн **Ed25519** гарын үсэг (төхөөрөмжид public key pinned) + mTLS. `cmd_id`-аар idempotent.
+- MQTT команд: серверийн **ECDSA P-256** гарын үсэг (RFC 6979, low-S; төхөөрөмжид public key pinned) + mTLS. `cmd_id`-аар idempotent.
 - SMS команд: хэрэглэгч тус бүрийн HMAC-SHA256 түлхүүр (HKDF-ээр гарган авсан), counter, device_id-г MAC-д оруулна.
 - Replay: хэрэглэгч (kid) бүрийн сүүлийн counter-ийг NVS-д хадгалж, зөвхөн илүү ихийг хүлээн авна.
 - Цаг: зөвхөн GNSS/NITZ/серверээс синхрон хийсэн үед `expires_at` шалгана.
@@ -43,7 +43,7 @@
 |---|---|---|
 | K_dev (32 байт, төхөөрөмж бүр) | Төхөөрөмж: flash encryption + eFuse; Сервер: KMS | Төхөөрөмжийг солих үед |
 | K_user (kid) | Апп: iOS Keychain / Android Keystore | epoch-ийг нэмэх, `REVOKE` команд |
-| Server Ed25519 private | KMS/HSM, зөвхөн command service | Хоёр түлхүүр зэрэг идэвхтэй байх үеээр солино |
+| Server ECDSA P-256 private | KMS/HSM, зөвхөн command service | Хоёр түлхүүр зэрэг идэвхтэй байх үеээр солино |
 | Device TLS cert | Төхөөрөмж (encrypted NVS) | 2 жил, OTA-гаар шинэчилнэ |
 | OTA signing key | Offline, CI-д биш | — |
 

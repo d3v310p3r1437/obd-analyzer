@@ -1,6 +1,6 @@
 """Independent reference generator for the command-protocol golden vectors.
 
-Uses only Python stdlib (hmac, hashlib, json, base64) and `cryptography` (HKDF, Ed25519), so the
+Uses only Python stdlib (hmac, hashlib, json, base64) and `cryptography` (HKDF, ECDSA P-256), so the
 TypeScript (@noble) and C (mbedTLS/PSA) implementations are checked against a third implementation
 rather than against themselves.
 
@@ -20,7 +20,8 @@ import json
 from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 OUT = Path(__file__).resolve().parents[1]
@@ -33,9 +34,12 @@ USER_ID = "u_7f3a"
 EPOCH = 1
 KID = "7f3a1"
 
-# RFC 8032 §7.1 TEST 1 key pair — public test key, never use in production.
-SERVER_SK = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
-OTHER_SK = bytes.fromhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")  # RFC 8032 TEST 2
+# P-256 private key from RFC 6979 appendix A.2.5 — public test key, never use in production.
+SERVER_SK = bytes.fromhex("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721")
+# SHA-256("obd-analyzer test-vectors other server key") — public test key, never use in production.
+OTHER_SK = bytes.fromhex("de704482e26e18e08250c9ea7c7ed36242c90c9549a1c00088c16c523357088a")
+# P-256 group order n.
+P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 
 
 def b64url(data: bytes) -> str:
@@ -67,16 +71,29 @@ def canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def ed25519_sign(sk: bytes, message: bytes) -> bytes:
-    return Ed25519PrivateKey.from_private_bytes(sk).sign(message)
+def p256_sign_raw(sk: bytes, message: bytes) -> tuple[int, int]:
+    """Deterministic ECDSA (RFC 6979) over SHA-256; returns (r, s) as signed, before low-S."""
+    key = ec.derive_private_key(int.from_bytes(sk, "big"), ec.SECP256R1())
+    der = key.sign(message, ec.ECDSA(hashes.SHA256(), deterministic_signing=True))
+    return decode_dss_signature(der)
 
 
-def ed25519_pk(sk: bytes) -> bytes:
-    return (
-        Ed25519PrivateKey.from_private_bytes(sk)
-        .public_key()
-        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    )
+def p256_sig_bytes(r: int, s: int) -> bytes:
+    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+
+def p256_sign(sk: bytes, message: bytes) -> bytes:
+    """Protocol signature: r || s (64 bytes) with s normalized to the low half (s <= n/2)."""
+    r, s = p256_sign_raw(sk, message)
+    if s > P256_N // 2:
+        s = P256_N - s
+    return p256_sig_bytes(r, s)
+
+
+def p256_pk(sk: bytes) -> bytes:
+    """Uncompressed SEC1 public key: 0x04 || X || Y (65 bytes)."""
+    key = ec.derive_private_key(int.from_bytes(sk, "big"), ec.SECP256R1())
+    return key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
 
 
 def tamper_mac(s: str) -> str:
@@ -220,12 +237,12 @@ def build_sms() -> dict:
 
 
 # =============================================================================================
-# MQTT (canonical JSON + Ed25519)
+# MQTT (canonical JSON + ECDSA P-256)
 # =============================================================================================
 
 
 def envelope(payload: dict, sk: bytes = SERVER_SK) -> dict:
-    return {"payload": payload, "sig": b64url(ed25519_sign(sk, canonical_json(payload).encode()))}
+    return {"payload": payload, "sig": b64url(p256_sign(sk, canonical_json(payload).encode()))}
 
 
 def build_mqtt() -> dict:
@@ -295,12 +312,19 @@ def build_mqtt() -> dict:
     extra_field = {"payload": with_changes(extra=1), "sig": good["sig"]}
     sig_bytes = base64.urlsafe_b64decode(good["sig"] + "==")
     flipped = bytes([sig_bytes[0] ^ 0x01]) + sig_bytes[1:]
+    r_int = int.from_bytes(sig_bytes[:32], "big")
+    s_int = int.from_bytes(sig_bytes[32:], "big")
+    high_s = p256_sig_bytes(r_int, P256_N - s_int)  # same signature, malleated to the high half
     negative = [
         neg("valid baseline (control)", good, "OK"),
         neg("tampered payload, original signature", tampered, "BAD_SIGNATURE"),
         neg("extra field, original signature", extra_field, "BAD_SIGNATURE"),
         neg("signature bit flip", {"payload": base, "sig": b64url(flipped)}, "BAD_SIGNATURE"),
         neg("signed by another key", envelope(base, OTHER_SK), "BAD_SIGNATURE"),
+        neg("high-S signature (malleated, otherwise valid)", {"payload": base, "sig": b64url(high_s)}, "BAD_SIGNATURE"),
+        neg("r = 0", {"payload": base, "sig": b64url(p256_sig_bytes(0, s_int))}, "BAD_SIGNATURE"),
+        neg("s = 0", {"payload": base, "sig": b64url(p256_sig_bytes(r_int, 0))}, "BAD_SIGNATURE"),
+        neg("r = n", {"payload": base, "sig": b64url(p256_sig_bytes(P256_N, s_int))}, "BAD_SIGNATURE"),
         neg("wrong device_id (validly signed)", envelope(with_changes(device_id=OTHER_DEVICE_ID)), "WRONG_DEVICE"),
         neg("replay: ctr equal to last", good, "REPLAY", last_ctr=1024),
         neg("replay: ctr below last", good, "REPLAY", last_ctr=2000),
@@ -319,10 +343,13 @@ def build_mqtt() -> dict:
     ]
 
     return {
-        "note": "Ed25519 keys are RFC 8032 section 7.1 TEST 1/2 keys. Test only.",
+        "note": (
+            "ECDSA P-256 over SHA-256, deterministic (RFC 6979), sig = r || s with s <= n/2. "
+            "Public keys are uncompressed SEC1 (65 bytes). Server key is RFC 6979 A.2.5. Test only."
+        ),
         "server_sk_hex": SERVER_SK.hex(),
-        "server_pk_hex": ed25519_pk(SERVER_SK).hex(),
-        "other_pk_hex": ed25519_pk(OTHER_SK).hex(),
+        "server_pk_hex": p256_pk(SERVER_SK).hex(),
+        "other_pk_hex": p256_pk(OTHER_SK).hex(),
         "canonical_json": canonical,
         "vectors": vectors,
         "negative_vectors": negative,
@@ -337,6 +364,14 @@ def write(name: str, data: dict) -> None:
 
 
 if __name__ == "__main__":
-    assert ed25519_pk(SERVER_SK).hex() == "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    # RFC 6979 A.2.5: public key and the SHA-256 signature of "sample".
+    assert p256_pk(SERVER_SK).hex() == (
+        "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6"
+        "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299"
+    )
+    assert p256_sign_raw(SERVER_SK, b"sample") == (
+        0xEFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716,
+        0xF7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8,
+    )
     write("sms-v1.json", build_sms())
     write("mqtt-v1.json", build_mqtt())
