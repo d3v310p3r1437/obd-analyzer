@@ -1,0 +1,42 @@
+menu "OBDA modem (P3-04)"
+
+    # Placeholder pins: the PCB pin-out is an owner decision (P3-08, docs/OWNER-ACTIONS.md).
+
+    config OBDA_MODEM_UART_NUM
+        int "UART port connected to the modem"
+        range 0 2
+        default 1
+
+    config OBDA_MODEM_BAUD
+        int "Modem UART baud rate"
+        default 115200
+
+    config OBDA_MODEM_UART_TX_GPIO
+        int "ESP32 TX GPIO (to modem RXD) - placeholder"
+        range 0 48
+        default 17
+
+    config OBDA_MODEM_UART_RX_GPIO
+        int "ESP32 RX GPIO (from modem TXD) - placeholder"
+        range 0 48
+        default 18
+
+    config OBDA_MODEM_PWRKEY_GPIO
+        int "GPIO driving the modem PWRKEY - placeholder"
+        range 0 48
+        default 21
+
+    config OBDA_MODEM_PWRKEY_ACTIVE_HIGH
+        bool "PWRKEY GPIO is active high (NPN transistor pulls PWRKEY low)"
+        default y
+
+    config OBDA_MODEM_RI_GPIO
+        int "GPIO connected to the modem RI (ring indicator) - placeholder"
+        range 0 48
+        default 16
+
+    config OBDA_MODEM_RI_ACTIVE_LOW
+        bool "RI is active low (SIMCom default)"
+        default y
+
+endmenu
