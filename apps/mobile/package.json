@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@obda/core": "workspace:*",
+    "@obda/diag-ai": "workspace:*",
     "@obda/dtc-kb": "workspace:*",
     "@shopify/react-native-skia": "2.6.2",
     "expo": "~57.0.26",

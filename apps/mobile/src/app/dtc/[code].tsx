@@ -1,7 +1,7 @@
-import { Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
-import { Card, Label, Screen } from "../../components/ui";
+import { Button, Card, Label, Screen } from "../../components/ui";
 import { localized } from "../../dtc/dtc-store";
 import { dtcKb, useDtcs } from "../../dtc";
 import { severityColor } from "../../theme/tokens";
@@ -37,6 +37,12 @@ export default function DtcDetailScreen() {
     <Screen>
       <Stack.Screen options={{ headerShown: true, title: code }} />
       <Label variant="title">{code}</Label>
+      {info && (
+        <Button
+          title={t("dtc.aiExplain")}
+          onPress={() => router.push({ pathname: "/ai/[code]", params: { code } })}
+        />
+      )}
 
       {info && !info.known && (
         <Card>

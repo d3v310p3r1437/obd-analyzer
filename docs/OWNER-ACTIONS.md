@@ -150,6 +150,14 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     `eval/cases.json`-ийн хүлээлтүүд. KB-ийн 301 бичлэг бүгд `draft` хэвээр.
   - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `apps/backend/src/ai/`, `/v1/ai/diagnose`, `/v1/kb/dtc/:code`,
     prompt injection-ий хамгаалалт (`packages/diag-ai/src/safety.ts`, `prompt.ts`).
+  - [ ] **Мобайл AI дэлгэцийг backend-тэй холбох** (P2-08 апп) — апп анхдагчаар утсан дээрх KB-ийн офлайн
+    хариу өгнө (сүлжээгүй). Backend ашиглах бол build-д `EXPO_PUBLIC_API_URL` (https; http зөвхөн localhost /
+    10.0.2.2) тавьж, мобайл нэвтрэлт (P2-07 OTP) бэлэн болмогц `setSessionTokenProvider`
+    (`apps/mobile/src/ai/index.ts`)-оор access token өгөх. Token байхгүй бол сервер рүү хүсэлт огт явахгүй.
+    LLM асаахаас өмнө дээрх "гадагш илгээх зөвшөөрөл"-ийн текстийг апп дотор харуулах эсэхийг шийдэх.
+  - [ ] **Апп дахь AI текстийн хяналт** — `apps/mobile/src/i18n/locales/{mn,en}.json`-ийн `ai.*` (анхааруулга
+    "Мэргэжлийн засварчинд хандах", "засварчны оношлогоог орлохгүй" disclaimer, офлайн/алдааны мэдэгдэл)-ийг
+    засварчин хянах.
 
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 
