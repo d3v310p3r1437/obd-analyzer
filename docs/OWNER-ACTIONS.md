@@ -70,6 +70,26 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   лог бичиж `tools/simulator/traces/<make>/<id>/`-д хадгална (формат: `tools/simulator/README.md`). Бичлэг
   нэмэгдэхэд golden тест автоматаар үүснэ. "Саяхан арилгасан" үнэлгээний босго утгыг эдгээрээр тохируулна.
 - [ ] **P1-19** — 5 машин дээрх хүлээн авах туршилт; crash reporting-д Sentry бүртгэл (DSN) хэрэгтэй.
+- [ ] **P3-04 модем драйвер** (`firmware/components/modem`) — hardware-гүй хийсэн, bench дээр огт ажиллуулаагүй:
+  - **Модемын загвар** — анхдагч SIMCom A7670 (`obda_modem_cmdset_a7670`). Quectel EG915U сонговол шинэ
+    командын хүснэгт + `+QMTRECV` хүлээн авах зам нэмнэ. LTE B3/B28, GSM 900/1800-ийг Монголын сүлжээнд шалгах (P3-01).
+  - **APN** — анхдагч утгагүй (тохиргоонд заавал). Unitel, Mobicom, Skytel, G-Mobile-ийн data/IoT APN-ийг
+    операторуудаас албан ёсоор авах; ямар SIM (энгийн эсвэл IoT/M2M, roaming гэж бүртгэгддэг эсэх) хэрэглэхийг
+    шийдэх. `allow_roaming` анхдагч `true` (IoT SIM ихэвчлэн roaming гэж бүртгэгддэг) — зардлын үүднээс шалгах.
+  - **SIM PIN** — firmware PIN оруулахгүй (PIN шаардвал `SIM_LOCKED` төлөвт зогсоно). PIN-гүй SIM ашиглах эсэх.
+  - **ESP32 пин** (P3-08) — Kconfig "OBDA modem"-ийн placeholder: UART1, TX 17, RX 18, PWRKEY 21 (active high,
+    NPN), RI 16 (active low). PCB-ийн дагуу засах. RI-г light sleep-ээс сэрээх эх үүсвэр болгохыг P3-03-тай уялдуулна.
+  - **Bench дээр шалгах (`unverified`)** — `modem_cmds.c`-ийн бүх AT команд ба URC формат (`AT+CNMP=38/13`,
+    `AT+CSSLCFG`, `AT+CMQTT*`, `+CMQTTRX*`), PWRKEY 100 ms / 2.6 s, ачаалах 8 s, RI-ийн импульс (SMS ≈120 ms,
+    URC ≈60 ms, дуудлага ≥1 s), хугацаанууд (LTE 90 s, GSM 120 s, алдагдлын grace 30 s, LTE-г 15 мин тутам
+    дахин оролдох, backoff 5 s…5 мин, 6 алдааны дараа power cycle). Модем унтсан үед (`AT+CSCLK`) UART-ийн эхний
+    байт алдагдах эсэх.
+  - **TLS сертификат хадгалах** — модемын файлын систем дэх `ca`, `client cert`, `client key` файлын нэрийг
+    тохиргоонд өгнө; файлуудыг байршуулах, эргүүлэх, private key-г модем дотор хамгаалах нь P3-06/P4-01
+    (provisioning). Mutual TLS 1.2 (`authmode 2`) тогтмол, шалгалтгүй горим байхгүй. TLS-ийн цагийн шалгалтад NITZ
+    (`AT+CTZU=1`) ашиглана — сүлжээ цаг өгөхгүй бол handshake унах эсэхийг шалгах.
+  - **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — SMS хүлээн авах зам (`modem_at.c` body/data дүрэм, `modem_link.c`
+    SMS queue, устгах), TLS тохиргоо (`modem_cmds.c`), тохиргооны мөрийг AT команд руу оруулахын өмнөх charset шалгалт.
 
 ## 4. Агуулгын хяналт
 
