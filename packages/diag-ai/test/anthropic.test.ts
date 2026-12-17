@@ -1,4 +1,5 @@
-import Anthropic, { APIUserAbortError } from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { APIUserAbortError } from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { AnthropicLlm, DEFAULT_ANTHROPIC_MODEL } from "../src/anthropic/index.js";
 import { LlmAbortedError, type LlmRequest } from "../src/llm.js";
