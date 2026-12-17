@@ -78,6 +78,9 @@ importers:
       '@obda/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@obda/diag-ai':
+        specifier: workspace:*
+        version: link:../../packages/diag-ai
       '@obda/dtc-kb':
         specifier: workspace:*
         version: link:../../packages/dtc-kb

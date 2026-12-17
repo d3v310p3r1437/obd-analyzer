@@ -149,7 +149,8 @@
     "errors": {
       "not_connected": "No adapter connected.",
       "read_failed": "Could not read trouble codes. Please try again."
-    }
+    },
+    "aiExplain": "AI explanation"
   },
   "clear": {
     "open": "Clear trouble codes",
@@ -458,5 +459,75 @@
       "recording_active": "This recording is still running. Stop recording first.",
       "qr_failed": "Could not create the QR code."
     }
+  },
+  "ai": {
+    "title": "AI explanation",
+    "intro": "Suggests likely causes and check steps from the fault codes, freeze frame and recent live data. The VIN is not sent.",
+    "codes": "Codes to send",
+    "includeOther": "Include the other codes that were read",
+    "symptoms": "Symptoms (optional)",
+    "symptomsHint": "For example: the engine shakes when cold, weak when accelerating.",
+    "symptomsCount": "{{count}}/{{max}}",
+    "privacy": "Do not write personal data such as phone numbers or the VIN. Anything found is removed automatically.",
+    "run": "Get explanation",
+    "rerun": "Ask again",
+    "loading": "Analysing…",
+    "cancel": "Cancel",
+    "error": {
+      "invalid_code": "The fault code format is not valid.",
+      "invalid_request": "The input is not valid. Check the symptom text.",
+      "failed": "Could not produce an explanation. Please try again."
+    },
+    "summary": "Summary",
+    "mode": {
+      "ai": "AI answer (based on the knowledge base)",
+      "kb_static": "Knowledge-base answer"
+    },
+    "notice": {
+      "offline": "Answer from the knowledge base on this phone (offline, no internet needed).",
+      "remoteFailed": {
+        "unauthorized": "The server did not accept the sign-in. Showing the answer from the knowledge base on this phone.",
+        "rate_limited": "The AI request limit was reached for now. Showing the answer from the knowledge base on this phone.",
+        "bad_request": "The server did not accept the request. Showing the answer from the knowledge base on this phone.",
+        "server": "The server had an error. Showing the answer from the knowledge base on this phone.",
+        "network": "Could not reach the server (offline). Showing the answer from the knowledge base on this phone.",
+        "timeout": "The server did not answer in time. Showing the answer from the knowledge base on this phone.",
+        "invalid_response": "The server's answer had an invalid format. Showing the answer from the knowledge base on this phone."
+      },
+      "serverFallback": {
+        "no_provider": "AI is not enabled on the server, so this is the knowledge-base answer.",
+        "provider_error": "The AI service failed, so this is the knowledge-base answer.",
+        "timeout": "The AI did not answer in time, so this is the knowledge-base answer.",
+        "invalid_output": "The AI answer did not pass the checks, so this is the knowledge-base answer.",
+        "refused": "The AI declined to answer, so this is the knowledge-base answer."
+      }
+    },
+    "driveOk": "Can I drive the car?",
+    "professional": {
+      "title": "See a professional mechanic",
+      "text": "This involves a safety system. Do not try to take it apart or repair it yourself: see a professional mechanic."
+    },
+    "topics": {
+      "brakes": "Brakes",
+      "airbag": "Airbag (SRS)",
+      "high_voltage": "High voltage",
+      "fuel": "Fuel system",
+      "steering": "Steering"
+    },
+    "warnings": "Warnings",
+    "causes": "Likely causes",
+    "probability": "{{percent}}%",
+    "ungrounded": "Not confirmed by the knowledge base",
+    "checks": "Check steps",
+    "professionalOnly": "Professional mechanic only",
+    "sources": "Sources",
+    "sourceDraft": "not reviewed by a mechanic",
+    "unknownCodes": "No knowledge-base entry for: {{codes}}",
+    "confidence": {
+      "low": "Confidence: low",
+      "medium": "Confidence: medium",
+      "high": "Confidence: high"
+    },
+    "disclaimer": "This explanation does not replace a mechanic's diagnosis. Talk to a professional mechanic before you repair anything or decide whether to drive."
   }
 }
