@@ -11,6 +11,8 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
+import type { Diagnosis } from "@obda/diag-ai";
+import type { DtcLookup } from "@obda/dtc-kb";
 import type { OtpRequestResult } from "../auth/otp-service.js";
 import type { SessionView, TokenPair } from "../auth/session-service.js";
 import type { Api, LoginResult, MeView } from "../http/api.js";
@@ -212,6 +214,29 @@ export class SyncController {
   }
 }
 
+/** AI diagnosis assistant (PLAN §6.4). Signed-in users only; rate-limited per user. */
+@Controller("v1/ai")
+export class AiController {
+  constructor(@Inject(API) private readonly api: Api) {}
+
+  @Post("diagnose")
+  @HttpCode(200)
+  diagnose(@Req() req: HttpRequestLike, @Body() body: unknown): Promise<Diagnosis> {
+    return this.api.diagnose(authOf(req), body);
+  }
+}
+
+/** DTC knowledge base lookups. */
+@Controller("v1/kb")
+export class KbController {
+  constructor(@Inject(API) private readonly api: Api) {}
+
+  @Get("dtc/:code")
+  lookup(@Req() req: HttpRequestLike, @Param("code") code: string, @Query() query: unknown): DtcLookup {
+    return this.api.lookupDtc(authOf(req), code, query);
+  }
+}
+
 export const CONTROLLERS = [
   AuthController,
   MeController,
@@ -219,4 +244,6 @@ export const CONTROLLERS = [
   ReportsController,
   SharedController,
   SyncController,
+  AiController,
+  KbController,
 ];

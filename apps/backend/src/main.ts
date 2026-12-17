@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import { loadKnowledgeBase } from "@obda/diag-ai/node";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { createServices } from "./app.js";
 import { ConfigError, loadConfig } from "./config.js";
@@ -23,7 +24,8 @@ async function main(): Promise<void> {
   if (config.serverSecretEphemeral) {
     logger.warn("SERVER_SECRET not set: using a random one (development only; sessions end on restart)");
   }
-  const services = createServices(config, { logger });
+  const kb = await loadKnowledgeBase(config.ai.kbDataDir ?? undefined);
+  const services = createServices(config, { logger, kb });
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(services), {
     bodyParser: false,
@@ -51,6 +53,8 @@ async function main(): Promise<void> {
     env: config.env,
     sms: services.sms.name,
     dataStore: config.dataStore,
+    ai: services.ai.provider,
+    kbEntries: services.ai.kbSize,
   });
 }
 
