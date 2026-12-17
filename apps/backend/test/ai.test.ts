@@ -1,6 +1,7 @@
 import type { LlmClient, LlmCompletion } from "@obda/diag-ai";
 import { loadKnowledgeBase } from "@obda/diag-ai/node";
 import { describe, expect, it } from "vitest";
+import { OutboxAlertNotifier } from "../src/adapters/alert-notifier.js";
 import { createMemoryRepositories } from "../src/adapters/memory.js";
 import { OutboxSmsSender } from "../src/adapters/sms.js";
 import { createServices } from "../src/app.js";
@@ -40,15 +41,17 @@ async function aiApp(
   const sms = new OutboxSmsSender();
   const logger = new RecordingLogger();
   const repos = createMemoryRepositories(clock);
+  const notifier = new OutboxAlertNotifier();
   const services = createServices(config, {
     clock,
     logger,
     sms,
     repositories: repos,
+    alertNotifier: notifier,
     kb: await kb,
     ...(llm ? { llm } : {}),
   });
-  const app: TestApp = { services, api: new Api(services), config, clock, sms, repos, logger };
+  const app: TestApp = { services, api: new Api(services), config, clock, sms, repos, logger, notifier };
   const { tokens } = await login(app, PHONE_A);
   const auth = await app.api.authenticate(`Bearer ${tokens.accessToken}`);
   return { ...app, auth };

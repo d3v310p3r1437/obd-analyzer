@@ -13,7 +13,9 @@ import {
 } from "@nestjs/common";
 import type { Diagnosis } from "@obda/diag-ai";
 import type { DtcLookup } from "@obda/dtc-kb";
+import type { AlertView } from "../alerts/alert-service.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
+import type { DeviceView } from "../devices/device-service.js";
 import type { SessionView, TokenPair } from "../auth/session-service.js";
 import type { Api, LoginResult, MeView } from "../http/api.js";
 import { type HttpRequestLike, authOf } from "../http/http-core.js";
@@ -25,6 +27,7 @@ import type {
   ShareLinkView,
 } from "../reports/report-service.js";
 import type { PullResult, PushResult } from "../sync/sync-service.js";
+import type { TelemetryPage, TelemetryView } from "../telemetry/telemetry-service.js";
 import type { VehicleView } from "../vehicles/vehicle-service.js";
 import { API, Public } from "./auth.guard.js";
 
@@ -237,6 +240,65 @@ export class KbController {
   }
 }
 
+/**
+ * The caller's telematics devices (P3-06): claim with the printed code, read telemetry and alerts, unbind.
+ * Factory provisioning (register, certificates) has no route: it waits for an operator auth decision.
+ */
+@Controller("v1/devices")
+export class DevicesController {
+  constructor(@Inject(API) private readonly api: Api) {}
+
+  @Get()
+  list(@Req() req: HttpRequestLike): Promise<DeviceView[]> {
+    return this.api.listDevices(authOf(req));
+  }
+
+  @Post("claim")
+  @HttpCode(200)
+  claim(@Req() req: HttpRequestLike, @Body() body: unknown): Promise<DeviceView> {
+    return this.api.claimDevice(authOf(req), body);
+  }
+
+  @Get(":id")
+  get(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<DeviceView> {
+    return this.api.getDevice(authOf(req), id);
+  }
+
+  @Patch(":id")
+  update(@Req() req: HttpRequestLike, @Param("id") id: string, @Body() body: unknown): Promise<DeviceView> {
+    return this.api.updateDevice(authOf(req), id, body);
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  async unbind(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<void> {
+    await this.api.unbindDevice(authOf(req), id);
+  }
+
+  @Get(":id/telemetry/latest")
+  latest(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<{ point: TelemetryView | null }> {
+    return this.api.latestTelemetry(authOf(req), id);
+  }
+
+  @Get(":id/telemetry")
+  telemetry(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ): Promise<TelemetryPage> {
+    return this.api.telemetryRange(authOf(req), id, query);
+  }
+
+  @Get(":id/alerts")
+  alerts(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ): Promise<AlertView[]> {
+    return this.api.listAlerts(authOf(req), id, query);
+  }
+}
+
 export const CONTROLLERS = [
   AuthController,
   MeController,
@@ -246,4 +308,5 @@ export const CONTROLLERS = [
   SyncController,
   AiController,
   KbController,
+  DevicesController,
 ];

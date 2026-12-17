@@ -1,7 +1,8 @@
 # @obda/backend — Backend API v1
 
 Утасны дугаар + нэг удаагийн кодоор (OTP) нэвтрэх, машин, тайлан, тайлан хуваалцах холбоос, офлайн sync,
-хувийн мэдээллийн эрх (экспорт, бүртгэл устгах). PLAN §6.6.
+хувийн мэдээллийн эрх (экспорт, бүртгэл устгах), AI оношилгоо, T2 telematics төхөөрөмж (холбох, телеметр,
+сэрэмжлүүлэг). PLAN §6.6.
 
 > **Хөгжүүлэлтийн хувилбар.** Бодит SMS үйлчилгээ болон PostgreSQL адаптер хараахан байхгүй (эзэмшигчийн
 > шийдвэр — `docs/OWNER-ACTIONS.md`). `NODE_ENV=production` үед сервер **эхлэхээс татгалзана**.
@@ -27,11 +28,17 @@ src/
   reports/               ReportService (тайлан, хуваалцах холбоос)
   sync/                  RecordStore (хувилбар, optimistic concurrency, tombstone), SyncService (push/pull)
   privacy/               PrivacyService (экспорт, бүртгэл устгах)
+  devices/               DeviceService (бүртгэл, claim code-оор холбох, unbind, сертификат), claim-code.ts
+  telemetry/             TelemetryService (ingest + унших), zod schema, timescale.ts (SQL)
+  alerts/                rules.ts (цэвэр дүрмүүд), AlertService (төлөв, хадгалах, мэдэгдэх)
+  ports/devices.ts       DeviceRepository, TelemetryStore, AlertStore, CertificateIssuer, AlertNotifier
+  adapters/memory-devices.ts, certificate-issuer.ts (none), alert-notifier.ts (log)
   shared/                crypto (@noble/hashes), phone, vin, json, errors, clock, logger, client-ip
   http/                  Api (zod шалгалт + сервис дуудах), http-core (алдааны хариу, bearer token)
   nest/                  NestJS-ийн нимгэн давхарга: controller, AuthGuard, exception filter, module
   main.ts                HTTP сервер эхлүүлэх
 prisma/schema.prisma     Төлөвлөсөн DB schema — ЗӨВХӨН баримт (Prisma суулгаагүй)
+sql/001_telemetry_timescale.sql  Телеметр/сэрэмжлүүлгийн TimescaleDB schema — ЗӨВХӨН баримт
 ```
 
 Бизнесийн логик бүхэлдээ framework-гүй (`src/index.ts`-ээр экспортлоно). NestJS-ийн давхарга зөвхөн
@@ -57,7 +64,12 @@ prisma/schema.prisma     Төлөвлөсөн DB schema — ЗӨВХӨН бар�
   серверийн хувилбар, хэзээ ч чимээгүй дарж бичихгүй), cursor-оос хойших pull, устгасныг tombstone-оор,
   ижил push давтахад өөрчлөлтгүй (`unchanged`), хэрэглэгч бүрээр тусгаарласан.
 - **privacy** — `GET /v1/me/export` (бүх өгөгдөл), `DELETE /v1/me` (`{"confirm":"DELETE"}`; бүх session,
-  холбоос, бичлэг, хэрэглэгчийг устгана).
+  холбоос, бичлэг, хэрэглэгчийг устгана; төхөөрөмжүүдийг чөлөөлж, телеметр/сэрэмжлүүлгийг устгана).
+- **devices / telemetry / alerts (P3-06)** — `docs/specs/device-provisioning.md`. Шошгон дээрх claim code-оор
+  (зөвхөн keyed hash хадгална) төхөөрөмжийг өөрийн машинд холбох; үл мэдэгдэх ID, буруу код, түгжээ — ижил
+  `invalid_claim`. Телеметрийг MQTT bridge (хараахан байхгүй) `TelemetryService.ingestTelemetry/ingestEvent`-ээр
+  оруулна; байршлыг зөвхөн зөвшөөрөлтэй үед хадгална. Сэрэмжлүүлгийн дүрмүүд цэвэр функц, босго heuristic.
+  Үйлдвэрийн `register`/`issueCertificate`/`setStatus` нь HTTP-гүй дотоод функц.
 
 ## HTTP API (`/v1`)
 
@@ -77,6 +89,10 @@ token өөрөө баталгаа), `GET shared/:token`.
 | GET/POST | `reports/:id/share-links` · DELETE `reports/:id/share-links/:linkId` | |
 | GET | `shared/:token` | нийтэд, зөвхөн унших |
 | GET/POST | `sync/pull?cursor=&limit=` · `sync/push` | |
+| POST | `ai/diagnose` · GET `kb/dtc/:code` | AI оношилгоо, KB |
+| GET/POST | `devices` · `devices/claim` | өөрийн төхөөрөмж, claim code-оор холбох |
+| GET/PATCH/DELETE | `devices/:id` | машин солих, байршлын зөвшөөрөл, unbind |
+| GET | `devices/:id/telemetry/latest` · `devices/:id/telemetry?from=&to=&limit=&cursor=` · `devices/:id/alerts?limit=` | |
 
 Оролт бүрийг zod-оор шалгана (үл мэдэгдэх талбар татгалзана). Хүсэлтийн биеийн хязгаар 512 KiB (зөвхөн
 JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack trace, дотоод мессеж клиентэд очихгүй.
@@ -104,6 +120,10 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `REFRESH_TOKEN_TTL_SECONDS` | `2592000` (30 хоног) | *эзэмшигчийн шийдвэр* |
 | `SESSION_MAX_AGE_SECONDS` | `7776000` (90 хоног) | *эзэмшигчийн шийдвэр* |
 | `SHARE_LINK_DEFAULT_TTL_SECONDS` / `SHARE_LINK_MAX_TTL_SECONDS` | 7 / 30 хоног | |
+| `DEVICE_CA_PROVIDER` | `none` | Төхөөрөмжийн mTLS CA. `none` = тохируулаагүй (`503 not_configured`); production-д татгалзана |
+| `ALERT_NOTIFIER` | `log` | Зөвхөн alert id/төрөл/ноцтой байдлыг логлоно; push/SMS — *эзэмшигчийн шийдвэр* |
+| `TELEMETRY_RETENTION_DAYS` | `90` | Телеметр, сэрэмжлүүлэг хадгалах хугацаа (SECURITY §6) |
+| `TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE` | `60` | Төхөөрөмж тутмын ingest хязгаар |
 
 Тохиргооны алдааны мессеж хувьсагчийн нэрийг л заана, утгыг хэзээ ч хэвлэхгүй.
 

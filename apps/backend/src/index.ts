@@ -8,17 +8,23 @@ export { type AppServices, type CreateServicesOptions, createServices } from "./
 export {
   type AppConfig,
   type AuthPolicy,
+  type DevicePolicy,
   type ShareLinkPolicy,
   type SmsProviderName,
   ConfigError,
   DEFAULT_AUTH_POLICY,
+  DEFAULT_DEVICE_POLICY,
   DEFAULT_SHARE_LINK_POLICY,
   loadConfig,
 } from "./config.js";
 export * from "./ports/records.js";
 export type * from "./ports/repositories.js";
 export type { SmsSender } from "./ports/sms-sender.js";
+export * from "./ports/devices.js";
 export * from "./adapters/memory.js";
+export * from "./adapters/memory-devices.js";
+export * from "./adapters/certificate-issuer.js";
+export * from "./adapters/alert-notifier.js";
 export { ConsoleSmsSender, type OutboxMessage, OutboxSmsSender, createSmsSender } from "./adapters/sms.js";
 export * from "./auth/otp-service.js";
 export * from "./auth/session-service.js";
@@ -27,6 +33,13 @@ export * from "./reports/report-service.js";
 export * from "./sync/record-store.js";
 export * from "./sync/sync-service.js";
 export * from "./privacy/privacy-service.js";
+export * from "./devices/claim-code.js";
+export * from "./devices/device-service.js";
+export * from "./telemetry/schema.js";
+export * from "./telemetry/telemetry-service.js";
+export * from "./telemetry/timescale.js";
+export * from "./alerts/rules.js";
+export * from "./alerts/alert-service.js";
 export * from "./http/api.js";
 export * from "./http/http-core.js";
 export { ApiError } from "./shared/errors.js";

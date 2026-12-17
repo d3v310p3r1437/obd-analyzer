@@ -31,6 +31,7 @@ model User {
   records    SyncRecord[]
   shareLinks ShareLink[]
   seq        UserSeq?
+  devices    Device[]
 
   @@map("users")
 }
@@ -141,4 +142,46 @@ model ShareLink {
 
   @@index([userId, reportId])
   @@map("share_links")
+}
+
+enum DeviceStatus {
+  active
+  suspended
+  retired
+}
+
+/// T2 telematics device (P3-06, docs/specs/device-provisioning.md). The binding columns describe the current
+/// ownership period; telemetry and alerts (TimescaleDB, sql/001_telemetry_timescale.sql) carry binding_id so
+/// a later owner never sees an earlier owner's data. Deleting a user releases the device (SetNull) and the
+/// service deletes that binding's telemetry and alerts. Writes are compare-and-set on `version`.
+model Device {
+  /// Factory id, also the mTLS certificate CN. [A-Za-z0-9_-]{1,64}
+  id                     String       @id
+  hardwareRev            String       @map("hardware_rev")
+  firmwareVersion        String       @map("firmware_version")
+  status                 DeviceStatus @default(active)
+  /// HMAC(device-claim key, device id, normalized code). The printed code itself is never stored.
+  claimCodeHash          String       @map("claim_code_hash")
+  claimFailures          Int          @default(0) @map("claim_failures")
+  claimLockedUntil       DateTime?    @map("claim_locked_until")
+  bindingId              String?      @map("binding_id") @db.Uuid
+  userId                 String?      @map("user_id") @db.Uuid
+  vehicleId              String?      @map("vehicle_id") @db.Uuid
+  locationConsent        Boolean      @default(false) @map("location_consent")
+  claimedAt              DateTime?    @map("claimed_at")
+  keyEpoch               Int          @default(1) @map("key_epoch")
+  certSerial             String?      @map("cert_serial")
+  certFingerprintSha256  String?      @map("cert_fingerprint_sha256")
+  certNotBefore          DateTime?    @map("cert_not_before")
+  certNotAfter           DateTime?    @map("cert_not_after")
+  certIssuedAt           DateTime?    @map("cert_issued_at")
+  createdAt              DateTime     @map("created_at")
+  updatedAt              DateTime     @map("updated_at")
+  lastSeenAt             DateTime?    @map("last_seen_at")
+  version                Int          @default(1)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("devices")
 }

@@ -19,6 +19,8 @@ export interface ServerKeys {
   phone: Uint8Array;
   /** VIN matching hashes. */
   vin: Uint8Array;
+  /** Device claim code hashes (the code printed on a telematics device). */
+  deviceClaim: Uint8Array;
 }
 
 const SALT = utf8Encode("OBDA-backend-v1");
@@ -32,6 +34,7 @@ export function deriveServerKeys(rootSecret: Uint8Array): ServerKeys {
     share: derive("share"),
     phone: derive("phone"),
     vin: derive("vin"),
+    deviceClaim: derive("device-claim"),
   };
 }
 
