@@ -112,16 +112,19 @@
 - [!] P3-01 Dev board (ESP32 + A7670/SIM7600) дээр прототип; модемын давтамжийг Монголын сүлжээнд шалгах
 - [x] P3-02 Firmware skeleton: ESP-IDF, компонентууд (`power`, `modem`, `can`, `kline`, `gnss`, `imu`, `cmd`, `crypto`, `ota`), host unit test
   *Тэмдэглэл:* `firmware/` — ESP32-S3, A/B OTA хуваалт (rollback асаалттай), `main` зөвхөн хувилбараа бичнэ (CAN/K-Line/сүлжээ эхлүүлэхгүй). Компонент бүрт hardware-гүй хэсэг: хүчдэлийн бүс, `+CSQ` parse, OBD хариуны ID ба ≤10 хүсэлт/сек хязгаар, K-Line checksum, NMEA RMC (1e-7 градус), LIS2DH12 босго, командын whitelist (`SECURITY-REVIEW`), OTA "downgrade хориглох". `crypto` нь P3-05 хүртэл fail-closed stub. Host тест: Unity + CTest, ASan/UBSan, `-Werror`; whitelist-ийг `sms-v1.json` векторуудтай тулгана. CI: `firmware-host`, `firmware-build` (ESP-IDF v5.4.1). Bench дээр шалгах утгууд ба release-ийн secure boot/flash encryption — `OWNER-ACTIONS.md`.
-- [ ] P3-03 Power state machine (PLAN §5.2) + гал асаалт илрүүлэх
-- [ ] P3-04 Modem driver: бүртгэл, APN, LTE↔2G, MQTT/TLS, SMS, RI сэрэлт
-- [ ] P3-05 C хэл дээрх протоколын хэрэгжүүлэлт — `test-vectors`-оор тэнцэх (host test) `SECURITY-REVIEW`
+- [x] P3-03 Power state machine (PLAN §5.2) + гал асаалт илрүүлэх
+  *Тэмдэглэл:* `components/power` — цэвэр C төлөвийн машин (`obda_power_init/update/policy`), host тест 29. Гал асаалт: цэнэглэх хүчдэл (>13.2 V) эсвэл CAN урсгал 5 сек тогтвортой → DRIVING; цэнэглэх хүчдэл (≥12.9 V), CAN, хөдөлгөөн 30 сек байхгүй → STANDBY. Хөдөлгөөн дангаараа гал асаахгүй; тодорхойгүй/алдаатай уншилт нотолгоо болохгүй, cold boot = STANDBY. Батарейн бүс 60 сек debounce (асаах үеийн уналтыг алгасна), LOW_BATT-аас гарах 12.3 V, CUTOFF-оос зөвхөн гал асаалтаар. Бодлого: модем/MQTT/телеметр/OBD хүсэлт/deep sleep, сэрэх эх үүсвэр, таймер. 6 V-оос доош → "last gasp" нэг удаа. ADC, TWAI, deep sleep-ийн IDF холболт PCB-ийн пинтэй хамт (P3-08); утгууд bench дээр — `OWNER-ACTIONS.md`.
+- [x] P3-04 Modem driver: бүртгэл, APN, LTE↔2G, MQTT/TLS, SMS, RI сэрэлт
+  *Тэмдэглэл:* `firmware/components/modem` — hardware-гүй цөм: sans-I/O AT engine (final код, URC, `>` prompt, MQTT raw өгөгдөл; SMS-ийн текст "OK"/URC мэт харагдсан ч data хэвээр — `SECURITY-REVIEW`), parser-ууд (+CREG/+CGREG/+CEREG, +CPIN, +COPS, +CMGR/+CMGL, +CMTI, +CSQ), лог redaction (ICCID, утас, cell ID), RI сэрэлтийн шийдвэр, backoff, холболтын state machine (LTE эхэнд → GSM fallback → LTE руу буцах hysteresis, PDP/APN, mutual TLS MQTT, power cycle). SMS-ийг түүхийгээр callback-д өгч устгана (parse/гүйцэтгэхгүй — P3-05). AT командууд нэг хүснэгтэд (SIMCom A7670 анхдагч, Quectel EG915U нэмэх боломжтой), бүгд `unverified`. ESP-IDF glue (`modem_port_idf.c`, UART/PWRKEY/RI, Kconfig placeholder пин) зөвхөн `firmware-build`-д; main одоохондоо асаахгүй. Host тест 48 (`test_modem.c`, fake модемтой). Bench шалгалт, APN, пин, модемын загвар — `OWNER-ACTIONS.md` §3.
+- [x] P3-05 C хэл дээрх протоколын хэрэгжүүлэлт — `test-vectors`-оор тэнцэх (host test) `SECURITY-REVIEW`
+  *Тэмдэглэл:* `firmware/components/cmd/` (SMS verify/reply, MQTT envelope, strict JSON + canonical) ба `crypto/` (mbedTLS: HMAC, HKDF, тогтмол хугацааны харьцуулалт). SMS ба reply векторууд бүгд тэнцэнэ. MQTT: mbedTLS 3.6-д Ed25519 байхгүй тул гарын үсгийг ECDSA P-256 болгосон (spec §6 дүгнэлт 10; TS, вектор, firmware зэрэг), бүх MQTT вектор firmware-ийн mbedTLS шалгагчаар тэнцэнэ. Хүний SECURITY-REVIEW, `cmd_id` cache — `OWNER-ACTIONS.md §1`.
 - [ ] P3-06 Backend: device provisioning, EMQX mTLS, telemetry → Timescale, alerts
 - [ ] P3-07 Апп: төхөөрөмж холбох (BLE provisioning), газрын зураг, сэрэмжлүүлэг
 - [!] P3-08 PCB rev A (КиКад), эрчим хүчний хэмжилт, 30 хоногийн bench туршилт
 - [!] P3-09 Талбайн туршилт (хот/аймаг/хөдөө)
 
 ## P4 — Удирдлага (12+ долоо хоног)
-- [ ] P4-01 Command service production (Ed25519 KMS, аудит, rate limit)
+- [ ] P4-01 Command service production (P-256 KMS, аудит, rate limit)
 - [ ] P4-02 Firmware whitelist + interlock-ууд (SECURITY §2) — bench дээр
 - [!] P4-03 2–3 загварт body командын судалгаа (bench/trace) → `verified`
 - [!] P4-04 Remote-start модулийн сонголт, суурилуулах түнш, trigger интеграц

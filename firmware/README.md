@@ -14,14 +14,14 @@ firmware/
   main/main.c           app_main
   components/
     obda_common         алдааны код (obda_err_t), fail-safe tri-state (UNKNOWN = аюултай)
-    power               тэжээлийн төлөвүүд, хүчдэлийн бүс (PLAN §5.2)
+    power               тэжээлийн төлөвийн машин, гал асаалт илрүүлэх, сэрэх эх үүсвэр (PLAN §5.2)
     modem               LTE/GSM; AT хариу parse (+CSQ → dBm)
     can                 TWAI; OBD хариуны ID, ≤10 хүсэлт/сек хязгаар (SECURITY §2)
     kline               ISO 9141-2 / 14230 checksum
     gnss                NMEA checksum, RMC → 1e-7 градус (float-гүй)
     imu                 LIS2DH12 сэрээх босгын регистр
-    cmd                 компайл хийгдсэн командын whitelist — SECURITY-REVIEW
-    crypto              HMAC/HKDF/MAC харьцуулалтын API — P3-05 хүртэл fail-closed stub
+    cmd                 whitelist, SMS/MQTT команд шалгах, strict JSON — SECURITY-REVIEW
+    crypto              mbedTLS: HMAC/HKDF, тогтмол хугацааны харьцуулалт, ECDSA P-256 шалгалт
     ota                 хувилбар parse, downgrade хориглох (SECURITY §5)
   test/host/            Unity + CTest host тест
 ```
@@ -41,12 +41,16 @@ Host тест Unity-г (v2.6.1) CMake FetchContent-оор татна. Интер
 `cmake -B build -DOBDA_UNITY_DIR=$IDF_PATH/components/unity/unity`. Анхдагчаар ASan/UBSan болон `-Werror`
 асаалттай (`-DOBDA_SANITIZE=OFF` унтраана).
 
+Host тест mbedTLS 3.6.2-ийг (ESP-IDF v5.4.1-тэй ижил) хувилбарын архиваар, SHA256-аар шалган татна; бэлэн хавтас:
+`-DOBDA_MBEDTLS_DIR=$IDF_PATH/components/mbedtls/mbedtls`. Тест өөрийн envelope-д гарын үсэг зурахдаа
+`test/host/support/p256_sign_testonly.c`-ийг (mbedTLS, зөвхөн тест) ашиглана; firmware зөвхөн шалгана.
+
 ## Аюулгүй байдал
 
 - Командын whitelist нь `docs/specs/command-protocol.md §1`-тэй яг тэнцүү байх ёстой. Host тест нь хүснэгтийг
   spec-ийн жагсаалт болон `docs/specs/test-vectors/sms-v1.json`-тэй тулгана. Шинэ команд нэмэхэд spec,
   SECURITY.md, whitelist, векторыг зэрэг өөрчилнө.
-- Криптографийг өөрөө бичихгүй (CLAUDE.md дүрэм 5): P3-05 нь mbedTLS / PSA ашиглаж, векторуудаар шалгана.
+- Криптографийг өөрөө бичихгүй (CLAUDE.md дүрэм 5): mbedTLS ашиглаж, `docs/specs/test-vectors/`-оор шалгана.
 - Secure Boot v2, flash encryption, NVS encryption, anti-rollback-ийг энд санаатайгаар асаагаагүй: eFuse-ийг
   буцаах боломжгүй шатаадаг бөгөөд эзэмшигчийн offline түлхүүр шаарддаг (`docs/OWNER-ACTIONS.md`).
 - Хүчдэлийн хил, IMU-ийн алхам зэрэг утгууд datasheet/PLAN-аас — bench дээр шалгана.
