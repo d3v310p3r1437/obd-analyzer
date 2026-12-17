@@ -114,7 +114,7 @@
   *Тэмдэглэл:* `firmware/` — ESP32-S3, A/B OTA хуваалт (rollback асаалттай), `main` зөвхөн хувилбараа бичнэ (CAN/K-Line/сүлжээ эхлүүлэхгүй). Компонент бүрт hardware-гүй хэсэг: хүчдэлийн бүс, `+CSQ` parse, OBD хариуны ID ба ≤10 хүсэлт/сек хязгаар, K-Line checksum, NMEA RMC (1e-7 градус), LIS2DH12 босго, командын whitelist (`SECURITY-REVIEW`), OTA "downgrade хориглох". `crypto` нь P3-05 хүртэл fail-closed stub. Host тест: Unity + CTest, ASan/UBSan, `-Werror`; whitelist-ийг `sms-v1.json` векторуудтай тулгана. CI: `firmware-host`, `firmware-build` (ESP-IDF v5.4.1). Bench дээр шалгах утгууд ба release-ийн secure boot/flash encryption — `OWNER-ACTIONS.md`.
 - [ ] P3-03 Power state machine (PLAN §5.2) + гал асаалт илрүүлэх
 - [ ] P3-04 Modem driver: бүртгэл, APN, LTE↔2G, MQTT/TLS, SMS, RI сэрэлт
-- [~] P3-05 C хэл дээрх протоколын хэрэгжүүлэлт — `test-vectors`-оор тэнцэх (host test) `SECURITY-REVIEW`
+- [x] P3-05 C хэл дээрх протоколын хэрэгжүүлэлт — `test-vectors`-оор тэнцэх (host test) `SECURITY-REVIEW`
   *Тэмдэглэл:* `firmware/components/cmd/` (SMS verify/reply, MQTT envelope, strict JSON + canonical) ба `crypto/` (mbedTLS: HMAC, HKDF, тогтмол хугацааны харьцуулалт). SMS ба reply векторууд бүгд тэнцэнэ. MQTT: mbedTLS 3.6-д Ed25519 байхгүй тул гарын үсгийг ECDSA P-256 болгосон (spec §6 дүгнэлт 10; TS, вектор, firmware зэрэг), бүх MQTT вектор firmware-ийн mbedTLS шалгагчаар тэнцэнэ. Хүний SECURITY-REVIEW, `cmd_id` cache — `OWNER-ACTIONS.md §1`.
 - [ ] P3-06 Backend: device provisioning, EMQX mTLS, telemetry → Timescale, alerts
 - [ ] P3-07 Апп: төхөөрөмж холбох (BLE provisioning), газрын зураг, сэрэмжлүүлэг
