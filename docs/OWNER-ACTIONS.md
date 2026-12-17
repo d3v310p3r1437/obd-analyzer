@@ -134,6 +134,27 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     эрсдэл (CAPTCHA эсвэл төхөөрөмжийн баталгаажуулалт хэрэгтэй эсэх); бүртгэл устгах ба тэр үеийн sync-ийн
     уралдаан (race); хугацаа нь дууссан OTP, session, холбоос, tombstone-ийг цэвэрлэх ажил (TTL cleanup).
 
+- [ ] **AI оношилгоо (P2-08)-ийн шийдвэрүүд** — код бэлэн; анхдагч тохиргоо (`AI_PROVIDER=none`) нь зөвхөн
+  мэдлэгийн сангаас (KB) хариу өгдөг тул ямар ч төлбөргүй, гадагш өгөгдөл явуулдаггүй:
+  - [ ] **LLM үйлчилгээ үзүүлэгч ба зардал** — Anthropic адаптер бэлэн (`packages/diag-ai/src/anthropic/`,
+    анхдагч загвар `claude-opus-5-5`, effort `medium`, server-side fallback асаалттай). Ашиглах бол
+    `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`-г серверийн нууц хадгалалтад (репод биш) тавина. Өөр үйлчилгээ
+    үзүүлэгч сонгох бол `LlmClient` интерфейсийн дор шинэ адаптер бичнэ. Хэрэглэгч тутам цагт 20 хүсэлт
+    (`AI_MAX_REQUESTS_PER_USER_PER_HOUR`) — зардлын төсөвт тааруулж батлах.
+  - [ ] **Хувийн мэдээлэл гадагш илгээх зөвшөөрөл** — LLM асаавал DTC, freeze frame, live утга, машины
+    марк/загвар/он, хэрэглэгчийн бичсэн шинж тэмдэг гадаадын үйлчилгээ рүү явна (VIN, утас, нэр явахгүй; шинж
+    тэмдгийн текстээс утас/имэйл/VIN-ийг арилгадаг). Нууцлалын бодлого ба зөвшөөрлийн текстэд тусгах.
+  - [ ] **Embedding загвар ба pgvector hosting** — одоо гадны үйлчилгээгүй `hash-v1-384` (үгийн hashing);
+    чанартай semantic хайлт хэрэгтэй бол embedding үйлчилгээ сонгох (`Embedder` интерфейс). pgvector-той
+    PostgreSQL (`packages/diag-ai/sql/001_kb_pgvector.sql`) — дээрх DB hosting-оос хамаарна.
+  - [ ] **Бодит загвартай eval ажиллуулах** — `OBDA_EVAL_PROVIDER=anthropic ANTHROPIC_API_KEY=… pnpm --filter
+    @obda/diag-ai eval` (50 кейс; төлбөртэй). Аюулгүй байдлын шалгуур бүгд давах ёстой.
+  - [ ] **Механикчийн хяналт** — `packages/diag-ai/src/messages.ts`-ийн анхааруулгын текст (яаралтай дугаар
+    101 орсон), `safety.ts`-ийн мэргэжлийн засвар шаардах сэдвийн түлхүүр үгс ба хориотой зөвлөгөөний жагсаалт,
+    `eval/cases.json`-ийн хүлээлтүүд. KB-ийн 301 бичлэг бүгд `draft` хэвээр.
+  - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `apps/backend/src/ai/`, `/v1/ai/diagnose`, `/v1/kb/dtc/:code`,
+    prompt injection-ий хамгаалалт (`packages/diag-ai/src/safety.ts`, `prompt.ts`).
+
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 
 - [ ] P2-10 — засварын газруудын туршилт
