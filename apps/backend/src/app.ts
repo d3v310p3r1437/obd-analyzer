@@ -1,4 +1,7 @@
+import type { LlmClient } from "@obda/diag-ai";
+import { AnthropicLlm } from "@obda/diag-ai/anthropic";
 import { createMemoryRepositories } from "./adapters/memory.js";
+import { AiService } from "./ai/ai-service.js";
 import { createSmsSender } from "./adapters/sms.js";
 import { OtpService } from "./auth/otp-service.js";
 import { SessionService } from "./auth/session-service.js";
@@ -27,6 +30,7 @@ export interface AppServices {
   reports: ReportService;
   sync: SyncService;
   privacy: PrivacyService;
+  ai: AiService;
 }
 
 export interface CreateServicesOptions {
@@ -36,6 +40,20 @@ export interface CreateServicesOptions {
   repositories?: Repositories;
   /** SMS sender. Default: the one named by `config.smsProvider`. */
   sms?: SmsSender;
+  /** DTC knowledge base (raw YAML entries, validated here). Default: empty (main.ts loads the real one). */
+  kb?: { entries: readonly unknown[]; version: string };
+  /** Language model for the AI assistant. Default: the one named by `config.ai.provider`, if any. */
+  llm?: LlmClient;
+}
+
+function createLlm(config: AppConfig): LlmClient | undefined {
+  if (config.ai.provider !== "anthropic") return undefined;
+  if (config.ai.anthropicApiKey === null) throw new Error("ANTHROPIC_API_KEY is missing");
+  return new AnthropicLlm({
+    apiKey: config.ai.anthropicApiKey,
+    model: config.ai.model,
+    effort: config.ai.effort,
+  });
 }
 
 /**
@@ -57,6 +75,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
   const keys = deriveServerKeys(config.serverSecret);
   const repos = options.repositories ?? createMemoryRepositories(clock);
   const store = new RecordStore(repos.records, clock);
+  const llm = options.llm ?? createLlm(config);
 
   return {
     config,
@@ -94,5 +113,17 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       logger,
     }),
     privacy: new PrivacyService({ repos, clock, logger }),
+    ai: new AiService({
+      kbEntries: options.kb?.entries ?? [],
+      kbVersion: options.kb?.version ?? "empty",
+      ...(llm ? { llm } : {}),
+      limiter: repos.rateLimiter,
+      clock,
+      logger,
+      policy: {
+        timeoutMs: config.ai.timeoutMs,
+        maxRequestsPerUserPerHour: config.ai.maxRequestsPerUserPerHour,
+      },
+    }),
   };
 }

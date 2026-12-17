@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { hexToBytes } from "@obda/core";
+import { p256 } from "@noble/curves/nist.js";
+import { bytesToHex, hexToBytes } from "@obda/core";
 import {
   CanonicalJsonError,
   canonicalJson,
@@ -46,10 +47,19 @@ describe("canonicalJson", () => {
 });
 
 describe("signCommand", () => {
-  it.each(tv.vectors)("$payload.cmd signature matches reference (Ed25519 is deterministic)", (v) => {
+  it.each(tv.vectors)("$payload.cmd signature matches reference (RFC 6979, low-S)", (v) => {
     const env = signCommand(commandPayloadSchema.parse(v.payload), sk);
     expect(env.sig).toBe(v.sig);
     expect(canonicalJson(env)).toBe(v.envelope);
+  });
+
+  it('matches the RFC 6979 A.2.5 known answer for "sample" (before low-S)', () => {
+    // signCommand would send n - s here, since this s is in the high half.
+    const sig = p256.sign(new TextEncoder().encode("sample"), sk, { lowS: false, extraEntropy: false });
+    expect(bytesToHex(sig)).toBe(
+      "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716" +
+        "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8",
+    );
   });
 
   it("refuses to sign an invalid payload", () => {
@@ -101,6 +111,21 @@ describe("verifyCommand (device check order: signature -> device_id -> counter -
       now: 0,
     });
     expect(r).toEqual({ ok: false, reason: "FORMAT" });
+  });
+
+  it.each([
+    ["compressed key", () => p256.getPublicKey(sk, true)],
+    ["truncated key", () => pk.slice(0, 64)],
+    ["key not on the curve", () => Uint8Array.from([...pk.slice(0, 64), pk[64]! ^ 1])],
+  ])("rejects a pinned %s", (_name, key) => {
+    const r = verifyCommand(JSON.parse(tv.vectors[0]!.envelope), {
+      publicKey: key(),
+      deviceId: "OBDA0000000001",
+      lastCtr: 0,
+      clockTrusted: false,
+      now: 0,
+    });
+    expect(r).toEqual({ ok: false, reason: "BAD_SIGNATURE" });
   });
 
   it("rejects when verifying with the wrong public key", () => {

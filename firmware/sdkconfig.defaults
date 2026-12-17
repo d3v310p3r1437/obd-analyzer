@@ -13,3 +13,10 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# HKDF-SHA256 for the SMS user keys (command-protocol.md section 2, components/crypto).
+CONFIG_MBEDTLS_HKDF_C=y
+# ECDSA P-256 for MQTT command signatures (on by default; pinned so a menuconfig change cannot drop it).
+CONFIG_MBEDTLS_ECP_C=y
+CONFIG_MBEDTLS_ECDSA_C=y
+CONFIG_MBEDTLS_ECP_DP_SECP256R1_ENABLED=y

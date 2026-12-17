@@ -9,7 +9,7 @@
 
 - [ ] **P0-05 командын протоколын сан** — `packages/protocol/` болон `docs/specs/command-protocol.md §6`-ийг
   хянаж батлах. Spec-д тодорхойгүй байсан 9 зүйлийг санал болгон шийдсэн: ctr/ts-ийн хүрээ (u32), kid-ийн
-  тэмдэгт, хариу SMS-ийн `data`-д цэг байж болох, canonical JSON-ийн хязгаар, strict Ed25519, QoS1 давталт ба
+  тэмдэгт, хариу SMS-ийн `data`-д цэг байж болох, canonical JSON-ийн хязгаар, strict ECDSA P-256 (2026-12-17-нд Ed25519-өөс сольсон), QoS1 давталт ба
   `cmd_id` cache зэрэг.
 - [ ] **P1-15 DTC арилгах урсгал** — `packages/core/src/session/` (`clearDtcs`, `WriteGate`),
   `apps/mobile/src/app/clear-dtcs.tsx`. Бодит машин руу бичих анхны үйлдэл.
@@ -26,9 +26,13 @@
   (OTP request/verify, refresh, share view), `X-Forwarded-For`-д итгэх нөхцөл, VIN/утасны дугаарын маск.
 - [ ] **`EXPO_PUBLIC_OBDA_LIVE=1`-ийг хэрэглэгчийн build-д хэзээ идэвхжүүлэх** — bench/машин дээр DTC арилгах
   урсгалыг туршсаны дараа шийдэх. Одоо анхдагчаар хаалттай (бодит машин руу бичихгүй).
-- [ ] **Firmware дахь Ed25519** (P3-05-аас өмнө) — mbedTLS 3.x нь Ed25519-ийг дэмждэггүй гэж ойлгож байна
-  (баталгаажуулах). Сонголт: (1) CLAUDE.md дүрэм 5-д үл хамаарал нэмж libsodium/Monocypher ашиглах;
-  (2) MQTT гарын үсгийг ECDSA P-256 болгох (spec, вектор, TS кодыг өөрчилнө).
+- [ ] **P3-05 C дээрх командын протокол** — `firmware/components/cmd/src/cmd_sms.c`, `cmd_mqtt.c`, `cmd_json.c`,
+  `cmd_validate.c`, `firmware/components/crypto/src/crypto_mbedtls.c` (P-256 шалгалт: low-S, түлхүүр муруй дээр),
+  `obda_common/src/b64url.c`, `packages/protocol/src/mqtt.ts`. Хянах зүйл:
+  шалгалтын дараалал (spec §2.3/§3), MAC-ийг тогтмол хугацаагаар харьцуулах, `commit_ctr`-ийг `EXPIRED` үед ч
+  тавьдаг (TS-ээс хатуу), JSON-ийн давхар түлхүүр ба `1.0`/`1e3` тоог татгалзах (TS зөвшөөрдөг), төхөөрөмжийн
+  хязгаар (1024 байт, 48 зангилаа, гүн 4, ≤8 параметр), сервер түлхүүр ≤2 (ротаци). Хийгдээгүй: `cmd_id`-ийн сүүлийн
+  64 cache (spec §4), kid хүснэгтийг NVS-д хадгалах, modem/MQTT-тэй холбох (P3-04).
 
 - [ ] **P3-02 firmware-ийн командын whitelist** — `firmware/components/cmd/` (компайл хийгдсэн 8 команд, SMS/MQTT
   кодыг яг таг, том жижиг үсгийг ялгаж таних; бие/мотор руу нөлөөлөх бүх команд `requires_standstill`) болон
@@ -130,6 +134,27 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     эрсдэл (CAPTCHA эсвэл төхөөрөмжийн баталгаажуулалт хэрэгтэй эсэх); бүртгэл устгах ба тэр үеийн sync-ийн
     уралдаан (race); хугацаа нь дууссан OTP, session, холбоос, tombstone-ийг цэвэрлэх ажил (TTL cleanup).
 
+- [ ] **AI оношилгоо (P2-08)-ийн шийдвэрүүд** — код бэлэн; анхдагч тохиргоо (`AI_PROVIDER=none`) нь зөвхөн
+  мэдлэгийн сангаас (KB) хариу өгдөг тул ямар ч төлбөргүй, гадагш өгөгдөл явуулдаггүй:
+  - [ ] **LLM үйлчилгээ үзүүлэгч ба зардал** — Anthropic адаптер бэлэн (`packages/diag-ai/src/anthropic/`,
+    анхдагч загвар `claude-opus-5-5`, effort `medium`, server-side fallback асаалттай). Ашиглах бол
+    `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`-г серверийн нууц хадгалалтад (репод биш) тавина. Өөр үйлчилгээ
+    үзүүлэгч сонгох бол `LlmClient` интерфейсийн дор шинэ адаптер бичнэ. Хэрэглэгч тутам цагт 20 хүсэлт
+    (`AI_MAX_REQUESTS_PER_USER_PER_HOUR`) — зардлын төсөвт тааруулж батлах.
+  - [ ] **Хувийн мэдээлэл гадагш илгээх зөвшөөрөл** — LLM асаавал DTC, freeze frame, live утга, машины
+    марк/загвар/он, хэрэглэгчийн бичсэн шинж тэмдэг гадаадын үйлчилгээ рүү явна (VIN, утас, нэр явахгүй; шинж
+    тэмдгийн текстээс утас/имэйл/VIN-ийг арилгадаг). Нууцлалын бодлого ба зөвшөөрлийн текстэд тусгах.
+  - [ ] **Embedding загвар ба pgvector hosting** — одоо гадны үйлчилгээгүй `hash-v1-384` (үгийн hashing);
+    чанартай semantic хайлт хэрэгтэй бол embedding үйлчилгээ сонгох (`Embedder` интерфейс). pgvector-той
+    PostgreSQL (`packages/diag-ai/sql/001_kb_pgvector.sql`) — дээрх DB hosting-оос хамаарна.
+  - [ ] **Бодит загвартай eval ажиллуулах** — `OBDA_EVAL_PROVIDER=anthropic ANTHROPIC_API_KEY=… pnpm --filter
+    @obda/diag-ai eval` (50 кейс; төлбөртэй). Аюулгүй байдлын шалгуур бүгд давах ёстой.
+  - [ ] **Механикчийн хяналт** — `packages/diag-ai/src/messages.ts`-ийн анхааруулгын текст (яаралтай дугаар
+    101 орсон), `safety.ts`-ийн мэргэжлийн засвар шаардах сэдвийн түлхүүр үгс ба хориотой зөвлөгөөний жагсаалт,
+    `eval/cases.json`-ийн хүлээлтүүд. KB-ийн 301 бичлэг бүгд `draft` хэвээр.
+  - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `apps/backend/src/ai/`, `/v1/ai/diagnose`, `/v1/kb/dtc/:code`,
+    prompt injection-ий хамгаалалт (`packages/diag-ai/src/safety.ts`, `prompt.ts`).
+
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 
 - [ ] P2-10 — засварын газруудын туршилт
@@ -151,6 +176,8 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
 
 ## Шийдвэрлэсэн
 
+- [x] 2026-12-17 — MQTT командын гарын үсэг Ed25519 → ECDSA P-256 (mbedTLS 3.6-д Ed25519 байхгүй; нэмэлт сан
+  шаардахгүй, CLAUDE.md дүрэм 5 хэвээр). Сонголтыг эзэмшигч Claude-д даатгасан.
 - [x] 2026-09-30 — GitHub репо: `https://github.com/d3v310p3r1437/obd-analyzer`
 - [x] 2026-09-30 — README болон баримт бичгүүд Монгол хэлээр (код, identifier, commit англиар — CLAUDE.md)
 - [x] 2026-09-30 — P1-10-ыг хийж, дараа нь P1-11 (апп)

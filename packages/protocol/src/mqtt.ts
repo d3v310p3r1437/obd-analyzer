@@ -1,4 +1,4 @@
-import { ed25519 } from "@noble/curves/ed25519.js";
+import { p256 } from "@noble/curves/nist.js";
 import { base64urlDecode, base64urlEncode, utf8Encode } from "@obda/core";
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
@@ -30,21 +30,33 @@ export type CommandPayload = z.infer<typeof commandPayloadSchema>;
 
 export interface CommandEnvelope {
   payload: CommandPayload;
-  /** base64url (no padding) Ed25519 signature over canonicalJson(payload). */
+  /**
+   * base64url (no padding) ECDSA P-256 / SHA-256 signature over canonicalJson(payload):
+   * r || s, 64 bytes, s in the low half (s <= n/2).
+   */
   sig: string;
 }
 
 const SIG_BYTES = 64;
+const PUBLIC_KEY_BYTES = 65;
 
-/** Server side: validates and signs a command payload. `secretKey` = 32-byte Ed25519 seed. */
+/**
+ * Server side: validates and signs a command payload. `secretKey` = 32-byte P-256 private scalar.
+ * Signing is deterministic (RFC 6979, no extra entropy) and normalised to low-S.
+ */
 export function signCommand(payload: CommandPayload, secretKey: Uint8Array): CommandEnvelope {
   const valid = commandPayloadSchema.parse(payload);
-  const sig = ed25519.sign(utf8Encode(canonicalJson(valid)), secretKey);
+  const sig = p256.sign(utf8Encode(canonicalJson(valid)), secretKey, {
+    prehash: true,
+    lowS: true,
+    extraEntropy: false,
+    format: "compact",
+  });
   return { payload: valid, sig: base64urlEncode(sig) };
 }
 
 export interface CommandVerifyContext {
-  /** Pinned server Ed25519 public key (32 bytes). */
+  /** Pinned server P-256 public key, uncompressed SEC1 (0x04 || X || Y, 65 bytes). */
   publicKey: Uint8Array;
   deviceId: string;
   /** Last accepted server counter for this device. */
@@ -64,10 +76,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Strict RFC 8032 verification; malformed keys/signatures count as invalid. */
+/**
+ * Strict ECDSA P-256 / SHA-256 verification: r and s in [1, n-1], s <= n/2 (low-S, so each
+ * message has one valid signature), uncompressed pinned key. Malformed input counts as invalid.
+ */
 function verifyStrict(sig: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
+  if (publicKey.length !== PUBLIC_KEY_BYTES || publicKey[0] !== 0x04) return false;
   try {
-    return ed25519.verify(sig, message, publicKey, { zip215: false });
+    return p256.verify(sig, message, publicKey, { prehash: true, lowS: true, format: "compact" });
   } catch {
     return false;
   }
@@ -81,7 +97,7 @@ function reject(reason: CommandRejectReason): CommandVerifyResult {
  * Verifies a command envelope in the spec's device order:
  * signature -> device_id -> server counter -> expiry. Interlocks are the caller's job.
  *
- * Signature verification is strict RFC 8032 (non-ZIP-215). A REPLAY result may still be a QoS1
+ * Signature verification is strict ECDSA P-256 (low-S). A REPLAY result may still be a QoS1
  * redelivery: the device looks up `cmd_id` in its recent-results cache and resends that result.
  */
 export function verifyCommand(envelope: unknown, ctx: CommandVerifyContext): CommandVerifyResult {
