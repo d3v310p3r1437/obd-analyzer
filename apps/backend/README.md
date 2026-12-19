@@ -31,6 +31,9 @@ src/
   devices/               DeviceService (бүртгэл, claim code-оор холбох, unbind, сертификат), claim-code.ts
   telemetry/             TelemetryService (ingest + унших), zod schema, timescale.ts (SQL)
   alerts/                rules.ts (цэвэр дүрмүүд), AlertService (төлөв, хадгалах, мэдэгдэх)
+  commands/              CommandService (алсын команд: гарын үсэг, MQTT, хариу, хугацаа, аудит), schema.ts
+  ports/commands.ts      CommandStore, CommandAuditStore (append-only), CommandSigner (KMS)
+  adapters/command-signer.ts  none (анхдагч, 503), local-dev (PEM файл, ЗӨВХӨН хөгжүүлэлт)
   ports/devices.ts       DeviceRepository, TelemetryStore, AlertStore, CertificateIssuer, AlertNotifier
   adapters/memory-devices.ts, certificate-issuer.ts (none), alert-notifier.ts (log)
   shared/                crypto (@noble/hashes), phone, vin, json, errors, clock, logger, client-ip
@@ -93,6 +96,7 @@ token өөрөө баталгаа), `GET shared/:token`.
 | GET/POST | `devices` · `devices/claim` | өөрийн төхөөрөмж, claim code-оор холбох |
 | GET/PATCH/DELETE | `devices/:id` | машин солих, байршлын зөвшөөрөл, unbind |
 | GET | `devices/:id/telemetry/latest` · `devices/:id/telemetry?from=&to=&limit=&cursor=` · `devices/:id/alerts?limit=` | |
+| POST/GET | `devices/:id/commands` (`?limit=&cursor=`) · GET `devices/:id/commands/:commandId` | алсын команд (`docs/specs/command-protocol.md §7`) |
 
 Оролт бүрийг zod-оор шалгана (үл мэдэгдэх талбар татгалзана). Хүсэлтийн биеийн хязгаар 512 KiB (зөвхөн
 JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack trace, дотоод мессеж клиентэд очихгүй.
@@ -128,14 +132,20 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `DATABASE_URL` | — | `DEVICE_STORE=postgres` үед заавал, `postgres://…`. Нууц: логлохгүй. Production-д loopback биш бол `sslmode=verify-full` |
 | `DATABASE_POOL_MAX` | `10` | Холболтын pool |
 | `DB_MIGRATE_ON_START` | `1` (production: `0`) | Эхлэхдээ `sql/`-ийн migration-уудыг ажиллуулах. Production-д `pnpm --filter @obda/backend db:migrate` |
-| `MQTT_BRIDGE` | `none` | `mqtt` бол EMQX-ээс телеметр/event уншина (`docs/specs/device-provisioning.md §4.1`) |
+| `MQTT_BRIDGE` | `none` | `mqtt` бол EMQX-ээс телеметр/event, командын ack/result уншиж, команд илгээнэ (`docs/specs/device-provisioning.md §4.1`) |
 | `MQTT_URL` | — | `mqtts://host:port`; `mqtt://` зөвхөн loopback брокер, production-д хориотой. Нэр/нууц үг URL-д байж болохгүй |
 | `MQTT_CA_FILE` / `MQTT_CERT_FILE` / `MQTT_KEY_FILE` | — | PEM файлын зам: брокерын CA (production-д заавал), backend-ийн клиент сертификат ба түлхүүр (mTLS, `mqtts://` үед заавал) |
 | `MQTT_CLIENT_ID` | `obda-backend-bridge-<санамсаргүй>` | |
 | `MQTT_MAX_IN_FLIGHT` | `64` | Нэг зэрэг ingest хийх мессеж; илүүг хаяж тоолно |
 | `SCHEDULER` | `interval` (тест: `none`) | Үечилсэн ажлууд: offline шалгалт, retention. Олон instance бол нэгээс бусдад нь `none` |
 | `OFFLINE_SWEEP_INTERVAL_SECONDS` | `300` | `device_offline` шалгалтын давтамж (60…3600) |
-| `RETENTION_PURGE_INTERVAL_SECONDS` | `86400` | Хуучин телеметр/сэрэмжлүүлэг устгах давтамж (3600…604800) |
+| `RETENTION_PURGE_INTERVAL_SECONDS` | `86400` | Хуучин телеметр/сэрэмжлүүлэг/командын бичлэг устгах давтамж (3600…604800) |
+| `COMMAND_SIGNER` | `none` | Алсын командын гарын үсэг (KMS). `none` = `503 signer_not_configured`; `local-dev` = PEM файлаас, production-д татгалзана. Бодит KMS — *эзэмшигчийн шийдвэр* |
+| `COMMAND_SIGNER_KEY_FILE` | — | `local-dev` үед заавал: шифрлээгүй P-256 private key (PEM). Түлхүүрийг логлохгүй |
+| `COMMAND_TTL_SECONDS` | `30` | Командын `expires_at` (10…120); ack ирээгүй бол `expired NO_ACK` |
+| `COMMAND_RESULT_TIMEOUT_SECONDS` | `120` | Ack-ийн дараа хариу хүлээх (30…900); дараа нь `expired NO_RESULT` |
+| `COMMAND_RETENTION_DAYS` | `90` | Командын бичлэг хадгалах (аудит тусдаа, устгагдахгүй) |
+| `COMMAND_EXPIRY_INTERVAL_SECONDS` | `15` | Хугацаа нь дууссан командыг шалгах давтамж (5…300) |
 
 Тохиргооны алдааны мессеж хувьсагчийн нэрийг л заана, утгыг хэзээ ч хэвлэхгүй.
 
@@ -147,6 +157,10 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 - `OutboxSmsSender` — тестэд кодыг санах ойд хадгална.
 - `adapters/memory.ts` — дахин эхлүүлэхэд өгөгдөл алдагдана; rate limit нэг процесс дотор л. Олон instance-д
   Redis хэрэгтэй (PLAN §4.1).
+- `LocalDevCommandSigner` (`COMMAND_SIGNER=local-dev`) — командын гарын үсгийн түлхүүрийг процессын санах ойд
+  барина (SECURITY §4 KMS/HSM шаарддаг тул production-д татгалзана). Хөгжүүлэлтийн түлхүүр:
+  `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out dev-command-key.pem` (репод бүү хийгээрэй).
+  Эхлэхдээ public key-ийн `signerKeyId`-г логлоно; public key-г dev төхөөрөмжид pin хийнэ.
 - `SERVER_SECRET` өгөөгүй үед санамсаргүй түлхүүр — дахин эхлүүлэхэд бүх session хүчингүй болно.
 
 ## Дараагийн алхам (эзэмшигчийн шийдвэрийн дараа)

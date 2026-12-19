@@ -2,7 +2,9 @@ import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { loadKnowledgeBase } from "@obda/diag-ai/node";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { createCommandSigner } from "./adapters/command-signer.js";
 import { createMqttTransport } from "./adapters/mqtt-transport.js";
+import { createPgCommandStores } from "./adapters/postgres/commands.js";
 import { createPgDeviceStores } from "./adapters/postgres/devices.js";
 import { migrate } from "./adapters/postgres/migrations.js";
 import { type PostgresHandle, openPostgres } from "./adapters/postgres/pool.js";
@@ -42,12 +44,22 @@ async function main(): Promise<void> {
       logger.info("database migrations", { applied: result.applied.join(",") || "none" });
     }
   }
+  const transport = config.mqtt.mode === "mqtt" ? await createMqttTransport(config.mqtt, logger) : null;
+  const commandSigner = await createCommandSigner(config.commands.signer, config.commands.signerKeyFile);
+  if (config.commands.signer === "local-dev") {
+    logger.warn("COMMAND_SIGNER=local-dev: development signing key (never in production)", {
+      signerKeyId: commandSigner.keyId,
+    });
+  }
   const services = createServices(config, {
     logger,
     kb,
-    ...(postgres ? { deviceStores: createPgDeviceStores(postgres.db) } : {}),
+    commandSigner,
+    mqttTransport: transport,
+    ...(postgres
+      ? { deviceStores: { ...createPgDeviceStores(postgres.db), ...createPgCommandStores(postgres.db) } }
+      : {}),
   });
-  const transport = config.mqtt.mode === "mqtt" ? await createMqttTransport(config.mqtt, logger) : null;
   const background = createBackground(services, { transport });
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(services), {
@@ -95,6 +107,7 @@ async function main(): Promise<void> {
     dataStore: config.dataStore,
     deviceStore: config.deviceStore,
     mqttBridge: config.mqtt.mode,
+    commandSigner: services.signer.name,
     scheduler: background.scheduler.name,
     ai: services.ai.provider,
     kbEntries: services.ai.kbSize,

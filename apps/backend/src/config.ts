@@ -92,6 +92,42 @@ export interface JobsConfig {
   offlineSweepIntervalMs: number;
   retentionPurgeIntervalMs: number;
   bridgeStatsIntervalMs: number;
+  /** Marks commands without ack/result past their deadline as expired. */
+  commandExpiryIntervalMs: number;
+}
+
+/** "none": no key, every command answers 503. "local-dev": PEM key file, refused in production. */
+export type CommandSignerName = "none" | "local-dev";
+
+/** Rate-limit classes of the whitelisted commands (SECURITY.md §2 note 7, §3). */
+export const COMMAND_CLASSES = ["read", "body", "engine_start", "engine_stop"] as const;
+export type CommandClass = (typeof COMMAND_CLASSES)[number];
+
+/** At most `limit` commands per fixed window of `windowMs`. */
+export interface RateRule {
+  limit: number;
+  windowMs: number;
+}
+
+/** Remote commands (P4-01). Rate limits and retention are defaults until the owner decides. */
+export interface CommandPolicy {
+  signer: CommandSignerName;
+  /** PEM file of the local-dev signer. A path, not a secret; the file content is. */
+  signerKeyFile: string | null;
+  /** Payload `expires_at - issued_at`: a command not acked by then expires. */
+  ttlMs: number;
+  /** After the ack, how long a result may take before the command expires (NO_RESULT). */
+  resultTimeoutMs: number;
+  /** Command records (which may hold a location) are deleted after this. The audit log is kept. */
+  retentionMs: number;
+  /** Per device, every command together (SECURITY.md §3: ≤ 6 per minute per kid). */
+  deviceAny: RateRule[];
+  /** Per device and command class. */
+  deviceClass: Record<CommandClass, RateRule[]>;
+  /** Per user over all their devices. */
+  user: RateRule[];
+  /** Device replies (ack + result) accepted per device per minute. */
+  repliesPerDevicePerMinute: number;
 }
 
 export const AI_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -131,6 +167,7 @@ export interface AppConfig {
   shareLinks: ShareLinkPolicy;
   ai: AiConfig;
   devices: DevicePolicy;
+  commands: CommandPolicy;
 }
 
 const SECOND = 1000;
@@ -173,6 +210,41 @@ export const DEFAULT_DEVICE_POLICY: DevicePolicy = {
   rangeMaxMs: 31 * DAY,
   pageDefault: 500,
   pageMax: 1000,
+};
+
+export const DEFAULT_COMMAND_POLICY: CommandPolicy = {
+  signer: "none",
+  signerKeyFile: null,
+  ttlMs: 30 * SECOND,
+  resultTimeoutMs: 2 * MINUTE,
+  retentionMs: 90 * DAY,
+  deviceAny: [{ limit: 6, windowMs: MINUTE }],
+  // The first rule of each class follows the firmware's smallest gap per class (SECURITY.md §2 note 7:
+  // STATUS/LOCATE 1 s, body 2 s, ENGINE_START 60 s) as a fixed window, so the device is not asked for what
+  // it would refuse anyway (BUSY).
+  deviceClass: {
+    read: [
+      { limit: 1, windowMs: SECOND },
+      { limit: 6, windowMs: MINUTE },
+    ],
+    body: [
+      { limit: 1, windowMs: 2 * SECOND },
+      { limit: 4, windowMs: MINUTE },
+    ],
+    // SECURITY.md §2: two starts in a row, then a 30 minute wait; at most 3 (scheduled) starts a day.
+    engine_start: [
+      { limit: 1, windowMs: MINUTE },
+      { limit: 2, windowMs: 30 * MINUTE },
+      { limit: 3, windowMs: DAY },
+    ],
+    // Stopping is the safe direction (no gap on the device): only an abuse limit.
+    engine_stop: [{ limit: 6, windowMs: 10 * MINUTE }],
+  },
+  user: [
+    { limit: 20, windowMs: MINUTE },
+    { limit: 200, windowMs: DAY },
+  ],
+  repliesPerDevicePerMinute: 60,
 };
 
 const seconds = (def: number, min: number, max: number) =>
@@ -247,6 +319,14 @@ const envSchema = z.object({
   SCHEDULER: z.enum(["none", "interval"], "must be none or interval").optional(),
   OFFLINE_SWEEP_INTERVAL_SECONDS: seconds(5 * MINUTE, MINUTE, HOUR),
   RETENTION_PURGE_INTERVAL_SECONDS: seconds(DAY, HOUR, 7 * DAY),
+  COMMAND_SIGNER: z
+    .enum(["none", "local-dev"], "must be none or local-dev (no KMS is integrated yet)")
+    .default("none"),
+  COMMAND_SIGNER_KEY_FILE: z.string().min(1).optional(),
+  COMMAND_TTL_SECONDS: seconds(DEFAULT_COMMAND_POLICY.ttlMs, 10 * SECOND, 2 * MINUTE),
+  COMMAND_RESULT_TIMEOUT_SECONDS: seconds(DEFAULT_COMMAND_POLICY.resultTimeoutMs, 30 * SECOND, 15 * MINUTE),
+  COMMAND_RETENTION_DAYS: count(90, 1, 3650),
+  COMMAND_EXPIRY_INTERVAL_SECONDS: seconds(15 * SECOND, 5 * SECOND, 5 * MINUTE),
 });
 
 const POSTGRES_PROTOCOLS: readonly string[] = ["postgres:", "postgresql:"];
@@ -345,6 +425,20 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     );
   }
 
+  // --- remote command signer ---
+  if (e.COMMAND_SIGNER === "local-dev") {
+    if (production) {
+      problems.push(
+        "COMMAND_SIGNER: local-dev keeps the signing key in process memory and is refused in production " +
+          "(SECURITY.md §4: KMS/HSM; owner decision, docs/OWNER-ACTIONS.md)",
+      );
+    } else if (e.COMMAND_SIGNER_KEY_FILE === undefined) {
+      problems.push("COMMAND_SIGNER_KEY_FILE: required when COMMAND_SIGNER=local-dev");
+    }
+  } else if (e.COMMAND_SIGNER_KEY_FILE !== undefined) {
+    problems.push("COMMAND_SIGNER_KEY_FILE: only used with COMMAND_SIGNER=local-dev");
+  }
+
   // --- device storage (PostgreSQL / TimescaleDB) ---
   const databaseUrl = e.DATABASE_URL?.trim() ? e.DATABASE_URL.trim() : null;
   if (e.DEVICE_STORE === "postgres") {
@@ -428,6 +522,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       offlineSweepIntervalMs: e.OFFLINE_SWEEP_INTERVAL_SECONDS * SECOND,
       retentionPurgeIntervalMs: e.RETENTION_PURGE_INTERVAL_SECONDS * SECOND,
       bridgeStatsIntervalMs: 5 * MINUTE,
+      commandExpiryIntervalMs: e.COMMAND_EXPIRY_INTERVAL_SECONDS * SECOND,
     },
     auth: {
       otpTtlMs: e.OTP_TTL_SECONDS * SECOND,
@@ -462,6 +557,14 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       alertNotifier: e.ALERT_NOTIFIER,
       telemetryRetentionMs: e.TELEMETRY_RETENTION_DAYS * DAY,
       telemetryMaxMessagesPerMinute: e.TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE,
+    },
+    commands: {
+      ...DEFAULT_COMMAND_POLICY,
+      signer: e.COMMAND_SIGNER,
+      signerKeyFile: e.COMMAND_SIGNER === "local-dev" ? (e.COMMAND_SIGNER_KEY_FILE ?? null) : null,
+      ttlMs: e.COMMAND_TTL_SECONDS * SECOND,
+      resultTimeoutMs: e.COMMAND_RESULT_TIMEOUT_SECONDS * SECOND,
+      retentionMs: e.COMMAND_RETENTION_DAYS * DAY,
     },
   };
 }

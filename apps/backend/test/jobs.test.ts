@@ -135,7 +135,7 @@ describe("background wiring", () => {
     const bg = createBackground(app.services);
     expect(bg.bridge).toBeNull();
     expect(bg.scheduler.name).toBe("none");
-    expect(bg.jobs.map((j) => j.name)).toEqual(["offline-sweep", "retention-purge"]);
+    expect(bg.jobs.map((j) => j.name)).toEqual(["offline-sweep", "retention-purge", "command-expiry"]);
     expect(bg.jobs[0]?.intervalMs).toBe(5 * 60_000);
     expect(bg.jobs[1]?.intervalMs).toBe(24 * 60 * 60_000);
     expect(bg.jobs[1]?.firstRunAfterMs).toBe(60_000);
@@ -146,12 +146,14 @@ describe("background wiring", () => {
       SCHEDULER: "interval",
       OFFLINE_SWEEP_INTERVAL_SECONDS: "120",
       RETENTION_PURGE_INTERVAL_SECONDS: "7200",
+      COMMAND_EXPIRY_INTERVAL_SECONDS: "30",
     });
     const bg = createBackground(app.services);
     expect(bg.scheduler.name).toBe("interval");
     expect(bg.jobs.map((j) => [j.name, j.intervalMs])).toEqual([
       ["offline-sweep", 120_000],
       ["retention-purge", 7_200_000],
+      ["command-expiry", 30_000],
     ]);
   });
 
@@ -160,6 +162,7 @@ describe("background wiring", () => {
     const bg = createBackground(app.services);
     for (const job of bg.jobs) await job.run();
     expect(app.logger.entries.some((e) => e.message === "telemetry retention")).toBe(true);
+    expect(app.logger.entries.some((e) => e.message === "command retention")).toBe(true);
   });
 
   it("starts the bridge before the jobs and stops both", async () => {

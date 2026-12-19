@@ -25,4 +25,9 @@ export interface MqttTransport {
   start(subscriptions: readonly MqttSubscription[], onMessage: (message: MqttMessage) => void): Promise<void>;
   /** Disconnects; no `onMessage` call after it resolves. */
   stop(): Promise<void>;
+  /**
+   * Publishes one message (the command service: `v1/dev/{device_id}/cmd`, QoS 1). Resolves when the broker
+   * acknowledged a QoS 1 message; rejects when not connected or on error (nothing is queued).
+   */
+  publish(topic: string, payload: Uint8Array, qos: 0 | 1): Promise<void>;
 }

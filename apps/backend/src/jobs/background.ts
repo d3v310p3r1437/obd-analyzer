@@ -8,9 +8,9 @@ export function createScheduler(config: JobsConfig, services: Pick<AppServices, 
   return config.scheduler === "interval" ? new IntervalScheduler(services.logger) : new NoopScheduler();
 }
 
-/** The periodic jobs of the telematics backend (P3-06). */
+/** The periodic jobs of the telematics backend (P3-06) and the command service (P4-01). */
 export function deviceJobs(
-  services: Pick<AppServices, "alerts" | "telemetry" | "logger">,
+  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "logger">,
   config: JobsConfig,
   bridge: MqttBridge | null,
 ): Job[] {
@@ -28,7 +28,18 @@ export function deviceJobs(
       intervalMs: config.retentionPurgeIntervalMs,
       // Soon after start too, so a service restarted more often than daily still purges.
       firstRunAfterMs: Math.min(config.retentionPurgeIntervalMs, 60_000),
-      run: () => services.telemetry.purgeExpired(),
+      run: async () => {
+        await services.telemetry.purgeExpired();
+        await services.commands.purgeExpired();
+      },
+    },
+    {
+      name: "command-expiry",
+      intervalMs: config.commandExpiryIntervalMs,
+      run: async () => {
+        const expired = await services.commands.expireStale();
+        if (expired > 0) services.logger.info("command expiry", { expired });
+      },
     },
   ];
   if (bridge !== null) {
@@ -52,7 +63,10 @@ export interface Background {
 }
 
 export interface BackgroundOptions {
-  /** Broker connection; null or absent = no bridge. main.ts creates it when MQTT_BRIDGE=mqtt. */
+  /**
+   * Broker connection; null = no bridge. Default: the services' own (`services.mqtt`), which main.ts creates
+   * when MQTT_BRIDGE=mqtt.
+   */
   transport?: MqttTransport | null;
   /** Default: the one named by `config.jobs.scheduler`. */
   scheduler?: Scheduler;
@@ -61,13 +75,14 @@ export interface BackgroundOptions {
 /** Wires the MQTT bridge and the periodic jobs to the services (src/main.ts starts and stops it). */
 export function createBackground(services: AppServices, options: BackgroundOptions = {}): Background {
   const { config } = services;
-  const transport = options.transport ?? null;
+  const transport = options.transport === undefined ? services.mqtt : options.transport;
   const bridge =
     transport === null
       ? null
       : new MqttBridge({
           transport,
           ingest: services.telemetry,
+          commands: services.commands,
           clock: services.clock,
           logger: services.logger,
           options: { sharedGroup: "obda", maxInFlight: config.mqtt.maxInFlight },

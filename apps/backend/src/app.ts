@@ -4,12 +4,16 @@ import { createMemoryRepositories } from "./adapters/memory.js";
 import { AiService } from "./ai/ai-service.js";
 import { createAlertNotifier } from "./adapters/alert-notifier.js";
 import { createCertificateIssuer } from "./adapters/certificate-issuer.js";
+import { NoCommandSigner } from "./adapters/command-signer.js";
+import { CommandService } from "./commands/command-service.js";
 import { AlertService } from "./alerts/alert-service.js";
 import { createSmsSender } from "./adapters/sms.js";
 import { OtpService } from "./auth/otp-service.js";
 import { SessionService } from "./auth/session-service.js";
 import { type AppConfig, isLoopbackHost } from "./config.js";
+import type { CommandSigner } from "./ports/commands.js";
 import type { AlertNotifier, CertificateIssuer } from "./ports/devices.js";
+import type { MqttTransport } from "./ports/mqtt.js";
 import type { Repositories } from "./ports/repositories.js";
 import type { SmsSender } from "./ports/sms-sender.js";
 import { PrivacyService } from "./privacy/privacy-service.js";
@@ -42,6 +46,10 @@ export interface AppServices {
   devices: DeviceService;
   alerts: AlertService;
   telemetry: TelemetryService;
+  signer: CommandSigner;
+  commands: CommandService;
+  /** The broker connection shared by the MQTT bridge and the command service; null with MQTT_BRIDGE=none. */
+  mqtt: MqttTransport | null;
 }
 
 export interface CreateServicesOptions {
@@ -63,7 +71,15 @@ export interface CreateServicesOptions {
    * Device, telemetry and alert stores replacing those of `repositories` (DEVICE_STORE=postgres; main.ts
    * opens the pool and passes `createPgDeviceStores`).
    */
-  deviceStores?: Pick<Repositories, "devices" | "telemetry" | "alerts">;
+  deviceStores?: Pick<Repositories, "devices" | "telemetry" | "alerts"> &
+    Partial<Pick<Repositories, "commands" | "commandAudit">>;
+  /**
+   * Signs remote commands. Default: none (503 signer_not_configured). main.ts passes the one named by
+   * `config.commands.signer` (`createCommandSigner`, which reads the key file).
+   */
+  commandSigner?: CommandSigner;
+  /** Broker connection for publishing commands (main.ts creates it when MQTT_BRIDGE=mqtt). Default: none. */
+  mqttTransport?: MqttTransport | null;
 }
 
 function createLlm(config: AppConfig): LlmClient | undefined {
@@ -97,9 +113,12 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     ...(options.repositories ?? createMemoryRepositories(clock)),
     ...options.deviceStores,
   };
-  if (config.deviceStore === "postgres" && options.deviceStores === undefined) {
-    // Never fall back to memory silently: the operator asked for persistent telemetry.
-    throw new Error("DEVICE_STORE=postgres but no PostgreSQL device stores were given");
+  if (
+    config.deviceStore === "postgres" &&
+    (options.deviceStores?.commands === undefined || options.deviceStores.commandAudit === undefined)
+  ) {
+    // Never fall back to memory silently: the operator asked for persistent telemetry, commands and audit.
+    throw new Error("DEVICE_STORE=postgres but no PostgreSQL device and command stores were given");
   }
   const store = new RecordStore(repos.records, clock);
   const llm = options.llm ?? createLlm(config);
@@ -109,11 +128,22 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     throw new Error(`certificate issuer "${issuer.name}" is not production-ready; refusing to start`);
   }
   const notifier = options.alertNotifier ?? createAlertNotifier(config.devices.alertNotifier, logger);
+  const signer = options.commandSigner ?? new NoCommandSigner();
+  if (signer.name !== config.commands.signer) {
+    // Never run with another signer than the one configured (e.g. local-dev asked for, none wired).
+    throw new Error(`COMMAND_SIGNER=${config.commands.signer} but the "${signer.name}" signer was given`);
+  }
+  if (config.env === "production" && !signer.productionReady) {
+    // Second line of defence after loadConfig: a development key must never sign production commands.
+    throw new Error(`command signer "${signer.name}" is not production-ready; refusing to start`);
+  }
+  const mqtt = options.mqttTransport ?? null;
   const vehicles = new VehicleService(store, keys);
   const devices = new DeviceService({
     devices: repos.devices,
     telemetry: repos.telemetry,
     alerts: repos.alerts,
+    commands: repos.commands,
     vehicles,
     issuer,
     limiter: repos.rateLimiter,
@@ -187,5 +217,19 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     devices,
     alerts,
     telemetry,
+    signer,
+    commands: new CommandService({
+      commands: repos.commands,
+      audit: repos.commandAudit,
+      devices: repos.devices,
+      signer,
+      transport: mqtt,
+      limiter: repos.rateLimiter,
+      keys,
+      clock,
+      logger,
+      policy: config.commands,
+    }),
+    mqtt,
   };
 }

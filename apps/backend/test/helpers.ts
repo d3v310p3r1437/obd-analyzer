@@ -51,7 +51,7 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
 
 export function createTestApp(
   overrides: Record<string, string> = {},
-  options: Pick<CreateServicesOptions, "deviceStores"> = {},
+  options: Pick<CreateServicesOptions, "deviceStores" | "commandSigner" | "mqttTransport"> = {},
 ): TestApp {
   const config = testConfig(overrides);
   const clock = new ManualClock();
@@ -121,6 +121,10 @@ export class FakeMqttTransport implements MqttTransport {
   started = false;
   /** Set to make `start` fail (broker refused the connection or a subscription). */
   failStart: Error | null = null;
+  /** Set to make `publish` fail (broker unreachable). */
+  failPublish: Error | null = null;
+  /** Every published message, oldest first. */
+  readonly published: { topic: string; payload: string; qos: 0 | 1 }[] = [];
   private onMessage: ((message: MqttMessage) => void) | null = null;
 
   async start(
@@ -136,6 +140,11 @@ export class FakeMqttTransport implements MqttTransport {
   async stop(): Promise<void> {
     this.onMessage = null;
     this.started = false;
+  }
+
+  async publish(topic: string, payload: Uint8Array, qos: 0 | 1): Promise<void> {
+    if (this.failPublish) throw this.failPublish;
+    this.published.push({ topic, payload: new TextDecoder().decode(payload), qos });
   }
 
   /** Delivers a message as the broker would (only while started). */

@@ -29,11 +29,11 @@ import type { SqlClient } from "../../ports/sql.js";
  */
 
 /** `$n` (epoch ms, bigint) → timestamptz. Division by a numeric keeps it exact to the millisecond. */
-const toTs = (n: number) => `to_timestamp($${n}::bigint / 1000.0)`;
+export const toTs = (n: number) => `to_timestamp($${n}::bigint / 1000.0)`;
 /** timestamptz column → epoch ms (bigint, returned by `pg` as a string). */
-const fromTs = (column: string) => `(extract(epoch FROM ${column}) * 1000)::bigint AS ${column}`;
+export const fromTs = (column: string) => `(extract(epoch FROM ${column}) * 1000)::bigint AS ${column}`;
 
-const msSchema = z.coerce
+export const msSchema = z.coerce
   .number()
   .int()
   .refine((n) => Number.isSafeInteger(n), "not a safe integer");
