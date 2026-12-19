@@ -235,7 +235,7 @@ export function createSessionStore(deps: SessionDeps) {
 
       init() {
         initializing ??= (async () => {
-          let raw: string | null = null;
+          let raw: string | null;
           try {
             raw = await deps.storage.load();
           } catch {
