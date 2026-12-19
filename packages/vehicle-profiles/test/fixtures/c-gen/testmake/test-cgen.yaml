@@ -1,0 +1,146 @@
+# Test fixture only — invented ids, requests and frames, not a real vehicle. Input of the firmware host-test
+# profile set (firmware/profiles/test/obda_profiles_fixture.{h,c}, build:profiles:c); never in the firmware image.
+id: test-cgen
+make: Testmake
+models: [Fixture]
+years: [2010, 2020]
+markets: [TEST]
+match:
+  vin_wmi: [TST, TS1]
+  calid_prefix: [TSTCAL]
+bus:
+  obd_protocol: ISO15765_11_500
+  can_fd: false
+  secure_gateway: false
+ecus:
+  - name: body
+    tx: 0x750
+    rx: 0x758
+    protocol: UDS
+    verified: true
+    evidence: [testmake/test-cgen/fixture]
+  - name: engine
+    tx: 0x7E0
+    rx: 0x7E8
+    protocol: UDS
+    verified: true
+    evidence: [testmake/test-cgen/fixture]
+  - name: guess
+    tx: 0x7E3
+    rx: 0x7EB
+    protocol: UDS
+    verified: false
+    evidence: []
+  - name: gateway
+    tx: 0x18DA40F1
+    rx: 0x18DAF140
+    protocol: UDS
+    verified: true
+    evidence: [testmake/test-cgen/fixture]
+signals:
+  - id: gear_park
+    ecu: engine
+    request: "22F010"
+    decode: { type: bits, offset: 3, bit: 0 }
+    verified: true
+    evidence: [testmake/test-cgen/fixture]
+  - id: hood_closed
+    ecu: body
+    request: "22B001"
+    decode: { type: bits, offset: 3, bit: 2 }
+    verified: false
+    evidence: []
+  - id: vehicle_speed
+    ecu: engine
+    request: "010D"
+    decode: { type: u8, offset: 2, unit: km/h }
+    verified: true
+    evidence: [testmake/test-cgen/fixture]
+  - id: doors_closed
+    ecu: guess
+    request: "22B002"
+    decode: { type: bits, offset: 3, bit: 0 }
+    verified: true
+    evidence: [testmake/test-cgen/fixture]
+  - id: coolant_temp
+    ecu: engine
+    request: "22F405"
+    decode: { type: formula, offset: 3, expr: "A-40", unit: "°C" }
+    verified: true
+    evidence: [testmake/test-cgen/fixture]
+actions:
+  LOCK:
+    wake: { method: can_frame, id: 0x5A0, data: "01", verified: true, evidence: [testmake/test-cgen/fixture] }
+    preconditions: [speed_zero]
+    steps:
+      - ecu: body
+        request: "2F00010301"
+        expect: "6F0001"
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+    verified: true
+  UNLOCK:
+    wake: { method: can_frame, id: 0x5A0, data: "01", verified: true, evidence: [testmake/test-cgen/fixture] }
+    preconditions: [speed_zero, engine_off_or_ignition_off, doors_closed]
+    steps:
+      - ecu: body
+        request: "1003"
+        expect: "5003"
+        delay_ms: 50
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+      - ecu: body
+        request: "2F00010302"
+        expect: "6F0001"
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+    verified: true
+  MIRROR_FOLD:
+    wake: { method: none }
+    preconditions: [speed_zero]
+    steps:
+      - ecu: body
+        request: "301007"
+        expect: "7010"
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+    verified: false
+  MIRROR_UNFOLD:
+    wake: { method: none }
+    preconditions: [speed_zero]
+    steps:
+      - ecu: gateway
+        request: "301008"
+        expect: "7010"
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+    verified: true
+  ENGINE_START:
+    wake: { method: can_frame, id: 0x5A0, data: "01", verified: true, evidence: [testmake/test-cgen/fixture] }
+    preconditions: [speed_zero, doors_closed, battery_ok, garage_warning_ack]
+    steps:
+      - ecu: guess
+        request: "3101FF00"
+        expect: "7101FF00"
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+    verified: true
+  ENGINE_STOP:
+    wake:
+      {
+        method: can_frame,
+        id: 0x18FF0001,
+        data: "0102",
+        verified: true,
+        evidence: [testmake/test-cgen/fixture],
+      }
+    preconditions: [speed_zero, remote_started]
+    steps:
+      - ecu: engine
+        request: "3102FF00"
+        expect: "7102FF00"
+        delay_ms: 100
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+    verified: true
+features: {}
