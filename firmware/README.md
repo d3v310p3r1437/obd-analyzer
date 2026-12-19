@@ -20,7 +20,8 @@ firmware/
     kline               ISO 9141-2 / 14230 checksum
     gnss                NMEA checksum, RMC → 1e-7 градус (float-гүй)
     imu                 LIS2DH12 сэрээх босгын регистр
-    cmd                 whitelist, SMS/MQTT команд шалгах, strict JSON — SECURITY-REVIEW
+    cmd                 whitelist, SMS/MQTT команд шалгах, strict JSON, interlock (SECURITY §2), гүйцэтгэх
+                        төлөвлөгөө (зөвхөн verified профайлын алхам), kid-ийн хурдны хязгаар — SECURITY-REVIEW
     crypto              mbedTLS: HMAC/HKDF, тогтмол хугацааны харьцуулалт, ECDSA P-256 шалгалт
     ota                 хувилбар parse, downgrade хориглох (SECURITY §5)
   test/host/            Unity + CTest host тест
@@ -54,3 +55,9 @@ Host тест mbedTLS 3.6.2-ийг (ESP-IDF v5.4.1-тэй ижил) хувилб
 - Secure Boot v2, flash encryption, NVS encryption, anti-rollback-ийг энд санаатайгаар асаагаагүй: eFuse-ийг
   буцаах боломжгүй шатаадаг бөгөөд эзэмшигчийн offline түлхүүр шаарддаг (`docs/OWNER-ACTIONS.md`).
 - Хүчдэлийн хил, IMU-ийн алхам зэрэг утгууд datasheet/PLAN-аас — bench дээр шалгана.
+- Interlock (P4-02, `obda_interlock.h`, `obda_cmd_plan.h`, `obda_cmd_limits.h`): MAC/гарын үсэг зөв командыг
+  машины төлөвийн snapshot-оор шалгаж ALLOW эсвэл тодорхой шалтгаан буцаана. Уншаагүй, хуучирсан (max age-ээс
+  хэтэрсэн) эсвэл ирээдүйн цагтай утга = тодорхойгүй = татгалзана (CLAUDE.md дүрэм 3). Зөвшөөрсөн командыг зөвхөн
+  профайлын `verified` алхмууд руу хөрвүүлнэ (дүрэм 7); гал асаагүй үед зөвхөн verified `wake` фреймтэй үйлдэл
+  явна (дүрэм 4). CAN руу илгээх executor хараахан байхгүй; профайл одоогоор гараар бичсэн C хүснэгт
+  (`test/host/support/profile_fixture.c` нь зөвхөн тестийн, бодит машин биш). Босгууд bench дээр батлагдана.
