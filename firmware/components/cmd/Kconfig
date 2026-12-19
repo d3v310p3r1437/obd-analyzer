@@ -1,0 +1,14 @@
+menu "OBDA remote commands (P4-02)"
+
+    config OBDA_CMD_PIPELINE
+        bool "Start the remote command pipeline at boot"
+        default n
+        help
+            Loads the factory keys and the kid table from NVS and starts the command pipeline
+            (verification, replay protection, limits, interlocks) with its 1 s remote-start
+            watchdog. Off by default: there are no factory keys, no vehicle-state feed and no
+            CAN executor yet, so every command would be refused or answered UNSUPPORTED. Even
+            when on, the modem is not started here (provisioning, P3-06) and nothing reaches
+            the CAN bus. SECURITY-REVIEW before enabling in any build that leaves the bench.
+
+endmenu

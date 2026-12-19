@@ -2,9 +2,10 @@
  * OBD Assistant telematics firmware: entry point (P3-02 skeleton).
  *
  * The skeleton only boots and reports its version. It deliberately starts no CAN or K-Line
- * traffic (CLAUDE.md rule 4: never wake ECUs while the ignition is off), opens no network
- * connection and accepts no commands. Those arrive with P3-03 (power), P3-04 (modem) and
- * P3-05 (protocol).
+ * traffic (CLAUDE.md rule 4: never wake ECUs while the ignition is off) and opens no network
+ * connection. With CONFIG_OBDA_CMD_PIPELINE (default off) it starts the command pipeline
+ * (obda_cmd_service.h): NVS keys and counters, verification, interlocks; it still starts no modem
+ * and no CAN executor, so nothing reaches the bus.
  */
 #include <stdio.h>
 
@@ -12,6 +13,10 @@
 #include "esp_log.h"
 #include "obda_cmd.h"
 #include "obda_ota.h"
+#include "sdkconfig.h"
+#if CONFIG_OBDA_CMD_PIPELINE
+#include "obda_cmd_service.h"
+#endif
 
 static const char *TAG = "obda";
 
@@ -29,4 +34,11 @@ void app_main(void)
     }
 
     ESP_LOGI(TAG, "command whitelist: %u entries", (unsigned)OBDA_CMD_COUNT);
+
+#if CONFIG_OBDA_CMD_PIPELINE
+    obda_err_t err = obda_cmd_service_start();
+    if (err != OBDA_OK) {
+        ESP_LOGW(TAG, "remote commands disabled (%d)", (int)err);
+    }
+#endif
 }
