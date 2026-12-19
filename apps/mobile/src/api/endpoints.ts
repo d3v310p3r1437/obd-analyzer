@@ -3,6 +3,8 @@
 import { type ApiClient, pathSegment } from "./http";
 import {
   type Alert,
+  type CommandList,
+  type CommandView,
   type Device,
   type LoginResult,
   type OtpRequestResult,
@@ -10,6 +12,8 @@ import {
   type Telemetry,
   type TokenPair,
   alertListSchema,
+  commandListSchema,
+  commandViewSchema,
   deviceListSchema,
   deviceSchema,
   latestTelemetrySchema,
@@ -157,6 +161,55 @@ export function createTelematicsApi(client: ApiClient): TelematicsApi {
         query: { limit },
         auth: true,
         schema: alertListSchema,
+        ...sig(o),
+      }),
+  };
+}
+
+/** Body of `POST /v1/devices/:deviceId/commands` (docs: COMMAND-API, apps/backend P4-01). */
+export interface CommandRequestBody {
+  command: string;
+  params?: Record<string, string | number | boolean>;
+  /** Only after a biometric/PIN step-up on this phone (UNLOCK, ENGINE_START, ENGINE_STOP). */
+  confirm?: true;
+  /** 16-64 characters [A-Za-z0-9_-]; the same key for a retry of the same tap. */
+  idempotencyKey: string;
+}
+
+/** Remote commands for a claimed T2 device (P4-05); the client adds the session's access token. */
+export interface CommandsApi {
+  sendCommand(deviceId: string, body: CommandRequestBody, o?: CallOptions): Promise<CommandView>;
+  getCommand(deviceId: string, commandId: string, o?: CallOptions): Promise<CommandView>;
+  listCommands(deviceId: string, limit: number, o?: CallOptions): Promise<CommandList>;
+}
+
+export function createCommandsApi(client: ApiClient): CommandsApi {
+  const commands = (deviceId: string) => `/v1/devices/${pathSegment(deviceId)}/commands`;
+  return {
+    sendCommand: (deviceId, body, o) =>
+      client.request({
+        method: "POST",
+        path: commands(deviceId),
+        auth: true,
+        body,
+        schema: commandViewSchema,
+        ...sig(o),
+      }),
+    getCommand: (deviceId, commandId, o) =>
+      client.request({
+        method: "GET",
+        path: `${commands(deviceId)}/${pathSegment(commandId)}`,
+        auth: true,
+        schema: commandViewSchema,
+        ...sig(o),
+      }),
+    listCommands: (deviceId, limit, o) =>
+      client.request({
+        method: "GET",
+        path: commands(deviceId),
+        query: { limit },
+        auth: true,
+        schema: commandListSchema,
         ...sig(o),
       }),
   };

@@ -117,6 +117,14 @@ export default function DeviceDetailScreen() {
         </Label>
       </Card>
 
+      <Button
+        title={t("remote.open")}
+        onPress={() => router.push({ pathname: "/devices/remote/[id]", params: { id } })}
+      />
+      <Label variant="caption" muted>
+        {t("remote.openHint")}
+      </Label>
+
       {current?.partial && <ErrorCard>{t("devices.partial")}</ErrorCard>}
 
       <Card>
