@@ -2,8 +2,9 @@ import { createPrivateKey, generateKeyPairSync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { base64urlEncode, bytesToHex, hexToBytes } from "@obda/core";
-import { type CommandEnvelope, verifyCommand } from "@obda/protocol";
+import { COMMAND_CODES, type CommandEnvelope, canonicalJson, verifyCommand } from "@obda/protocol";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   LocalDevCommandSigner,
   NoCommandSigner,
@@ -134,9 +135,11 @@ const reply = (bridge: MqttBridge, deviceId: string, kind: "ack" | "result", pay
   });
 
 const ackOf = (env: CommandEnvelope) => ({
+  cmd: env.payload.cmd,
   cmd_id: env.payload.cmd_id,
   ctr: env.payload.ctr,
   status: "RECEIVED",
+  ts: 0,
   v: 1,
 });
 
@@ -521,7 +524,8 @@ describe("device replies", () => {
     expect(await reply(s.bridge, DEVICE, "ack", ackOf(env))).toBe("cmd_acked");
     expect((await s.app.api.getCommand(s.auth, DEVICE, view.commandId)).status).toBe("acked");
     s.app.clock.advance(1200);
-    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: "v12.6,L1,E0,I0,X9" }))).toBe(
+    const data = { engine: false, ignition: false, locked: true, vbat_mv: 12_600, x9: 1 };
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data, ts: 1_727_600_006 }))).toBe(
       "cmd_completed",
     );
     const done = await s.app.api.getCommand(s.auth, DEVICE, view.commandId);
@@ -559,7 +563,7 @@ describe("device replies", () => {
       withConsent.bridge,
       DEVICE,
       "result",
-      resultOf(lastEnvelope(withConsent.transport), { data: "47.9184,106.9177" }),
+      resultOf(lastEnvelope(withConsent.transport), { data: { lat_e7: 479_184_000, lon_e7: 1_069_177_000 } }),
     );
     expect((await withConsent.app.api.getCommand(withConsent.auth, DEVICE, a.commandId)).result).toEqual({
       latE7: 479_184_000,
@@ -579,7 +583,7 @@ describe("device replies", () => {
       without.bridge,
       DEVICE,
       "result",
-      resultOf(lastEnvelope(without.transport), { data: "47.9184,106.9177" }),
+      resultOf(lastEnvelope(without.transport), { data: { lat_e7: 479_184_000, lon_e7: 1_069_177_000 } }),
     );
     const view = await without.app.api.getCommand(without.auth, DEVICE, b.commandId);
     expect(view.status).toBe("succeeded");
@@ -596,11 +600,38 @@ describe("device replies", () => {
     expect(await reply(s.bridge, DEVICE, "ack", { ...ackOf(env), ctr: env.payload.ctr + 1 })).toBe(
       "cmd_mismatch",
     );
+    expect(await reply(s.bridge, DEVICE, "ack", { ...ackOf(env), cmd: "UNLOCK" })).toBe("cmd_mismatch");
     expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { cmd: "UNLOCK" }))).toBe("cmd_mismatch");
     expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { ctr: 1 }))).toBe("cmd_mismatch");
     expect(await reply(s.bridge, DEVICE, "ack", "{not json")).toBe("cmd_malformed");
     expect(await reply(s.bridge, DEVICE, "ack", { ...ackOf(env), device_id: DEVICE })).toBe("cmd_schema");
-    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: "a b" }))).toBe("cmd_schema");
+    // The firmware's shape only: every key of the ack, data an object of 1-8 int/bool values, a bounded ts.
+    const { cmd: _cmd, ...ackWithoutCmd } = ackOf(env);
+    expect(await reply(s.bridge, DEVICE, "ack", ackWithoutCmd)).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "ack", { ...ackOf(env), status: "OK" })).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "ack", { ...ackOf(env), ts: -1 })).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "ack", { ...ackOf(env), ts: 2 ** 32 })).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { ts: 1.5 }))).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: "v12.6,L1,E0" }))).toBe(
+      "cmd_schema",
+    );
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: {} }))).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: { "Bad-Key": 1 } }))).toBe(
+      "cmd_schema",
+    );
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: { ["k".repeat(33)]: 1 } }))).toBe(
+      "cmd_schema",
+    );
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: { a: 1.5 } }))).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: { a: "x" } }))).toBe("cmd_schema");
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: { a: { b: 1 } } }))).toBe(
+      "cmd_schema",
+    );
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: { a: 2 ** 53 } }))).toBe(
+      "cmd_schema",
+    );
+    const nine = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, i]));
+    expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { data: nine }))).toBe("cmd_schema");
     expect(await reply(s.bridge, DEVICE, "result", resultOf(env, { reason: "lower" }))).toBe("cmd_schema");
     expect(await reply(s.bridge, DEVICE, "ack", "x".repeat(4096))).toBe("cmd_too_large");
     expect((await s.app.api.getCommand(s.auth, DEVICE, view.commandId)).status).toBe("sent");
@@ -758,7 +789,12 @@ describe("audit log", () => {
     const view = await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
     const env = lastEnvelope(s.transport);
     await reply(s.bridge, DEVICE, "ack", ackOf(env));
-    await reply(s.bridge, DEVICE, "result", resultOf(env, { data: "v12.4,L0,E0" }));
+    await reply(
+      s.bridge,
+      DEVICE,
+      "result",
+      resultOf(env, { data: { vbat_mv: 12_400, locked: false, engine: false } }),
+    );
     const entries = await s.app.repos.commandAudit.listForDevice(DEVICE, 10);
     expect(entries.map((e) => e.event)).toEqual(["completed", "acked", "sent", "created"]);
     expect(entries.at(-1)).toMatchObject({
@@ -783,7 +819,12 @@ describe("audit log", () => {
     await s.app.api.createCommand(s.auth, DEVICE, body("LOCATE"));
     const env = lastEnvelope(s.transport);
     await reply(s.bridge, DEVICE, "ack", ackOf(env));
-    await reply(s.bridge, DEVICE, "result", resultOf(env, { data: "47.9184,106.9177" }));
+    await reply(
+      s.bridge,
+      DEVICE,
+      "result",
+      resultOf(env, { data: { lat_e7: 479_184_000, lon_e7: 1_069_177_000 } }),
+    );
     s.app.clock.advance(SECOND);
     await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("UNLOCK")));
     const audit = JSON.stringify(s.app.repos.commandAudit.dump());
@@ -809,21 +850,124 @@ describe("audit log", () => {
 });
 
 describe("result data", () => {
-  it("parses the SMS-style data of STATUS and LOCATE exactly", () => {
-    expect(parseResultData("STATUS", "v12.6,L1,E0")).toEqual({
+  it("maps the device's data keys of STATUS and LOCATE and drops everything else", () => {
+    expect(parseResultData("STATUS", { vbat_mv: 12_600, locked: true, engine: false })).toEqual({
       batteryMv: 12_600,
       locked: true,
       engineRunning: false,
     });
-    expect(parseResultData("STATUS", "v9,I1")).toEqual({ batteryMv: 9000, ignition: true });
-    expect(parseResultData("STATUS", "v12.6789")).toBeNull();
-    expect(parseResultData("STATUS", "zz")).toBeNull();
-    expect(parseResultData("LOCATE", "-47.9184123,-106.9177")).toEqual({
+    expect(parseResultData("STATUS", { vbat_mv: 9000, ignition: true, lat_e7: 1 })).toEqual({
+      batteryMv: 9000,
+      ignition: true,
+    });
+    // Wrong type or out of range: that key is dropped.
+    expect(parseResultData("STATUS", { vbat_mv: 60_001, locked: 1, engine: true })).toEqual({
+      engineRunning: true,
+    });
+    expect(parseResultData("STATUS", { vbat_mv: -1, other: true })).toBeNull();
+    expect(parseResultData("LOCATE", { lat_e7: -479_184_123, lon_e7: -1_069_177_000 })).toEqual({
       latE7: -479_184_123,
       lonE7: -1_069_177_000,
     });
-    expect(parseResultData("LOCATE", "91,0")).toBeNull();
-    expect(parseResultData("LOCATE", "1.5")).toBeNull();
-    expect(parseResultData("LOCK", "1,2")).toBeNull();
+    expect(parseResultData("LOCATE", { lat_e7: 900_000_001, lon_e7: 0 })).toBeNull();
+    expect(parseResultData("LOCATE", { lat_e7: 1 })).toBeNull();
+    expect(parseResultData("LOCATE", { lat_e7: true, lon_e7: 0 })).toBeNull();
+    expect(parseResultData("LOCK", { locked: true })).toBeNull();
+    // Only the mapping table's own keys count, whatever JSON.parse produced.
+    const odd = JSON.parse('{"__proto__":1,"constructor":true,"tostring":1}') as Record<
+      string,
+      number | boolean
+    >;
+    expect(parseResultData("STATUS", odd)).toBeNull();
+  });
+});
+
+describe("firmware reply golden file (docs/specs/test-vectors/command-reply-v1.json)", () => {
+  /** The signed command a reply names (other keys ignored here; the service checks the full shape). */
+  const replyRefSchema = z.object({ cmd: z.enum(COMMAND_CODES), cmd_id: z.uuid(), ctr: z.number().int() });
+  const goldenSchema = z.strictObject({
+    note: z.string(),
+    device_id: z.string(),
+    replies: z
+      .array(
+        z.strictObject({
+          name: z.string(),
+          topic: z.enum(["ack", "result"]),
+          json: z.string(),
+          backend: z.strictObject({
+            outcome: z.string(),
+            status: z.string(),
+            reason: z.string().optional(),
+            result: z.record(z.string(), z.union([z.number(), z.boolean()])).optional(),
+          }),
+        }),
+      )
+      .min(1),
+  });
+
+  const loadGolden = async () => {
+    const file = fileURLToPath(
+      new URL("../../../docs/specs/test-vectors/command-reply-v1.json", import.meta.url),
+    );
+    return goldenSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  };
+
+  it("accepts the exact bytes the firmware publishes, bound to the signed command", async () => {
+    const golden = await loadGolden();
+    expect(golden.device_id).toBe(DEVICE);
+    const s = await setup({ consent: true });
+    // A command the API created, as the template of the stored records (owner, binding, deadlines).
+    await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    const template = s.app.repos.commands.dump()[0];
+    if (template === undefined) throw new Error("no command stored");
+    const created = new Set<string>();
+    for (const r of golden.replies) {
+      const msg = replyRefSchema.parse(JSON.parse(r.json));
+      // Canonical: what the firmware sent is exactly the canonical JSON of its own value.
+      expect(canonicalJson(JSON.parse(r.json)), r.name).toBe(r.json);
+      if (!created.has(msg.cmd_id)) {
+        created.add(msg.cmd_id);
+        await s.app.repos.commands.create({
+          ...template,
+          id: msg.cmd_id,
+          command: msg.cmd,
+          ctr: msg.ctr,
+          params: msg.cmd === "ENGINE_START" ? { garage_ack: true } : {},
+          idempotencyKey: `golden-${msg.cmd_id}`,
+          version: 1,
+        });
+      }
+      expect(await reply(s.bridge, golden.device_id, r.topic, r.json), r.name).toBe(
+        `cmd_${r.backend.outcome}`,
+      );
+      const view = await s.app.api.getCommand(s.auth, DEVICE, msg.cmd_id);
+      expect(view.status, r.name).toBe(r.backend.status);
+      expect(view.reason, r.name).toBe(r.backend.reason);
+      expect(view.result, r.name).toEqual(r.backend.result);
+    }
+    expect(created.size).toBe(5);
+  });
+
+  it("refuses the golden replies for a command signed with another counter", async () => {
+    const golden = await loadGolden();
+    const s = await setup();
+    await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    const template = s.app.repos.commands.dump()[0];
+    if (template === undefined) throw new Error("no command stored");
+    const lockAck = golden.replies.find((r) => r.name === "lock_ack");
+    const lockResult = golden.replies.find((r) => r.name === "lock_result");
+    if (lockAck === undefined || lockResult === undefined) throw new Error("golden replies missing");
+    const id = replyRefSchema.parse(JSON.parse(lockAck.json)).cmd_id;
+    // Stored under the same cmd_id but signed with another counter: neither reply may touch it.
+    await s.app.repos.commands.create({
+      ...template,
+      id,
+      command: "LOCK",
+      ctr: 1023,
+      idempotencyKey: "golden-a-0001",
+    });
+    expect(await reply(s.bridge, DEVICE, "ack", lockAck.json)).toBe("cmd_mismatch");
+    expect(await reply(s.bridge, DEVICE, "result", lockResult.json)).toBe("cmd_mismatch");
+    expect((await s.app.api.getCommand(s.auth, DEVICE, id)).status).toBe(template.status);
   });
 });

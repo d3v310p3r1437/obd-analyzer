@@ -142,15 +142,9 @@ POST-ийн бие (илүү талбар → `400 invalid_request`):
 5. `CommandSigner` порт (KMS) §4-ийн дагуу гарын үсэг зурна (`@obda/protocol` `signCommand`-той byte-ээр ижил байх ёстой) → бичлэг + аудит → `v1/dev/{device_id}/cmd` руу QoS1, retain-гүй publish (offline үед дараалалд тавихгүй).
 
 ### 7.3 Төхөөрөмжийн хариу (MQTT bridge, `$share/obda/v1/dev/+/{ack,result}`)
-Firmware pipeline-ийн (`firmware/components/cmd`, `obda_cmd_pipeline.h`) формат, canonical JSON:
-```
-ack:    {"cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","v":1}
-result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":"..."][,"reason":"CODE"][,"replay":true],"status":"OK","v":1}
-```
-- device_id-г **зөвхөн topic-оос** авна (EMQX ACL сертификаттай холбоно); тухайн төхөөрөмжийн одоогийн эзэмшлийн команд л шинэчлэгдэнэ. `ctr`, `cmd` нь гарын үсэг зурсан утгатай таарахгүй бол хаяна.
+Хэлбэр, шалгалт, data-ийн буулгалт — §8 (firmware ба backend-ийн нэг формат).
 - `status` (§3-ын үгс): `OK` → `succeeded`; `DENIED`/`PRECOND`/`UNSUPPORTED`/`BUSY` → `rejected`; `ERROR` → `failed`. `reason` байхгүй бол статусын үг шалтгаан болно.
-- `data` (`[0-9A-Za-z.,:+_-]{1,40}`, §3-ын SMS data-тай ижил): STATUS `v12.6,L1,E0[,I1]`, LOCATE `47.9184,106.9177` (градус). Үл мэдэгдэх хэсгийг үл тооно.
-- Хугацаа нь дууссан (`expired`) командад хожуу ирсэн ack-ийг авахгүй, харин result-ийг авна (төхөөрөмж гүйцэтгэсэн/татгалзсан нь үнэн). Давтан хариу (QoS1, `replay`) юуг ч өөрчлөхгүй. Нэг төхөөрөмжөөс минутад ≤ 60 хариу, ≤ 2 KiB.
+- Хугацаа нь дууссан (`expired`) командад хожуу ирсэн ack-ийг авахгүй, харин result-ийг авна (төхөөрөмж гүйцэтгэсэн/татгалзсан нь үнэн). Давтан хариу (QoS1, `replay`) эцсийн төлөвтэй командыг өөрчлөхгүй. Нэг төхөөрөмжөөс минутад ≤ 60 хариу, ≤ 2 KiB.
 - Хугацааны ажил (`command-expiry`, 15 сек тутамд): `queued`/`sent` нь `expires_at`-аас хойш → `expired NO_ACK`; `acked` нь түүнээс 2 мин хойш (`COMMAND_RESULT_TIMEOUT_SECONDS`) → `expired NO_RESULT`.
 
 ### 7.4 Rate limit (анхдагч, `SECURITY.md §2` тодруулга 7 ба §3-тай нийцүүлсэн)
@@ -173,72 +167,63 @@ result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":"..."][,"reason":"CODE"]
 - `confirm`-ийг сервер дээр баталгаажуулах (step-up token) — одоо апп-ын тунхаглал.
 - Бодит KMS адаптер, production түлхүүрийн ёслол (key ceremony), хоёр түлхүүрээр эргүүлэх — `OWNER-ACTIONS.md`.
 
-## 8. MQTT ack/result — одоогийн хэрэгжүүлэлтийн баримт (2026-12-19, `SECURITY-REVIEW` хүлээгдэж буй)
+## 8. MQTT ack/result (төхөөрөмж → сервер), v1 — `SECURITY-REVIEW` хүлээгдэж буй
 
-> **Тэмдэглэл.** Энэ хэсэг шинэ шаардлага биш: merge хийгдсэн backend (P4-01, `apps/backend/src/commands/schema.ts`,
-> `command-service.ts`, `telemetry/mqtt-bridge.ts`) болон firmware pipeline (P4-02,
-> `firmware/components/cmd/include/obda_cmd_pipeline.h`, `src/cmd_pipeline.c`) **яг одоо юу хийдгийг** бичсэн.
-> Хоёр тал зөрж байгаа (§8.3) — аль нь зөв болохыг эзэмшигч/хяналт шийднэ; энэ баримт кодыг өөрчлөөгүй.
+> 2026-12-19: firmware (`obda_cmd_pipeline.h`, `cmd_pipeline.c`) ба backend (`apps/backend/src/commands/schema.ts`,
+> `command-service.ts`) нэг форматад орсон (эзэмшигч баталсан засвар). Golden байт:
+> `docs/specs/test-vectors/command-reply-v1.json` — firmware host тест гаралтаа үүнтэй байт-байтаар тулгаж, backend тест
+> яг тэр байтуудыг MQTT bridge-ээр оруулдаг тул хоёр тал дахин зөрөх боломжгүй.
 
-### 8.1 Backend (хүлээн авагч)
-Topic: `v1/dev/{device_id}/ack`, `v1/dev/{device_id}/result` (QoS1), `$share/obda/...`-аар захиална. `device_id`-г
-зөвхөн topic-оос авна (`^v1/dev/([A-Za-z0-9_-]{1,64})/(ack|result)$`), payload-аас хэзээ ч авахгүй.
-
-Урьдчилсан шалгалт (ack, result хоёуланд): payload ≤ 2048 байт (`too_large`) → төхөөрөмж тутам минутад ≤ 60
-хариу, тогтмол цонх (`rate_limited`) → UTF-8 JSON (`malformed`) → zod `strictObject` (илүү/дутуу түлхүүр бол `schema`).
-
+### 8.1 Формат
+Topic: `v1/dev/{device_id}/ack`, `v1/dev/{device_id}/result`, QoS1, retain-гүй. Canonical JSON: түлхүүрүүд (`data`-ийн
+доторх түлхүүрүүд ч) цагаан толгойн дарааллаар, зайгүй, ≤ 640 байт (firmware `OBDA_PIPE_JSON_MAX`; backend ≤ 2048 байт хүлээн авна).
 ```
-ack:    {"cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","v":1}
-result: {"cmd":"<CODE>","cmd_id":"<uuid>","ctr":N[,"data":"<text>"][,"reason":"<CODE>"][,"replay":<bool>],"status":"<WORD>","v":1}
+ack:    {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","ts":N,"v":1}
+result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{"<key>":<int|bool>,...}][,"reason":"<CODE>"][,"replay":true],"status":"<WORD>","ts":N,"v":1}
 ```
-- `ctr`: 0…2³²−1 бүхэл тоо. `cmd`: §1-ийн 8 командын нэг. `status`: `OK`, `DENIED`, `PRECOND`, `UNSUPPORTED`, `BUSY`, `ERROR`.
-- `data`: мөр, `[0-9A-Za-z.,:+_-]{1,40}` (§3-ын SMS data). Зөвхөн `OK` үед задлана: STATUS `v12.6,L1,E0[,I1]` →
-  `batteryMv`, `locked`, `engineRunning`, `ignition`; LOCATE `47.9184,106.9177` → `latE7`, `lonE7` (байршлыг
-  зөвхөн байршлын зөвшөөрөлтэй үед хадгална). Задрахгүй data-г үл тооно (команд амжилттай хэвээр).
-- `reason`: `^[A-Z][A-Z0-9_]{0,31}$`; байхгүй бөгөөд `status` нь `OK` биш бол `status`-ын үг шалтгаан болно.
-- `replay`: зөвшөөрнө, гэхдээ ашиглахгүй (давтан result нь эцсийн төлөвтэй командад `duplicate` болно).
-- **Ack**: `(device_id, cmd_id)` команд байхгүй → `unknown_command`; `ctr` хадгалсантай таарахгүй → `mismatch`;
-  `queued`/`sent` → `acked`; `expired` → `late_ack` (өөрчлөхгүй); бусад → `duplicate`.
-- **Result**: тухайн төхөөрөмжийн *одоогийн* binding нь командын binding биш → `unknown_command`; `ctr` эсвэл `cmd`
-  таарахгүй → `mismatch`; эцсийн биш (эсвэл `failed PUBLISH_FAILED`, мөн `expired`) командыг `OK` → `succeeded`,
-  `DENIED`/`PRECOND`/`UNSUPPORTED`/`BUSY` → `rejected`, `ERROR` → `failed` болгож `completed_at` (ack ирээгүй бол
-  `acked_at`-г мөн) тавина; бусад → `duplicate`. Үр дүн бүр аудитад (`acked`, `completed`) бичигдэнэ.
+- `cmd`, `cmd_id`, `ctr` — хариулж буй **гарын үсэгтэй командын** утгууд (§4 payload). Cache-аас дахин илгээсэн result-д
+  анх хариулсан командын `cmd`/`ctr` (шинэ counter-тэй ирсэн ижил `cmd_id` хэзээ ч дахин гүйцэтгэгдэхгүй).
+- `status`: ack-д `RECEIVED`; result-д §3-ын үгс `OK`, `DENIED`, `PRECOND`, `UNSUPPORTED`, `BUSY`, `ERROR`.
+- `ts`: төхөөрөмжийн unix секунд (0…2³²−1), цаг нь итгэмжгүй (GNSS/NITZ/серверээс синк хийгдээгүй) бол `0`. Зөвхөн
+  мэдээллийн чанартай: сервер үүгээр юуг ч эрэмбэлэхгүй, хүлээн авах эсэхийг шийдэхгүй. Firmware үргэлж илгээнэ; backend-д заавал биш.
+- `data`: зөвхөн `OK` ба ≥ 1 талбартай үед. 1…8 түлхүүр `[a-z0-9_]{1,32}` (давхардалгүй), утга нь ±(2⁵³−1) доторх
+  бүхэл тоо эсвэл `true`/`false`. Өөр төрөл (мөр, бутархай, объект), хоосон объект, 8-аас олон түлхүүр → `schema`.
+- `reason`: зөвхөн `OK` биш үед, `^[A-Z][A-Z0-9_]{0,31}$`: interlock-ийн нэр (`SPEED_NOT_ZERO` г.м.), `EXPIRED`, `REPLAY`,
+  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `ROLE`, `RATE_LIMITED`, `STORAGE`, `EXEC_FAILED`, `EXEC_BUSY`, `EXEC_UNSUPPORTED`.
+- `replay: true`: firmware-ийн сүүлийн 64 `cmd_id`-ийн cache-аас дахин илгээсэн result (data-гүй — байршлыг flash-д
+  хадгалахгүй). Backend үүнийг энгийн result шиг шалгана: эцсийн төлөвтэй командад `duplicate`.
 
-### 8.2 Firmware (илгээгч)
-Түлхүүрүүд цагаан толгойн дарааллаар, зайгүй, ≤ 640 байт, QoS1. `ts` = төхөөрөмжийн unix секунд, цаг нь
-итгэмжгүй (GNSS/NITZ/серверээс синк хийгдээгүй) бол `0`.
-```
-ack:    {"cmd_id":"<uuid>","ts":N,"v":1}
-result: {"cmd_id":"<uuid>"[,"data":{"<key>":<int|bool>,...}][,"reason":"<CODE>"],"status":"<WORD>","ts":N,"v":1}
-```
-- **Ack**: зөвхөн гарын үсэг, device, counter, хугацаа шалгагдсан шинэ команд, counter flash-д бичигдсэн, kid
-  мэдэгдэж байгаа ба цуцлагдаагүй үед, rate limit/interlock-оос **өмнө** нэг удаа. `EXPIRED`, `REPLAY`,
-  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `STORAGE`-д ack илгээхгүй (шууд result).
-- **Result**: `status` — §3-ын үгс. `data` — зөвхөн `OK` ба ≥ 1 талбартай үед, ≤ 8 талбар, түлхүүр
-  `[a-z0-9_]{1,32}` (давхардалгүй), утга нь ±(2⁵³−1) доторх бүхэл тоо эсвэл bool (жишээ түлхүүр header-т:
-  `vbat_mv`, `locked`, `engine`, `lat_e7`, `lon_e7`; executor-ийн эцсийн нэрс хараахан тогтоогдоогүй). `reason` —
-  зөвхөн `OK` биш ба код хоосон биш үед: interlock-ийн нэр (`SPEED_NOT_ZERO` г.м.), `EXPIRED`, `REPLAY`,
-  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `ROLE`, `RATE_LIMITED`, `STORAGE`, `EXEC_FAILED`, `EXEC_BUSY`,
-  `EXEC_UNSUPPORTED`.
+### 8.2 `data`-ийн түлхүүрүүд → API (`CommandView.result`)
+| Команд | Төхөөрөмж | API | Шалгалт |
+|---|---|---|---|
+| STATUS | `vbat_mv` | `batteryMv` | бүхэл, 0…60000 |
+| STATUS | `locked` | `locked` | bool |
+| STATUS | `engine` | `engineRunning` | bool |
+| STATUS | `ignition` | `ignition` | bool |
+| LOCATE | `lat_e7`, `lon_e7` | `latE7`, `lonE7` | бүхэл, ±900000000 / ±1800000000, хоёулаа байх ёстой |
+
+Үл мэдэгдэх түлхүүр, буруу төрөл эсвэл хязгаараас гарсан утгыг хаяна (команд амжилттай хэвээр). Бусад командын data-г
+хадгалахгүй. Байршлыг зөвхөн байршлын зөвшөөрөлтэй үед хадгалж, харуулна (SECURITY.md §6).
+
+### 8.3 Хэзээ юу илгээх (firmware)
+- **Ack**: гарын үсэг, device, counter, хугацаа шалгагдсан шинэ команд, counter flash-д бичигдсэн, kid мэдэгдэж байгаа ба
+  цуцлагдаагүй үед, rate limit/interlock-оос **өмнө** нэг удаа. `EXPIRED`, `REPLAY`, `WRONG_DEVICE`, `UNKNOWN_KID`,
+  `REVOKED`, `STORAGE`-д ack илгээхгүй (шууд result).
+- **Result**: гүйцэтгэлийн үр дүн, эсвэл `DENIED`/`WRONG_DEVICE`, `DENIED`/`EXPIRED`, `ERROR`/`STORAGE`,
+  `DENIED`/`UNKNOWN_KID`, `DENIED`/`REVOKED`, counter давтагдсан ба cache-д байхгүй бол `DENIED`/`REPLAY`.
 - Хариугүй: `FORMAT`, `BAD_SIGNATURE`, `SCHEMA`, дотоод алдаа (баталгаажаагүй мессеж).
-- Давхардал: `cmd_id` нь сүүлийн 64-ийн cache-д байвал хадгалсан `status`/`reason`-ийг **data-гүй** дахин
-  илгээнэ (`replay` тэмдэггүй); counter давтагдсан ба cache-д байхгүй бол `DENIED`/`REPLAY`.
-- Бусад тохиолдол: `DENIED`/`WRONG_DEVICE`, `DENIED`/`EXPIRED`, `ERROR`/`STORAGE`, `DENIED`/`UNKNOWN_KID`,
-  `DENIED`/`REVOKED`, эсвэл гүйцэтгэлийн үр дүн.
 
-### 8.3 Зөрүү — нээлттэй асуулт (кодыг өөрчлөөгүй)
-1. **Ack-ийн хэлбэр.** Backend `ctr` ба `"status":"RECEIVED"`-г шаардаж, бусад түлхүүрийг татгалзана; firmware
-   `ts` илгээж, `ctr`/`status` илгээдэггүй → одоогийн firmware-ийн ack бүр backend дээр `schema` болж хаягдана,
-   result нь ч мөн хаягддаг (2-р зүйл) тул команд `sent` хэвээр үлдэж `expired NO_ACK` болно.
-2. **Result-ийн `cmd`, `ctr`.** Backend шаарддаг (гарын үсэг зурсан утгатай тулгах, `mismatch`); firmware
-   илгээдэггүй → бүх result `schema` болж хаягдана. Firmware-д нэмэх үү (тулгалт хэвээр), эсвэл backend зөвхөн
-   `cmd_id` + topic-ийн device id-д найдах уу — аюулгүй байдлын шийдвэр.
-3. **`ts` талбар.** Firmware илгээдэг; backend-ийн `strictObject` зөвшөөрдөггүй. Хэрэгтэй бол (жишээ нь
-   аудит, хоцрол хэмжих) backend-д нэмэх, үгүй бол firmware-ээс хасах.
-4. **`data`-ийн төрөл.** Backend мөр (SMS-ийн `v12.6,L1,E0` хэлбэр) хүлээнэ; firmware `{key: int|bool}` объект
-   илгээнэ. Түлхүүрийн нэр, нэгжийг (`vbat_mv` ↔ `batteryMv`, `engine` ↔ `engineRunning`, `lat_e7` ↔ `latE7`)
-   нэг мөр тогтоох хэрэгтэй. Байршлыг зөвшөөрөлгүй үед хадгалахгүй дүрэм аль хэлбэрт ч хэвээр байх ёстой.
-5. **`replay` тэмдэг.** Backend зөвшөөрдөг, firmware илгээдэггүй (cache-аас дахин илгээсэн result-ийг ялгахгүй).
-   Backend аль ч тохиолдолд `duplicate` гэж үздэг тул нөлөөгүй; spec-ээс хасах эсвэл firmware-д нэмэх.
-6. Нийцтэй хэсэг: `cmd_id` (UUID), `status`-ын үгс, `reason`-ий хэлбэр (`^[A-Z][A-Z0-9_]{0,31}$`), `v: 1`,
-   хэмжээ (640 ≤ 2048), QoS1, ack-гүй шууд ирсэн result-ийг backend хүлээн авдаг.
+### 8.4 Шалгалт (backend)
+1. `device_id`-г **зөвхөн topic-оос** (`^v1/dev/([A-Za-z0-9_-]{1,64})/(ack|result)$`), payload-аас хэзээ ч авахгүй.
+2. Payload ≤ 2048 байт (`too_large`) → төхөөрөмж тутам минутад ≤ 60 хариу (`rate_limited`) → UTF-8 JSON (`malformed`) →
+   zod `strictObject`, §8.1-ийн хэлбэр (илүү/дутуу түлхүүр, буруу төрөл → `schema`).
+3. `(device_id, cmd_id)` команд байхгүй → `unknown_command`. Result: тухайн төхөөрөмжийн одоогийн binding биш → `unknown_command`.
+4. `ctr` эсвэл `cmd` гарын үсэг зурсан утгатай таарахгүй → `mismatch` (ack, result хоёуланд), юуг ч өөрчлөхгүй.
+5. Ack: `queued`/`sent` → `acked`; `expired` → `late_ack`; бусад → `duplicate`. Result: эцсийн биш (эсвэл
+   `failed PUBLISH_FAILED`, `expired`) командыг §7.3-ын дагуу `succeeded`/`rejected`/`failed` болгоно; бусад → `duplicate`.
+   Үр дүн бүр аудитад (`acked`, `completed`) бичигдэнэ.
+
+### 8.5 Нээлттэй асуулт
+1. `SECURITY-REVIEW`: firmware ба backend-ийн хариуны хэлбэр, ялангуяа `cmd`/`ctr` тулгалт ба `data`-ийн буулгалт.
+2. Executor-ийн STATUS/LOCATE data-ийн эцсийн түлхүүрүүд (машины төлөвийн feed хийгдээгүй) — §8.2-ын хүснэгтэд нэмэх
+   шинэ түлхүүрийг firmware ба backend-д зэрэг, golden файлтай хамт нэмнэ.

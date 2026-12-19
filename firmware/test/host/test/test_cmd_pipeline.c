@@ -2,6 +2,8 @@
  * End-to-end host tests of the command pipeline (SMS / MQTT in -> verify -> replay -> limits ->
  * interlocks -> plan -> fake executor -> reply), with the shared vectors in
  * docs/specs/test-vectors and the in-memory store. The keys are the vectors' test keys only.
+ * MQTT ack/result bytes are compared with command-reply-v1.json, which the backend test feeds
+ * through its MQTT bridge (one golden file for both sides).
  */
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +24,7 @@
 
 static vec_file_t g_sms;
 static vec_file_t g_mqtt;
+static vec_file_t g_reply;
 static uint8_t g_k_dev[32];
 static uint8_t g_k_user[32];
 static uint8_t g_sk[32];
@@ -43,6 +46,7 @@ static obda_plan_kind_t g_exec_kind;
 static obda_sms_status_t g_exec_status;
 static const char *g_exec_data_override;
 static bool g_exec_bad_field;
+static bool g_exec_max_fields;
 
 /* fake reply transport */
 #define MAX_OUT 16
@@ -104,6 +108,18 @@ static void execute(void *user, const obda_pipe_exec_request_t *req, obda_pipe_e
     }
     if (req->cmd->id == OBDA_CMD_LOCATE && g_exec_data_override != NULL) {
         out->fields[1].value = -1069177000; /* western hemisphere: negative values */
+    }
+    if (g_exec_max_fields) {
+        /* The largest data a result can carry: 8 keys of 32 chars, the widest integers. */
+        out->field_count = OBDA_PIPE_FIELDS_MAX;
+        for (size_t i = 0u; i < OBDA_PIPE_FIELDS_MAX; i++) {
+            obda_pipe_field_t *f = &out->fields[OBDA_PIPE_FIELDS_MAX - 1u - i]; /* reverse key order */
+            memset(f->key, 'k', OBDA_PIPE_FIELD_KEY_MAX);
+            f->key[OBDA_PIPE_FIELD_KEY_MAX - 1u] = (char)('0' + (int)i);
+            f->key[OBDA_PIPE_FIELD_KEY_MAX] = '\0';
+            f->is_bool = false;
+            f->value = -9007199254740991LL;
+        }
     }
     if (g_exec_bad_field) {
         out->field_count = 1u;
@@ -228,9 +244,13 @@ void setUp(void)
 {
     vec_load(&g_sms, "sms-v1.json");
     vec_load(&g_mqtt, "mqtt-v1.json");
+    vec_load(&g_reply, "command-reply-v1.json");
     TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_sms, 0u, "K_dev_hex", g_k_dev, sizeof g_k_dev));
     TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_sms, 0u, "K_user_hex", g_k_user, sizeof g_k_user));
     vec_cstr(&g_sms, 0u, "device_id", g_device_id, sizeof g_device_id);
+    char reply_device[65];
+    vec_cstr(&g_reply, 0u, "device_id", reply_device, sizeof reply_device);
+    TEST_ASSERT_EQUAL_STRING(g_device_id, reply_device);
     TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_mqtt, 0u, "server_sk_hex", g_sk, sizeof g_sk));
     TEST_ASSERT_EQUAL_UINT(OBDA_CRYPTO_P256_PK_LEN, vec_hex(&g_mqtt, 0u, "server_pk_hex", g_pk, sizeof g_pk));
 
@@ -258,6 +278,7 @@ void setUp(void)
     g_exec_status = OBDA_SMS_STATUS_OK;
     g_exec_data_override = NULL;
     g_exec_bad_field = false;
+    g_exec_max_fields = false;
     reset_outputs();
     /* Deep-sleep state with an empty history: no cold-boot start block unless a test asks for it. */
     TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
@@ -272,6 +293,7 @@ void tearDown(void)
     obda_pipe_deinit(&g_pipe);
     vec_free(&g_sms);
     vec_free(&g_mqtt);
+    vec_free(&g_reply);
 }
 
 /* ---- helpers ---- */
@@ -348,6 +370,30 @@ static size_t mqtt_signed(const char *cmd, const char *cmd_id, uint32_t ctr, con
     int n = snprintf(g_text, sizeof g_text, "{\"payload\":%s,\"sig\":\"%s\"}", payload, sig_text);
     TEST_ASSERT_TRUE(n > 0 && (size_t)n < sizeof g_text);
     return (size_t)n;
+}
+
+/* Publish idx is command-reply-v1.json "replies" entry `name`: same topic, exactly the same bytes. */
+static void expect_golden(unsigned idx, const char *name)
+{
+    TEST_ASSERT_TRUE_MESSAGE(idx < g_pub_out, name);
+    uint32_t list = vec_get(&g_reply, 0u, "replies");
+    for (uint32_t c = g_reply.doc.nodes[list].first_child; c != OBDA_JSON_NONE; c = g_reply.doc.nodes[c].next) {
+        size_t n;
+        const char *entry = vec_str(&g_reply, c, "name", &n);
+        if (n != strlen(name) || memcmp(entry, name, n) != 0) {
+            continue;
+        }
+        char leaf[16];
+        char topic[OBDA_PIPE_TOPIC_MAX];
+        char json[OBDA_PIPE_JSON_MAX];
+        vec_cstr(&g_reply, c, "topic", leaf, sizeof leaf);
+        vec_cstr(&g_reply, c, "json", json, sizeof json);
+        snprintf(topic, sizeof topic, "v1/dev/%s/%s", g_device_id, leaf);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(topic, g_pub_topic[idx], name);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(json, g_pub_payload[idx], name);
+        return;
+    }
+    TEST_FAIL_MESSAGE(name);
 }
 
 static obda_pipe_disposition_t mqtt_in(size_t len, obda_pipe_outcome_t *out)
@@ -674,31 +720,29 @@ static void test_mqtt_vectors_end_to_end(void)
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, mqtt_in(mqtt_vector(0u), &out));
     TEST_ASSERT_EQUAL_UINT(2u, g_pub_out);
     TEST_ASSERT_EQUAL_STRING(TOPIC_ACK, g_pub_topic[0]);
-    /* Untrusted clock: ts 0. */
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ts\":0,\"v\":1}", g_pub_payload[0]);
+    /* Untrusted clock: ts 0. The signed cmd and ctr in both replies. */
+    TEST_ASSERT_EQUAL_STRING("{\"cmd\":\"LOCK\",\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ctr\":1024,"
+                             "\"status\":\"RECEIVED\",\"ts\":0,\"v\":1}",
+                             g_pub_payload[0]);
+    expect_golden(0u, "lock_ack");
     TEST_ASSERT_EQUAL_STRING(TOPIC_RESULT, g_pub_topic[1]);
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"status\":\"OK\",\"ts\":0,\"v\":1}",
-                             g_pub_payload[1]);
+    expect_golden(1u, "lock_result");
     TEST_ASSERT_EQUAL_UINT32(1024u, g_mem.durable.mqtt_last_ctr);
     TEST_ASSERT_EQUAL_INT(OBDA_CMD_LOCK, g_exec_last);
 
     /* ENGINE_START, ctr 1025: params has run_minutes only, no garage acknowledgement. */
     advance(3000u);
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(mqtt_vector(1u), &out));
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"reason\":\"GARAGE_ACK_MISSING\","
-                             "\"status\":\"PRECOND\",\"ts\":0,\"v\":1}",
-                             g_pub_payload[3]);
+    expect_golden(2u, "engine_start_ack");
+    expect_golden(3u, "engine_start_precond");
 
     /* STATUS, ctr 1026: data in the result; a trusted clock gives ts. */
     advance(3000u);
     g_wall_trusted = true;
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, mqtt_in(mqtt_vector(2u), &out));
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ts\":1727600006,\"v\":1}",
-                             g_pub_payload[4]);
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"00000000-0000-4000-8000-000000000000\","
-                             "\"data\":{\"vbat_mv\":12600,\"locked\":true,\"engine\":false},\"status\":\"OK\","
-                             "\"ts\":1727600006,\"v\":1}",
-                             g_pub_payload[5]);
+    expect_golden(4u, "status_ack");
+    /* The executor gave vbat_mv, locked, engine: published in key order. */
+    expect_golden(5u, "status_result");
     TEST_ASSERT_EQUAL_UINT(2u, g_exec_calls);
     TEST_ASSERT_EQUAL_UINT32(1026u, g_mem.durable.mqtt_last_ctr);
 }
@@ -713,12 +757,12 @@ static void test_mqtt_redelivery_resends_the_cached_result(void)
     TEST_ASSERT_EQUAL_UINT(1u, g_exec_calls);
     TEST_ASSERT_EQUAL_UINT(3u, g_pub_out);
     TEST_ASSERT_EQUAL_STRING(TOPIC_RESULT, g_pub_topic[2]);
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"status\":\"OK\",\"ts\":0,\"v\":1}",
-                             g_pub_payload[2]);
+    expect_golden(2u, "lock_result_replay");
     /* The cache is durable: a redelivery after a cold boot is answered the same way. */
     reboot(true);
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_RESENT, mqtt_in(mqtt_vector(0u), &out));
     TEST_ASSERT_EQUAL_UINT(1u, g_exec_calls);
+    expect_golden(3u, "lock_result_replay");
     /* A refused command is cached with its reason; the location data of a LOCATE is not kept. */
     advance(3000u);
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
@@ -726,7 +770,8 @@ static void test_mqtt_redelivery_resends_the_cached_result(void)
                                   &out));
     TEST_ASSERT_TRUE(strstr(g_pub_payload[g_pub_out - 1u], "\"lat_e7\":479184000") != NULL);
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_RESENT, mqtt_in(strlen(g_text), &out));
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"11111111-1111-4111-8111-111111111111\",\"status\":\"OK\",\"ts\":0,\"v\":1}",
+    TEST_ASSERT_EQUAL_STRING("{\"cmd\":\"LOCATE\",\"cmd_id\":\"11111111-1111-4111-8111-111111111111\",\"ctr\":1100,"
+                             "\"replay\":true,\"status\":\"OK\",\"ts\":0,\"v\":1}",
                              g_pub_payload[g_pub_out - 1u]);
 }
 
@@ -739,6 +784,8 @@ static void test_mqtt_same_cmd_id_with_a_new_counter_never_runs_twice(void)
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_RESENT, mqtt_in(len, &out));
     TEST_ASSERT_EQUAL_UINT(1u, g_exec_calls);
     TEST_ASSERT_EQUAL_UINT32(1030u, g_mem.durable.mqtt_last_ctr);
+    /* The resent result names the command and counter it answered (1024), not the new one. */
+    expect_golden(2u, "lock_result_replay");
 }
 
 static void test_mqtt_replay_outside_the_cache_is_denied(void)
@@ -747,9 +794,7 @@ static void test_mqtt_replay_outside_the_cache_is_denied(void)
     obda_pipe_outcome_t out;
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(mqtt_vector(0u), &out));
     EXPECT_REASON("REPLAY", out);
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"reason\":\"REPLAY\","
-                             "\"status\":\"DENIED\",\"ts\":0,\"v\":1}",
-                             g_pub_payload[0]);
+    expect_golden(0u, "lock_replay_denied");
     TEST_ASSERT_EQUAL_UINT(1u, g_pub_out); /* no ack */
     TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
 }
@@ -910,11 +955,9 @@ static void test_mqtt_bad_result_data_is_an_error(void)
     obda_pipe_outcome_t out;
     g_exec_bad_field = true; /* key outside [a-z0-9_] */
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
-                          mqtt_in(mqtt_signed("STATUS", "55555555-5555-4555-8555-555555555555", 1001u, "7f3a1", "{}"), &out));
+                          mqtt_in(mqtt_signed("STATUS", "55555555-5555-4555-8555-555555555555", 1027u, "7f3a1", "{}"), &out));
     EXPECT_REASON("EXEC_FAILED", out);
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"55555555-5555-4555-8555-555555555555\",\"reason\":\"EXEC_FAILED\","
-                             "\"status\":\"ERROR\",\"ts\":0,\"v\":1}",
-                             g_pub_payload[1]);
+    expect_golden(1u, "status_exec_failed");
 }
 
 static void test_mqtt_locate_with_negative_coordinates(void)
@@ -923,9 +966,7 @@ static void test_mqtt_locate_with_negative_coordinates(void)
     g_exec_data_override = "47.9184,-106.9177";
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
                           mqtt_in(mqtt_signed("LOCATE", "99999999-9999-4999-8999-999999999999", 1001u, "7f3a1", "{}"), &out));
-    TEST_ASSERT_EQUAL_STRING("{\"cmd_id\":\"99999999-9999-4999-8999-999999999999\","
-                             "\"data\":{\"lat_e7\":479184000,\"lon_e7\":-1069177000},\"status\":\"OK\",\"ts\":0,\"v\":1}",
-                             g_pub_payload[1]);
+    expect_golden(1u, "locate_result");
 }
 
 static void test_mqtt_counter_and_cache_are_saved_separately(void)
@@ -946,6 +987,34 @@ static void test_mqtt_counter_and_cache_are_saved_separately(void)
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(strlen(g_text), &out));
     EXPECT_REASON("REPLAY", out);
     TEST_ASSERT_EQUAL_UINT(1u, g_exec_calls);
+}
+
+static void test_mqtt_largest_result_fits_and_is_sorted(void)
+{
+    obda_pipe_outcome_t out;
+    g_exec_max_fields = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("STATUS", "88888888-8888-4888-8888-888888888888", 4294967295u, "7f3a1", "{}"),
+                                  &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_STATUS_OK, out.status);
+    TEST_ASSERT_TRUE(out.reply_sent);
+    TEST_ASSERT_EQUAL_UINT(2u, g_pub_out);
+    const char *r = g_pub_payload[1];
+    TEST_ASSERT_TRUE(strlen(r) < OBDA_PIPE_JSON_MAX);
+    static const char head[] = "{\"cmd\":\"STATUS\",\"cmd_id\":\"88888888-8888-4888-8888-888888888888\","
+                               "\"ctr\":4294967295,\"data\":{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0\":-9007199254740991,";
+    TEST_ASSERT_EQUAL_MEMORY(head, r, sizeof head - 1u);
+    /* Keys ascending although the executor gave them in reverse. */
+    const char *prev = strstr(r, "kkk0");
+    for (char d = '1'; d <= '7'; d++) {
+        char key[8];
+        snprintf(key, sizeof key, "kkk%c", d);
+        const char *at = strstr(r, key);
+        TEST_ASSERT_NOT_NULL(at);
+        TEST_ASSERT_TRUE(at > prev);
+        prev = at;
+    }
+    TEST_ASSERT_NOT_NULL(strstr(r, "},\"status\":\"OK\",\"ts\":0,\"v\":1}"));
 }
 
 /* ---- remote-start watchdog ---- */
@@ -1018,7 +1087,19 @@ static void test_init_fails_closed(void)
 
     g_mem.durable.version = 99u;
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_PARSE, start());
+    g_mem.durable.version = 1u; /* version 1 had no cmd in the cmd_id cache */
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_PARSE, start());
     g_mem.durable.version = OBDA_PIPE_STORE_VERSION;
+
+    g_mem.durable.cache[0].used = true; /* a cached result must name a whitelisted command */
+    snprintf(g_mem.durable.cache[0].cmd_id, sizeof g_mem.durable.cache[0].cmd_id, "%s",
+             "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+    g_mem.durable.cache[0].cmd = (uint8_t)OBDA_CMD_COUNT;
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_PARSE, start());
+    g_mem.durable.cache[0].cmd = (uint8_t)OBDA_CMD_LOCK;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
+    obda_pipe_deinit(&g_pipe);
+    memset(&g_mem.durable.cache[0], 0, sizeof g_mem.durable.cache[0]);
 
     obda_pipe_kid_t *dup = add_kid("7f3a1", "u_other", 1u, OBDA_ROLE_OWNER, 0u);
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_PARSE, start()); /* one kid, one counter */
@@ -1139,6 +1220,7 @@ int main(void)
     RUN_TEST(test_mqtt_bad_result_data_is_an_error);
     RUN_TEST(test_mqtt_locate_with_negative_coordinates);
     RUN_TEST(test_mqtt_counter_and_cache_are_saved_separately);
+    RUN_TEST(test_mqtt_largest_result_fits_and_is_sorted);
     RUN_TEST(test_tick_stops_an_overdue_remote_start);
     RUN_TEST(test_tick_ends_the_session_when_driven);
     RUN_TEST(test_other_topics_and_bad_input_are_dropped);

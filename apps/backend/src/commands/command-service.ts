@@ -290,8 +290,8 @@ export class CommandService implements CommandReplyIngest {
     const seen: { status: CommandStatus | null; mismatch: boolean } = { status: null, mismatch: false };
     const updated = await this.transition(deviceId, ack.data.cmd_id, (c) => {
       seen.status = c.status;
-      // The counter is part of what was signed: an ack for another counter is not for this command.
-      if (c.ctr !== ack.data.ctr) {
+      // Counter and command are part of what was signed: an ack naming others is not for this command.
+      if (c.ctr !== ack.data.ctr || c.command !== ack.data.cmd) {
         seen.mismatch = true;
         return null;
       }

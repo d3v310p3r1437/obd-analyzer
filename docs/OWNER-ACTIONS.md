@@ -53,9 +53,11 @@
   **Санал болгосон шийдвэрүүд (батлах/өөрчлөх):** (1) kid-ийн role дугаар: 1 = viewer (STATUS/LOCATE), 2 = driver
   (+ кузов), 3 = owner (+ ENGINE_*), бусад = юу ч болохгүй — admin синк (spec §2) үүнийг ашиглана; (2) SMS хариуны
   `data`-д OK биш үед шалтгааны код (`1.R.LCK.150.PRECOND.SPEED_NOT_ZERO.<mac>`) — апп P4-05 үүнийг харуулах;
-  (3) MQTT ack/result-ийн хэлбэр backend P4-01-ийн саналтай ижил (`{"cmd_id","ts","v"}`, `{"cmd_id","data"?,
-  "reason"?,"status","ts","v"}`); spec §4-т хараахан ороогүй; давтан илгээсэн result-д `data` байхгүй (байршлыг flash-д
-  хадгалахгүй); (4) SMS-ийн хариуг kid-д бүртгэсэн дугаар руу илгээнэ — дугаарыг admin синк өгнө (одоо модем SMS
+  (3) MQTT ack/result-ийн хэлбэр — 2026-12-19-нд backend-тэй нэгтгэсэн (`command-protocol.md §8`, golden
+  `test-vectors/command-reply-v1.json`): хариу бүр гарын үсэгтэй командын `cmd`/`ctr`-тэй, ack `"status":"RECEIVED"`,
+  `data` нь `{key: int|bool}` объект, давтан илгээсэн result `"replay":true`, data-гүй (байршлыг flash-д хадгалахгүй);
+  cmd_id cache-д `cmd` нэмсэн тул NVS store-ийн хувилбар 2 (хуучин хувилбартай bench төхөөрөмж эхлэхгүй — `obda_cmd`
+  namespace-ийг арчих хэрэгтэй); (4) SMS-ийн хариуг kid-д бүртгэсэн дугаар руу илгээнэ — дугаарыг admin синк өгнө (одоо модем SMS
   илгээж чадахгүй); (5) MQTT payload-ийн танихгүй `params` (жишээ нь `duration_min`)-ийг үл тоомсорлоно, ажиллах
   хугацаа config-ийн ≤ 15 мин.
 - [ ] **P4-02 CAN executor ба SMS илгээх** — `firmware/components/cmd/include/obda_cmd_exec.h`, `src/cmd_exec.c`,

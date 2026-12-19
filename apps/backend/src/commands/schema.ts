@@ -77,19 +77,30 @@ export function parseCommand(
   return { command, params: out };
 }
 
-// --- device replies (v1/dev/{device_id}/ack and /result; "Санал: REST API (P4-01)") -------------------
-// The format is the firmware pipeline's (firmware/components/cmd, obda_cmd_pipeline.h): canonical JSON,
-// status words of the SMS reply (command-protocol §3), data in the SMS reply's charset.
+// --- device replies (v1/dev/{device_id}/ack and /result; command-protocol §8) --------------------------
+// The firmware pipeline's format (firmware/components/cmd, obda_cmd_pipeline.h): canonical JSON, the signed
+// command's `cmd` and `ctr`, status words of the SMS reply (command-protocol §3), data as an object of
+// integers and booleans. Golden bytes shared with the firmware test: docs/specs/test-vectors/command-reply-v1.json.
 
 const u32 = z.number().int().min(0).max(0xffffffff);
 /** Upper-case reason code, e.g. an interlock reason (`SPEED_NOT_ZERO`) or a check (`EXPIRED`). */
 export const reasonCodeSchema = z.string().regex(/^[A-Z][A-Z0-9_]{0,31}$/);
+/**
+ * The device's unix time when it replied, 0 when its clock is not trusted. Informational only: never used to
+ * order or accept anything (the device clock may be wrong).
+ */
+const deviceTsSchema = u32;
 
-/** `{"cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","v":1}`: the device verified the command and took it. */
+/**
+ * `{"cmd":"LOCK","cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","ts":N,"v":1}`: the device verified the command
+ * and took it. `cmd` and `ctr` must be the signed command's.
+ */
 export const commandAckSchema = z.strictObject({
+  cmd: z.enum(COMMAND_CODES),
   cmd_id: z.uuid(),
   ctr: u32,
   status: z.literal("RECEIVED"),
+  ts: deviceTsSchema.optional(),
   v: z.literal(1),
 });
 
@@ -97,22 +108,36 @@ export const commandAckSchema = z.strictObject({
 export const RESULT_STATUSES = ["OK", "DENIED", "PRECOND", "UNSUPPORTED", "BUSY", "ERROR"] as const;
 export type ResultStatus = (typeof RESULT_STATUSES)[number];
 
+/** The firmware's limits for result data (OBDA_PIPE_FIELDS_MAX, OBDA_PIPE_FIELD_KEY_MAX). */
+export const RESULT_DATA_MAX_KEYS = 8;
+const SAFE_INT = 2 ** 53 - 1;
+
+/** `{"vbat_mv":12600,"locked":true}`: 1..8 keys of `[a-z0-9_]{1,32}`, each an integer (±(2^53 − 1)) or boolean. */
+export const resultDataSchema = z
+  .record(
+    z.string().regex(/^[a-z0-9_]{1,32}$/),
+    z.union([z.number().int().min(-SAFE_INT).max(SAFE_INT), z.boolean()]),
+  )
+  .refine((d) => {
+    const n = Object.keys(d).length;
+    return n >= 1 && n <= RESULT_DATA_MAX_KEYS;
+  }, "1-8 keys");
+export type ResultData = z.output<typeof resultDataSchema>;
+
 /**
- * `{"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":"..."][,"reason":"CODE"][,"replay":true],"status":"OK","v":1}`.
+ * `{"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{...}][,"reason":"CODE"][,"replay":true],"status":"OK","ts":N,"v":1}`.
  * `data` only with OK (STATUS/LOCATE), `reason` only otherwise; `replay` marks a result resent from the
- * device's cmd_id cache (then without data).
+ * device's cmd_id cache (then without data). `cmd` and `ctr` must be the signed command's.
  */
 export const commandResultSchema = z.strictObject({
   cmd: z.enum(COMMAND_CODES),
   cmd_id: z.uuid(),
   ctr: u32,
-  data: z
-    .string()
-    .regex(/^[0-9A-Za-z.,:+_-]{1,40}$/)
-    .optional(),
+  data: resultDataSchema.optional(),
   reason: reasonCodeSchema.optional(),
   replay: z.boolean().optional(),
   status: z.enum(RESULT_STATUSES),
+  ts: deviceTsSchema.optional(),
   v: z.literal(1),
 });
 export type CommandResultMessage = z.output<typeof commandResultSchema>;
@@ -120,46 +145,46 @@ export type CommandResultMessage = z.output<typeof commandResultSchema>;
 /** Keys of result data that are a location: kept only with the binding's location consent (SECURITY.md §6). */
 export const LOCATION_KEYS: readonly string[] = ["latE7", "lonE7"];
 
-/** "12.6" → 12600 (decimal string × 10^scale, exact; no floating point). Null when out of shape. */
-function scaledDecimal(text: string, scale: number): number | null {
-  const m = /^(-?)(\d{1,3})(?:\.(\d{1,7}))?$/.exec(text);
-  if (m === null) return null;
-  const frac = (m[3] ?? "").padEnd(scale, "0");
-  if (frac.length > scale) return null;
-  const value = Number(m[2]) * 10 ** scale + Number(frac);
-  return m[1] === "-" ? -value : value;
-}
+type DataField = { key: string; kind: "int"; min: number; max: number } | { key: string; kind: "bool" };
+
+/** Device data keys → API keys, per command. Anything else (or of the wrong type or range) is dropped. */
+const RESULT_FIELDS: Partial<Record<CommandCode, ReadonlyMap<string, DataField>>> = {
+  STATUS: new Map<string, DataField>([
+    ["vbat_mv", { key: "batteryMv", kind: "int", min: 0, max: 60_000 }],
+    ["locked", { key: "locked", kind: "bool" }],
+    ["engine", { key: "engineRunning", kind: "bool" }],
+    ["ignition", { key: "ignition", kind: "bool" }],
+  ]),
+  LOCATE: new Map<string, DataField>([
+    ["lat_e7", { key: "latE7", kind: "int", min: -900_000_000, max: 900_000_000 }],
+    ["lon_e7", { key: "lonE7", kind: "int", min: -1_800_000_000, max: 1_800_000_000 }],
+  ]),
+};
 
 /**
- * Result data of a device (the SMS reply's `data`, command-protocol §3) as the API's flat object:
- * - STATUS `v12.6,L1,E0[,I1]` → `batteryMv`, `locked`, `engineRunning`, `ignition` (unknown items ignored);
- * - LOCATE `47.9184,106.9177` (degrees) → `latE7`, `lonE7`.
- * Anything else, or data that does not parse, gives null (the command still succeeded).
+ * Result data of a device as the API's flat object:
+ * - STATUS `vbat_mv`, `locked`, `engine`, `ignition` → `batteryMv`, `locked`, `engineRunning`, `ignition`;
+ * - LOCATE `lat_e7`, `lon_e7` (degrees × 10^7) → `latE7`, `lonE7`, only both together.
+ * Unknown keys, values of the wrong type or out of range are dropped; null when nothing is left (the command
+ * still succeeded). Location consent is applied by the caller.
  */
-export function parseResultData(command: CommandCode, data: string): Record<string, number | boolean> | null {
-  if (command === "LOCATE") {
-    const parts = data.split(",");
-    if (parts.length !== 2) return null;
-    const lat = scaledDecimal(parts[0] as string, 7);
-    const lon = scaledDecimal(parts[1] as string, 7);
-    if (lat === null || lon === null || Math.abs(lat) > 900_000_000 || Math.abs(lon) > 1_800_000_000)
-      return null;
-    return { latE7: lat, lonE7: lon };
-  }
-  if (command !== "STATUS") return null;
+export function parseResultData(
+  command: CommandCode,
+  data: ResultData,
+): Record<string, number | boolean> | null {
+  const fields = RESULT_FIELDS[command];
+  if (fields === undefined) return null;
   const out: Record<string, number | boolean> = {};
-  const flags: Record<string, string> = { L: "locked", E: "engineRunning", I: "ignition" };
-  for (const item of data.split(",")) {
-    const flag = /^([LEI])([01])$/.exec(item);
-    if (flag !== null) {
-      out[flags[flag[1] as string] as string] = flag[2] === "1";
-      continue;
-    }
-    if (item.startsWith("v")) {
-      const mv = scaledDecimal(item.slice(1), 3);
-      if (mv !== null && mv >= 0 && mv <= 60_000) out.batteryMv = mv;
+  for (const [deviceKey, value] of Object.entries(data)) {
+    const field = fields.get(deviceKey);
+    if (field === undefined) continue;
+    if (field.kind === "bool") {
+      if (typeof value === "boolean") out[field.key] = value;
+    } else if (typeof value === "number" && value >= field.min && value <= field.max) {
+      out[field.key] = value;
     }
   }
+  if (command === "LOCATE" && !("latE7" in out && "lonE7" in out)) return null;
   return Object.keys(out).length > 0 ? out : null;
 }
 
