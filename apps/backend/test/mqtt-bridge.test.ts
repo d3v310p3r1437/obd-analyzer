@@ -153,7 +153,10 @@ describe("MQTT bridge", () => {
     bridge.logStats();
     const line = app.logger.entries.find((e) => e.message === "mqtt bridge stats");
     expect(line?.fields).toEqual({ malformed: 1, schema: 1, accepted: 1 });
-    expect(app.logger.text()).not.toContain(DEVICE);
+    // (Other services log the device id on purpose, e.g. "device registered"; the bridge never does.)
+    const bridgeLines = app.logger.entries.filter((e) => e.message.startsWith("mqtt bridge"));
+    expect(JSON.stringify(bridgeLines)).not.toContain(DEVICE);
+    expect(JSON.stringify(bridgeLines)).not.toContain("not json");
     // Counters were reset: nothing new, nothing logged.
     const before = app.logger.entries.length;
     bridge.logStats();
