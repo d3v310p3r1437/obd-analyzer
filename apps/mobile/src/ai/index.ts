@@ -17,7 +17,7 @@ import {
 
 export { buildDiagnosisView, APP_DISCLAIMER_KEY, type DiagnosisView } from "./view-model";
 
-/** Replaced by the sign-in flow once the app has one (OWNER-ACTIONS §6). */
+/** Installed by the sign-in flow (src/auth/index.ts); null tokens until the user signs in. */
 let tokenProvider: SessionTokenProvider = noSessionTokenProvider;
 
 export function setSessionTokenProvider(provider: SessionTokenProvider): void {

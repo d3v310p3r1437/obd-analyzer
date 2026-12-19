@@ -125,6 +125,28 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
 - [ ] Аппын нэр болон ID-г батлах — одоогоор түр `OBD Туслах`, `mn.obda.assistant` (дэлгүүрт гаргасны дараа ID солих боломжгүй).
 - [ ] Apple Developer ($99/жил), Google Play ($25), Expo (EAS) бүртгэл.
 - [ ] Аппын icon, splash, дэлгүүрийн тайлбар, нууцлалын бодлого (privacy policy) — байршил, VIN, хувийн мэдээлэл.
+- [ ] **Мобайл нэвтрэлт ба T2 дэлгэцүүд (P3-07)-ийн шийдвэрүүд** — код бэлэн; анхдагч build (`EXPO_PUBLIC_API_URL`
+  байхгүй) сервер рүү юу ч илгээхгүй, нэвтрэх ба T2 хэсэг "Сервер тохируулаагүй" гэж харуулна:
+  - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `apps/mobile/src/auth/` (OTP урсгал; refresh token-ийг expo-secure-store
+    `WHEN_UNLOCKED_THIS_DEVICE_ONLY`-д, access token зөвхөн санах ойд; refresh single-flight; гарахад эхлээд утсан дээрээс
+    устгаад дараа нь `POST /v1/auth/logout`), `apps/mobile/src/api/http.ts` (base URL https, token-ийн тэмдэгт шалгах,
+    401 дээр нэг удаа дахин оролдох, алдааны мессежид утас/token/URL оруулахгүй). §6-ийн P2-08 "Мобайл AI дэлгэцийг
+    backend-тэй холбох"-ийн `setSessionTokenProvider` холболт хийгдсэн.
+  - [ ] **Build-ийн API URL** — EAS build profile бүрт `EXPO_PUBLIC_API_URL` (https; staging/production). Backend
+    hosting-оос (§6) хамаарна.
+  - [ ] **Газрын зургийн provider** — одоо tile-гүй статик харагдац + координат + гадны апп-д нээх холбоос (Android `geo:`,
+    iOS Apple Maps, вэб OpenStreetMap). Апп дотор бодит газрын зураг хэрэгтэй бол react-native-maps (Google Maps API key,
+    төлбөрийн бүртгэл) эсвэл MapLibre + tile үйлчилгээ (төлбөртэй/өөрийн tile сервер; OSM-ийн үндсэн tile серверийг
+    апп-д ашиглах нь tile usage policy-д нийцэхгүй) — `setMapViewComponent` (`apps/mobile/src/map/MapView.tsx`)-оор
+    залгана. Холбоос дарахад координат тухайн үйлчилгээ рүү очдгийг нууцлалын бодлогод тусгах.
+  - [ ] **Push мэдэгдэл** — сэрэмжлүүлэг одоо апп нээхэд л харагдана. FCM/APNs эсвэл Expo Push Service сонгох (Firebase,
+    Apple бүртгэл) — §6-ийн P3-06 "Push ба SMS сэрэмжлүүлэг"-тэй хамт.
+  - [ ] **BLE provisioning** — `docs/specs/device-provisioning.md §8` саналыг батлах, апп талын сан (Espressif-ийн native
+    provisioning сан Expo module-оор эсвэл гуравдагч RN wrapper) сонгох. Hardware (P3-01/P3-08)-ийн дараа.
+  - [ ] **Гараж ↔ сервер** — апп-ын гараж утсан дээр л байна; төхөөрөмж холбоход серверийн машиныг жагсааж, байхгүй бол
+    зөвхөн нэрээр (VIN-гүй) үүсгэнэ. Гаражийг `/v1/sync`-тэй холбох, VIN илгээх эсэхийг шийдэх.
+  - [ ] **Текстийн хяналт** — `auth.*`, `devices.*`, `map.*` (`apps/mobile/src/i18n/locales/`); байршлын зөвшөөрлийн текст
+    ("90 хоног хадгална") нууцлалын бодлоготой тааруулах.
 
 ## 6. Бизнесийн нээлттэй шийдвэрүүд (PLAN §11)
 

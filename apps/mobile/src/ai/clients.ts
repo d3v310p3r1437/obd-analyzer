@@ -6,6 +6,8 @@
 // A failed remote call falls back to the offline answer, and the outcome says so.
 
 import { DiagnosisService, diagnosisSchema, type Diagnosis, type DiagnosisRequest } from "@obda/diag-ai";
+import { parseApiBaseUrl } from "../api/base-url";
+import { BEARER_TOKEN_RE, type SessionTokenProvider } from "../api/session-token";
 
 export type DiagnosisSource = "offline" | "remote";
 
@@ -40,17 +42,9 @@ export function createOfflineClient(kb: { entries: readonly unknown[]; version: 
 
 // --- remote ------------------------------------------------------------------------------------------
 
-/**
- * Supplies the backend access token (P2-07 OTP login). The app has no login yet, so the default returns
- * null and the remote client stays unused. Replace it when mobile sign-in exists (OWNER-ACTIONS §6).
- */
-export interface SessionTokenProvider {
-  getAccessToken(): Promise<string | null>;
-}
-
-export const noSessionTokenProvider: SessionTokenProvider = {
-  getAccessToken: () => Promise.resolve(null),
-};
+// The token provider and the base URL check are shared with the other backend clients (src/api).
+export { noSessionTokenProvider, type SessionTokenProvider } from "../api/session-token";
+export { parseApiBaseUrl } from "../api/base-url";
 
 export type RemoteErrorCode =
   | "no_session"
@@ -80,28 +74,6 @@ export type FetchLike = (
   init: { method: "POST"; headers: Record<string, string>; body: string; signal: AbortSignal },
 ) => Promise<HttpResponseLike>;
 
-/** Hosts that may use plain http (development against a local backend or the Android emulator's host). */
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "10.0.2.2", "[::1]"]);
-const BASE_URL_RE = /^(https?):\/\/([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/;
-
-/**
- * Validates EXPO_PUBLIC_API_URL. Null when unset or unusable: https only, except plain http to a local
- * development host. No credentials, query or fragment. Trailing slashes are removed.
- */
-export function parseApiBaseUrl(raw: string | undefined | null): string | null {
-  const value = raw?.trim() ?? "";
-  if (value.length === 0) return null;
-  const m = BASE_URL_RE.exec(value);
-  if (!m) return null;
-  const scheme = m[1];
-  const host = (m[2] ?? "").toLowerCase();
-  if (scheme === "http" && !LOCAL_HOSTS.has(host)) return null;
-  return value.replace(/\/+$/, "");
-}
-
-/** Same token syntax the backend accepts in `Authorization: Bearer <token>`. */
-const TOKEN_RE = /^[A-Za-z0-9._~+/-]+=*$/;
-
 /** Default 75 s: the server itself answers from the KB after its 60 s model limit. */
 export const REMOTE_TIMEOUT_MS = 75_000;
 
@@ -124,7 +96,7 @@ export function createRemoteClient(options: {
     source: "remote",
     async diagnose(request, opts = {}) {
       const token = await options.tokens.getAccessToken().catch(() => null);
-      if (token === null || !TOKEN_RE.test(token)) throw new RemoteDiagnosisError("no_session");
+      if (token === null || !BEARER_TOKEN_RE.test(token)) throw new RemoteDiagnosisError("no_session");
 
       const controller = new AbortController();
       let timedOut = false;

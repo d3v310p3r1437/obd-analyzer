@@ -1,0 +1,112 @@
+// zod schemas for the backend responses the app reads (apps/backend/src/http/api.ts). Objects are not
+// strict: fields the server adds later are dropped, fields the app needs are checked. Open-ended codes
+// (alert type, device status) stay strings with a safe charset so a newer server does not break the app.
+
+import { z } from "zod";
+
+const epochMs = z.number().int().min(0).max(8_640_000_000_000_000);
+const shortCode = z.string().regex(/^[a-z0-9_]{1,40}$/);
+const id = z.string().min(1).max(64);
+
+// --- auth (P2-07) ----------------------------------------------------------------------------------------
+
+export const otpRequestResultSchema = z.object({
+  retryAfterSeconds: z.number().int().min(0).max(86_400),
+  expiresInSeconds: z.number().int().min(1).max(86_400),
+});
+export type OtpRequestResult = z.infer<typeof otpRequestResultSchema>;
+
+/** Backend formats: `at_` / `rt_` + 43 base64url characters. */
+export const ACCESS_TOKEN_RE = /^at_[A-Za-z0-9_-]{43}$/;
+export const REFRESH_TOKEN_RE = /^rt_[A-Za-z0-9_-]{43}$/;
+
+export const tokenPairSchema = z.object({
+  sessionId: id,
+  accessToken: z.string().regex(ACCESS_TOKEN_RE),
+  accessTokenExpiresAt: epochMs,
+  refreshToken: z.string().regex(REFRESH_TOKEN_RE),
+  refreshTokenExpiresAt: epochMs,
+});
+export type TokenPair = z.infer<typeof tokenPairSchema>;
+
+export const loginResultSchema = tokenPairSchema.extend({
+  userId: id,
+  isNewUser: z.boolean(),
+});
+export type LoginResult = z.infer<typeof loginResultSchema>;
+
+// --- vehicles --------------------------------------------------------------------------------------------
+
+export const vehicleSchema = z.object({
+  id,
+  version: z.number().int().min(1),
+  name: z.string().max(200).nullable(),
+  vinMasked: z.string().max(32).nullable(),
+  make: z.string().max(80).nullable(),
+  model: z.string().max(120).nullable(),
+  year: z.number().int().nullable(),
+});
+export type RemoteVehicle = z.infer<typeof vehicleSchema>;
+export const vehicleListSchema = z.array(vehicleSchema).max(1000);
+
+// --- telematics devices (P3-06) ----------------------------------------------------------------------------
+
+export const deviceSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  hardwareRev: z.string().max(64),
+  firmwareVersion: z.string().max(64),
+  /** `active` | `suspended` | `retired` today. */
+  status: shortCode,
+  vehicleId: id.nullable(),
+  locationConsent: z.boolean(),
+  claimedAt: epochMs,
+  lastSeenAt: epochMs.nullable(),
+  certificateExpiresAt: epochMs.nullable(),
+});
+export type Device = z.infer<typeof deviceSchema>;
+export const deviceListSchema = z.array(deviceSchema).max(1000);
+
+/** 1e-7 degrees, as the firmware sends them. */
+export const positionSchema = z.object({
+  latE7: z.number().int().min(-900_000_000).max(900_000_000),
+  lonE7: z.number().int().min(-1_800_000_000).max(1_800_000_000),
+});
+export type Position = z.infer<typeof positionSchema>;
+
+export const telemetrySchema = z.object({
+  ts: epochMs,
+  receivedAt: epochMs,
+  /** DRIVING | STANDBY | SLEEP | LOW_BATT | CUTOFF today. */
+  powerState: z.string().regex(/^[A-Z_]{1,20}$/),
+  batteryMv: z.number().int().min(0).max(60_000),
+  ignition: z.boolean(),
+  location: positionSchema.nullable(),
+  speedKmh: z.number().min(0).max(500).nullable(),
+  dtcs: z.array(z.string().max(16)).max(64).nullable(),
+  motion: z.boolean().nullable(),
+  coolantC: z.number().min(-60).max(250).nullable(),
+});
+export type Telemetry = z.infer<typeof telemetrySchema>;
+export const latestTelemetrySchema = z.object({ point: telemetrySchema.nullable() });
+
+export const alertDetailsSchema = z.object({
+  batteryMv: z.number().int().min(0).max(60_000).optional(),
+  coolantC: z.number().min(-60).max(250).optional(),
+  speedKmh: z.number().min(0).max(500).optional(),
+  codes: z.array(z.string().max(16)).max(64).optional(),
+  lastSeenAt: epochMs.optional(),
+});
+export type AlertDetails = z.infer<typeof alertDetailsSchema>;
+
+export const alertSchema = z.object({
+  id,
+  /** battery_low | battery_cutoff | battery_disconnected | motion_while_parked | new_dtc | overheat | device_offline */
+  type: shortCode,
+  /** info | warning | critical today. */
+  severity: shortCode,
+  at: epochMs,
+  createdAt: epochMs,
+  details: alertDetailsSchema,
+});
+export type Alert = z.infer<typeof alertSchema>;
+export const alertListSchema = z.array(alertSchema).max(500);

@@ -49,9 +49,20 @@ Dev build эсвэл засварын инженерийн горимд "Ада�
 Release build-д Android cleartext (ws://) хаалттай тул симулятор горим зөвхөн dev build-д зориулагдсан. DTC арилгах урсгалыг `engine-off.yaml` тохиргоотой
 simulator дээр бүрэн туршиж болно. Апп симуляторыг `AT#OBDSIM` handshake-аар таньдаг.
 
+## Сервер, нэвтрэлт, T2 төхөөрөмж (P3-07)
+
+- `EXPO_PUBLIC_API_URL` (жишээ нь `https://api.example.mn`; http зөвхөн `localhost`/`10.0.2.2`) build-д тохируулаагүй бол
+  нэвтрэх ба "Төхөөрөмж (T2)" хэсэг "Сервер тохируулаагүй" гэж харуулна; оношлогоо, AI тайлбар офлайнаар ажилласаар.
+- Локал backend-тэй турших: `NODE_ENV=development pnpm --filter @obda/backend start` (SMS код консолд гарна), дараа нь
+  `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000 pnpm --filter @obda/mobile start` (Android эмулятор).
+- `src/api/` — backend client (zod, `ApiError`, timeout); `src/auth/` — утасны OTP нэвтрэлт, refresh token expo-secure-store-д
+  (dev build шаардлагатай); `src/telematics/` — төхөөрөмж, телеметр, сэрэмжлүүлэг; `src/map/` — `MapView` (анхдагч нь
+  API key-гүй статик харагдац).
+- BLE-ээр төхөөрөмж тохируулах алхам hardware-ийг хүлээж байна (`docs/specs/device-provisioning.md §8`).
+
 ## Тэмдэглэл
 
 - `metro.config.js`: `packages/*`-ийн TS эх код `./file.js` хэлбэрээр импорт хийдэг тул Metro-д `.js`
   өргөтгөлгүйгээр дахин хайх тохиргоо нэмсэн.
-- Тохиргоо, гараж одоогоор санах ойд хадгалагдана; апп хаахад алга болно (локал сан дараагийн шатанд).
+- Тохиргоо, гараж одоогоор санах ойд хадгалагдана; апп хаахад алга болно (локал сан дараагийн шатанд). Нэвтрэлт л secure store-д хадгалагдана.
 - `app.json`-ийн `bundleIdentifier` / `package` (`mn.obda.assistant`) түр утга — эзэмшигч баталгаажуулна.
