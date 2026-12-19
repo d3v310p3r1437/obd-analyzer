@@ -136,6 +136,16 @@ export class OtpService {
     return { userId: created.id, isNewUser: true };
   }
 
+  /**
+   * Retention: deletes login challenges older than a day (codes live at most 15 minutes, the resend
+   * cooldown at most 10). Stops a persistent store from keeping the phone keys of abandoned logins.
+   */
+  async purgeStale(): Promise<number> {
+    const deleted = await this.deps.challenges.deleteCreatedBefore(this.deps.clock.now() - DAY);
+    if (deleted > 0) this.deps.logger.info("otp retention", { deleted });
+    return deleted;
+  }
+
   private parse(phone: string): string {
     const result = parsePhone(phone, this.deps.policy.allowedCountryCodes);
     if (!result.ok) throw badRequest(result.reason);

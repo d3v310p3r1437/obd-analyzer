@@ -5,6 +5,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { createCommandSigner } from "./adapters/command-signer.js";
 import { createMqttTransport } from "./adapters/mqtt-transport.js";
 import { createPgCommandStores } from "./adapters/postgres/commands.js";
+import { createPgDataStores } from "./adapters/postgres/core.js";
 import { createPgDeviceStores } from "./adapters/postgres/devices.js";
 import { migrate } from "./adapters/postgres/migrations.js";
 import { type PostgresHandle, openPostgres } from "./adapters/postgres/pool.js";
@@ -23,7 +24,7 @@ import { jsonLogger } from "./shared/logger.js";
 
 /**
  * HTTP server entry point: `pnpm --filter @obda/backend start`. Refuses to start in production until the
- * owner decisions it depends on are made (SMS provider, PostgreSQL hosting); see README.md. Also starts
+ * owner decisions it depends on are made (SMS provider, device CA, KMS); see README.md. Also starts
  * the MQTT bridge (MQTT_BRIDGE=mqtt) and the periodic jobs (SCHEDULER=interval).
  */
 async function main(): Promise<void> {
@@ -35,7 +36,8 @@ async function main(): Promise<void> {
   const kb = await loadKnowledgeBase(config.ai.kbDataDir ?? undefined);
 
   let postgres: PostgresHandle | null = null;
-  if (config.deviceStore === "postgres" && config.database.url !== null) {
+  // One pool for DATA_STORE and DEVICE_STORE (config refuses postgres devices with in-memory users).
+  if (config.database.url !== null) {
     postgres = await openPostgres({ url: config.database.url, poolMax: config.database.poolMax }, (name) =>
       logger.warn("postgres idle connection error", { error: name }),
     );
@@ -56,7 +58,8 @@ async function main(): Promise<void> {
     kb,
     commandSigner,
     mqttTransport: transport,
-    ...(postgres
+    ...(postgres && config.dataStore === "postgres" ? { dataStores: createPgDataStores(postgres.db) } : {}),
+    ...(postgres && config.deviceStore === "postgres"
       ? { deviceStores: { ...createPgDeviceStores(postgres.db), ...createPgCommandStores(postgres.db) } }
       : {}),
   });

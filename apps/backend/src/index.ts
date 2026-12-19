@@ -41,6 +41,7 @@ export type * from "./ports/sql.js";
 export type * from "./ports/mqtt.js";
 export * from "./adapters/postgres/devices.js";
 export * from "./adapters/postgres/commands.js";
+export * from "./adapters/postgres/core.js";
 export * from "./adapters/postgres/migrations.js";
 export * from "./adapters/postgres/pool.js";
 export * from "./adapters/mqtt-transport.js";

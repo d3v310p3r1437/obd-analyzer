@@ -6,9 +6,11 @@ import {
   MemoryDeviceRepository,
   MemoryTelemetryStore,
 } from "../src/adapters/memory-devices.js";
+import { createPgDataStores } from "../src/adapters/postgres/core.js";
 import { createPgDeviceStores } from "../src/adapters/postgres/devices.js";
 import {
   COMMANDS_SQL,
+  CORE_STORES_SQL,
   DEVICES_SQL,
   MIGRATIONS,
   migrate,
@@ -28,7 +30,7 @@ import type {
 import type { SqlClient, SqlTransactionalClient } from "../src/ports/sql.js";
 import { MqttBridge } from "../src/telemetry/mqtt-bridge.js";
 import { TELEMETRY_TIMESCALE_SQL } from "../src/telemetry/timescale.js";
-import { FakeMqttTransport, PHONE_A, createTestApp, login, uuid } from "./helpers.js";
+import { FakeMqttTransport, createTestApp, login, randomPhone, uuid } from "./helpers.js";
 
 interface Stores {
   devices: DeviceRepository;
@@ -234,7 +236,12 @@ describe("SQL migrations", () => {
     const files = (await readdir(sqlDir)).filter((f) => f.endsWith(".sql")).sort();
     expect(files).toEqual(MIGRATIONS.map((m) => `${m.id}.sql`));
     for (const m of MIGRATIONS) expect(await readFile(`${sqlDir}${m.id}.sql`, "utf8")).toBe(m.sql);
-    expect(MIGRATIONS.map((m) => m.sql)).toEqual([TELEMETRY_TIMESCALE_SQL, DEVICES_SQL, COMMANDS_SQL]);
+    expect(MIGRATIONS.map((m) => m.sql)).toEqual([
+      TELEMETRY_TIMESCALE_SQL,
+      DEVICES_SQL,
+      COMMANDS_SQL,
+      CORE_STORES_SQL,
+    ]);
   });
 
   it("telemetry is a TimescaleDB hypertable; retention is the job's, not a DB policy", () => {
@@ -259,7 +266,7 @@ describe("SQL migrations", () => {
     const first = MIGRATIONS[0]!;
     const { db, log } = fakeDb([{ id: first.id, checksum: migrationChecksum(first.sql) }]);
     expect(await migrate(db)).toEqual({
-      applied: ["002_devices", "003_commands"],
+      applied: ["002_devices", "003_commands", "004_core_stores"],
       alreadyApplied: [first.id],
     });
     expect(log[0]?.text).toContain("pg_advisory_xact_lock");
@@ -332,8 +339,17 @@ describe.skipIf(!timescaleUrl)("PostgreSQL + TimescaleDB", () => {
     await end?.();
   });
 
-  const reset = () =>
-    db.query("TRUNCATE devices, device_telemetry, device_alerts, device_alert_state RESTART IDENTITY");
+  const reset = async () => {
+    await db.query("TRUNCATE devices, device_telemetry, device_alerts, device_alert_state RESTART IDENTITY");
+    // devices.user_id references users (004_core_stores): the contract's owners must exist.
+    for (const n of [100, 101]) {
+      await db.query(
+        `INSERT INTO users (id, phone_key, phone_masked, created_at) VALUES ($1, $2, '+976****0000', now())
+         ON CONFLICT DO NOTHING`,
+        [uuid(n), n.toString(16).padStart(64, "d")],
+      );
+    }
+  };
 
   it("device_telemetry is a hypertable", async () => {
     const { rows } = await db.query(
@@ -348,10 +364,26 @@ describe.skipIf(!timescaleUrl)("PostgreSQL + TimescaleDB", () => {
     return createPgDeviceStores(db);
   });
 
-  it("serves the services end to end: claim, MQTT ingest, alerts, unbind", async () => {
+  it("a device can be bound only to a stored user", async () => {
     await reset();
-    const app = createTestApp({}, { deviceStores: createPgDeviceStores(db) });
-    const a = await login(app, PHONE_A);
+    const stores = createPgDeviceStores(db);
+    expect(await stores.devices.create(device("OBDA0000000009", { binding: binding(9, uuid(100)) }))).toBe(
+      true,
+    );
+    await expect(
+      stores.devices.create(device("OBDA0000000010", { binding: binding(10, uuid(999)) })),
+    ).rejects.toThrow(/devices_user_fk/);
+    // Nor can a user with a bound device be deleted (account deletion releases devices first).
+    await expect(db.query("DELETE FROM users WHERE id = $1", [uuid(100)])).rejects.toThrow(/devices_user_fk/);
+  });
+
+  it("serves the services end to end: claim, MQTT ingest, alerts, unbind, account deletion", async () => {
+    await reset();
+    const app = createTestApp(
+      {},
+      { dataStores: createPgDataStores(db), deviceStores: createPgDeviceStores(db) },
+    );
+    const a = await login(app, randomPhone());
     const car = await app.services.vehicles.create(a.userId, { name: "Car" });
     await app.services.devices.register({
       deviceId: "OBDA0000000001",
@@ -390,5 +422,20 @@ describe.skipIf(!timescaleUrl)("PostgreSQL + TimescaleDB", () => {
     await app.api.unbindDevice(auth, "OBDA0000000001");
     const { rows } = await db.query("SELECT count(*)::int AS n FROM device_telemetry");
     expect(rows[0]).toEqual({ n: 0 });
+
+    // Bound again, then the account is deleted: the device is released before the user row goes.
+    await app.api.claimDevice(auth, {
+      deviceId: "OBDA0000000001",
+      claimCode: "7K3M9QX2H4TB",
+      vehicleId: car.id,
+      locationConsent: false,
+    });
+    await app.services.privacy.deleteAccount(a.userId);
+    const left = await db.query(
+      "SELECT (SELECT count(*)::int FROM users WHERE id = $1) AS users, " +
+        "(SELECT count(*)::int FROM devices WHERE user_id = $1) AS devices",
+      [a.userId],
+    );
+    expect(left.rows[0]).toEqual({ users: 0, devices: 0 });
   }, 30_000);
 });

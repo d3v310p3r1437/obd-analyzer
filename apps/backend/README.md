@@ -4,14 +4,18 @@
 хувийн мэдээллийн эрх (экспорт, бүртгэл устгах), AI оношилгоо, T2 telematics төхөөрөмж (холбох, телеметр,
 сэрэмжлүүлэг). PLAN §6.6.
 
-> **Хөгжүүлэлтийн хувилбар.** Бодит SMS үйлчилгээ болон PostgreSQL адаптер хараахан байхгүй (эзэмшигчийн
-> шийдвэр — `docs/OWNER-ACTIONS.md`). `NODE_ENV=production` үед сервер **эхлэхээс татгалзана**.
+> **Хөгжүүлэлтийн хувилбар.** Бодит SMS үйлчилгээ, төхөөрөмжийн CA, KMS хараахан байхгүй (эзэмшигчийн
+> шийдвэр — `docs/OWNER-ACTIONS.md`). `NODE_ENV=production` үед сервер **эхлэхээс татгалзана**. Өгөгдлийн
+> бүх хадгалалт PostgreSQL дээр ажиллах боломжтой (`DATA_STORE=postgres`, `DEVICE_STORE=postgres`).
 
 ## Ажиллуулах
 
 ```
 NODE_ENV=development pnpm --filter @obda/backend start  # http://127.0.0.1:3000, SMS код консолд хэвлэгдэнэ (зөвхөн dev)
 pnpm --filter @obda/backend test
+# PostgreSQL + TimescaleDB дээр (өгөгдөл дахин эхлүүлэхэд хадгалагдана):
+NODE_ENV=development DATA_STORE=postgres DEVICE_STORE=postgres DATABASE_URL=postgres://… pnpm --filter @obda/backend start
+OBDA_TIMESCALE_URL=postgres://… pnpm --filter @obda/backend test   # store-ийн гэрээт тестийг бодит DB дээр
 ```
 
 ## Бүтэц
@@ -40,8 +44,10 @@ src/
   http/                  Api (zod шалгалт + сервис дуудах), http-core (алдааны хариу, bearer token)
   nest/                  NestJS-ийн нимгэн давхарга: controller, AuthGuard, exception filter, module
   main.ts                HTTP сервер эхлүүлэх
-prisma/schema.prisma     Төлөвлөсөн DB schema — ЗӨВХӨН баримт (Prisma суулгаагүй)
-sql/001_telemetry_timescale.sql  Телеметр/сэрэмжлүүлгийн TimescaleDB schema — ЗӨВХӨН баримт
+adapters/postgres/       PostgreSQL адаптерууд: core.ts (хэрэглэгч, OTP, session/token, бичлэг, холбоос),
+                         devices.ts, commands.ts, migrations.ts (migration runner), pool.ts (`pg`)
+sql/00N_*.sql            Migration-ууд (001 телеметр TimescaleDB, 002 төхөөрөмж, 003 команд, 004 үндсэн өгөгдөл)
+prisma/schema.prisma     Өмнөх төлөвлөгөө — ЗӨВХӨН баримт (Prisma суулгаагүй; `sql/` нь үнэн эх)
 ```
 
 Бизнесийн логик бүхэлдээ framework-гүй (`src/index.ts`-ээр экспортлоно). NestJS-ийн давхарга зөвхөн
@@ -112,7 +118,7 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `SERVER_SECRET` | dev-д санамсаргүй | ≥32 байт; бүх HMAC түлхүүр HKDF-ээр үүнээс гарна. Production-д заавал |
 | `SMS_PROVIDER` | `console` (тест: `outbox`) | Зөвхөн dev илгээгч байгаа; production-д татгалзана. `HOST` loopback биш бол (`0.0.0.0` г.м.) татгалзана |
 | `ALLOW_DEV_SMS` | `0` | `1` бол dev илгээгчийг loopback биш `HOST` дээр зөвшөөрнө (зөвхөн хаалттай тест сүлжээнд). Production-д нөлөөгүй |
-| `DATA_STORE` | `memory` | Зөвхөн in-memory байгаа; production-д татгалзана |
+| `DATA_STORE` | `memory` | Хэрэглэгч, OTP, session/token, машин/тайлан/тэмдэглэл, хуваалцах холбоос: `memory` эсвэл `postgres` (`sql/004_core_stores.sql`). Production-д `memory`-г татгалзана. Rate limiter аль ч үед процесс дотор (memory) |
 | `OTP_TTL_SECONDS` | `300` | *эзэмшигчийн шийдвэр* |
 | `OTP_MAX_ATTEMPTS` | `5` | *эзэмшигчийн шийдвэр* |
 | `OTP_RESEND_COOLDOWN_SECONDS` | `60` | *эзэмшигчийн шийдвэр* |
@@ -128,8 +134,8 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `ALERT_NOTIFIER` | `log` | Зөвхөн alert id/төрөл/ноцтой байдлыг логлоно; push/SMS — *эзэмшигчийн шийдвэр* |
 | `TELEMETRY_RETENTION_DAYS` | `90` | Телеметр, сэрэмжлүүлэг хадгалах хугацаа (SECURITY §6) |
 | `TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE` | `60` | Төхөөрөмж тутмын ingest хязгаар |
-| `DEVICE_STORE` | `memory` | Төхөөрөмж, телеметр, сэрэмжлүүлгийн хадгалалт: `memory` эсвэл `postgres` (PostgreSQL + TimescaleDB) |
-| `DATABASE_URL` | — | `DEVICE_STORE=postgres` үед заавал, `postgres://…`. Нууц: логлохгүй. Production-д loopback биш бол `sslmode=verify-full` |
+| `DEVICE_STORE` | `memory` | Төхөөрөмж, телеметр, сэрэмжлүүлэг, командын хадгалалт: `memory` эсвэл `postgres` (PostgreSQL + TimescaleDB). `postgres` бол `DATA_STORE=postgres` заавал (`devices.user_id` → `users`). Production-д `memory`-г татгалзана |
+| `DATABASE_URL` | — | `DATA_STORE` эсвэл `DEVICE_STORE` нь `postgres` үед заавал, `postgres://…`; хоёулаа нэг pool-оор. Нууц: логлохгүй. Production-д loopback биш бол `sslmode=verify-full` |
 | `DATABASE_POOL_MAX` | `10` | Холболтын pool |
 | `DB_MIGRATE_ON_START` | `1` (production: `0`) | Эхлэхдээ `sql/`-ийн migration-уудыг ажиллуулах. Production-д `pnpm --filter @obda/backend db:migrate` |
 | `MQTT_BRIDGE` | `none` | `mqtt` бол EMQX-ээс телеметр/event, командын ack/result уншиж, команд илгээнэ (`docs/specs/device-provisioning.md §4.1`) |
@@ -155,17 +161,22 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
   `test` үед үүснэ (тохируулаагүй/өөр утгатай бол татгалзана); `loadConfig` болон `createServices` хоёулаа
   production болон loopback биш host дээр (`ALLOW_DEV_SMS=1`-гүй бол) татгалзана.
 - `OutboxSmsSender` — тестэд кодыг санах ойд хадгална.
-- `adapters/memory.ts` — дахин эхлүүлэхэд өгөгдөл алдагдана; rate limit нэг процесс дотор л. Олон instance-д
-  Redis хэрэгтэй (PLAN §4.1).
+- `adapters/memory.ts` — дахин эхлүүлэхэд өгөгдөл алдагдана. Rate limiter нь `DATA_STORE=postgres` үед ч
+  процесс дотор хэвээр (OTP-ийн IP хаягийн түлхүүрийг DB-д хадгалахгүйн тулд); олон instance-д хуваалцсан
+  хязгаар (Redis, PLAN §4.1) хэрэгтэй. OTP оролдлогын тоолуур нь challenge-ийн мөрөнд DB дотор тул олон
+  instance дээр ч зөв.
 - `LocalDevCommandSigner` (`COMMAND_SIGNER=local-dev`) — командын гарын үсгийн түлхүүрийг процессын санах ойд
   барина (SECURITY §4 KMS/HSM шаарддаг тул production-д татгалзана). Хөгжүүлэлтийн түлхүүр:
   `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out dev-command-key.pem` (репод бүү хийгээрэй).
   Эхлэхдээ public key-ийн `signerKeyId`-г логлоно; public key-г dev төхөөрөмжид pin хийнэ.
+- Migration `004_core_stores` нь `devices.user_id → users` гадаад түлхүүр нэмнэ. Өмнө нь `DEVICE_STORE=postgres`,
+  `DATA_STORE=memory`-оор ажилласан dev DB-д in-memory хэрэглэгчтэй холбосон төхөөрөмж үлдсэн бол migration
+  бүхэлдээ (transaction) татгалзана: тэр dev DB-г шинээр үүсгэх эсвэл төхөөрөмжүүдийг unbind хийнэ.
 - `SERVER_SECRET` өгөөгүй үед санамсаргүй түлхүүр — дахин эхлүүлэхэд бүх session хүчингүй болно.
 
 ## Дараагийн алхам (эзэмшигчийн шийдвэрийн дараа)
 
 1. SMS үйлчилгээ үзүүлэгчийн адаптер (`SmsSender`, `productionReady: true`).
-2. PostgreSQL адаптер (`ports/repositories.ts`-ийг хэрэгжүүлнэ; `prisma/schema.prisma` төлөвлөгөө),
-   хуучирсан OTP/token-ийг цэвэрлэх ажил, Redis rate limiter.
+2. Хугацаа нь дууссан token, цуцлагдсан session, tombstone-ийг цэвэрлэх ажил (OTP challenge-ийг retention
+   ажил 1 хоногийн дараа устгадаг), Redis rate limiter.
 3. Өгөгдөл хадгалах хугацаа (tombstone, цуцлагдсан session, лог) — бодлогын дагуу цэвэрлэгээ.

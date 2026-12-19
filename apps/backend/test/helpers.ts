@@ -51,7 +51,10 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
 
 export function createTestApp(
   overrides: Record<string, string> = {},
-  options: Pick<CreateServicesOptions, "deviceStores" | "commandSigner" | "mqttTransport"> = {},
+  options: Pick<
+    CreateServicesOptions,
+    "dataStores" | "deviceStores" | "commandSigner" | "mqttTransport"
+  > = {},
 ): TestApp {
   const config = testConfig(overrides);
   const clock = new ManualClock();
@@ -71,6 +74,11 @@ export function createTestApp(
 }
 
 export const PHONE_A = "+97699112233";
+/** A Mongolian mobile number no other test uses (tests on a shared database must not share accounts). */
+export function randomPhone(): string {
+  const digits = crypto.getRandomValues(new Uint32Array(1))[0]! % 10_000_000;
+  return `+9769${digits.toString().padStart(7, "0")}`;
+}
 export const PHONE_B = "+97688001122";
 export const IP_A = "203.0.113.10";
 

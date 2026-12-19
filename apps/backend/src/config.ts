@@ -61,9 +61,14 @@ export interface DevicePolicy {
 }
 
 export type DeviceStoreName = "memory" | "postgres";
+/** Storage of users, login codes, sessions, records and share links. */
+export type DataStoreName = "memory" | "postgres";
 
 export interface DatabaseConfig {
-  /** postgres:// URL. Secret (may hold a password): never logged, error messages name the variable only. */
+  /**
+   * postgres:// URL, set when DATA_STORE or DEVICE_STORE is postgres (one pool serves both). Secret (may hold
+   * a password): never logged, error messages name the variable only.
+   */
   url: string | null;
   poolMax: number;
   /** Apply missing migrations (apps/backend/sql/) at startup. Default on, except in production. */
@@ -157,8 +162,9 @@ export interface AppConfig {
   smsProvider: SmsProviderName;
   /** ALLOW_DEV_SMS=1: lets a dev SMS sender run on a non-loopback HOST (never in production). */
   allowDevSms: boolean;
-  dataStore: "memory";
-  /** Storage of devices, telemetry and alerts (the other data follows DATA_STORE). */
+  /** Users, login codes, sessions and tokens, records, share links. The rate limiter is always in memory. */
+  dataStore: DataStoreName;
+  /** Storage of devices, telemetry, alerts and commands. postgres needs DATA_STORE=postgres too. */
   deviceStore: DeviceStoreName;
   database: DatabaseConfig;
   mqtt: MqttBridgeConfig;
@@ -267,7 +273,7 @@ const envSchema = z.object({
   SERVER_SECRET: z.string().optional(),
   SMS_PROVIDER: z.string().optional(),
   ALLOW_DEV_SMS: z.enum(["0", "1"], "must be 0 or 1").default("0"),
-  DATA_STORE: z.string().default("memory"),
+  DATA_STORE: z.enum(["memory", "postgres"], "must be memory or postgres").default("memory"),
   OTP_TTL_SECONDS: seconds(d.otpTtlMs, MINUTE, 15 * MINUTE),
   OTP_MAX_ATTEMPTS: count(d.otpMaxAttempts, 1, 10),
   OTP_RESEND_COOLDOWN_SECONDS: seconds(d.otpResendCooldownMs, 10 * SECOND, 10 * MINUTE),
@@ -361,7 +367,7 @@ export function isLoopbackHost(host: string): boolean {
 /**
  * Parses and checks the environment. Error messages name variables, never their values.
  * Production refuses to start until the owner decisions it depends on are made:
- * a real SMS provider and a persistent data store.
+ * a real SMS provider and persistent (PostgreSQL) data and device stores.
  */
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): AppConfig {
   const parsed = envSchema.safeParse(env);
@@ -400,10 +406,17 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     );
   }
 
-  if (e.DATA_STORE !== "memory") {
-    problems.push("DATA_STORE: only 'memory' exists (the PostgreSQL adapter waits for the hosting decision)");
-  } else if (production) {
+  if (production && e.DATA_STORE === "memory") {
     problems.push("DATA_STORE: the in-memory store loses all data on restart and is refused in production");
+  }
+  if (production && e.DEVICE_STORE === "memory") {
+    problems.push(
+      "DEVICE_STORE: the in-memory store loses device bindings, telemetry, commands and the command counter " +
+        "on restart and is refused in production",
+    );
+  }
+  if (e.DEVICE_STORE === "postgres" && e.DATA_STORE !== "postgres") {
+    problems.push("DEVICE_STORE: postgres needs DATA_STORE=postgres too (devices.user_id references users)");
   }
 
   if (e.SHARE_LINK_DEFAULT_TTL_SECONDS > e.SHARE_LINK_MAX_TTL_SECONDS) {
@@ -439,12 +452,13 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     problems.push("COMMAND_SIGNER_KEY_FILE: only used with COMMAND_SIGNER=local-dev");
   }
 
-  // --- device storage (PostgreSQL / TimescaleDB) ---
+  // --- PostgreSQL / TimescaleDB (DATA_STORE, DEVICE_STORE) ---
   const databaseUrl = e.DATABASE_URL?.trim() ? e.DATABASE_URL.trim() : null;
-  if (e.DEVICE_STORE === "postgres") {
+  const usesPostgres = e.DATA_STORE === "postgres" || e.DEVICE_STORE === "postgres";
+  if (usesPostgres) {
     const url = databaseUrl === null ? null : parseUrl(databaseUrl);
     if (databaseUrl === null) {
-      problems.push("DATABASE_URL: required when DEVICE_STORE=postgres");
+      problems.push("DATABASE_URL: required when DATA_STORE or DEVICE_STORE is postgres");
     } else if (url === null || !POSTGRES_PROTOCOLS.includes(url.protocol)) {
       problems.push("DATABASE_URL: must be a postgres:// URL");
     } else if (
@@ -501,10 +515,10 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     serverSecretEphemeral,
     smsProvider: smsProvider as SmsProviderName,
     allowDevSms: !production && e.ALLOW_DEV_SMS === "1",
-    dataStore: "memory",
+    dataStore: e.DATA_STORE,
     deviceStore: e.DEVICE_STORE,
     database: {
-      url: e.DEVICE_STORE === "postgres" ? databaseUrl : null,
+      url: usesPostgres ? databaseUrl : null,
       poolMax: e.DATABASE_POOL_MAX,
       migrateOnStart: (e.DB_MIGRATE_ON_START ?? (production ? "0" : "1")) === "1",
     },

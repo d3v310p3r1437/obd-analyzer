@@ -8,9 +8,9 @@ export function createScheduler(config: JobsConfig, services: Pick<AppServices, 
   return config.scheduler === "interval" ? new IntervalScheduler(services.logger) : new NoopScheduler();
 }
 
-/** The periodic jobs of the telematics backend (P3-06) and the command service (P4-01). */
+/** The periodic jobs of the telematics backend (P3-06), the command service (P4-01) and login retention. */
 export function deviceJobs(
-  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "logger">,
+  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "otp" | "logger">,
   config: JobsConfig,
   bridge: MqttBridge | null,
 ): Job[] {
@@ -31,6 +31,7 @@ export function deviceJobs(
       run: async () => {
         await services.telemetry.purgeExpired();
         await services.commands.purgeExpired();
+        await services.otp.purgeStale();
       },
     },
     {

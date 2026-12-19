@@ -146,9 +146,34 @@ describe("configuration", () => {
     ).toBe(true);
   });
 
+  it("DATA_STORE=postgres: one URL for both stores; postgres devices need postgres users", () => {
+    const has = (env: Record<string, string>, name: string) => problems(env).some((p) => p.startsWith(name));
+    const url = "postgres://obda:pw@127.0.0.1:5432/obda";
+    expect(has({ NODE_ENV: "development", DATA_STORE: "postgres" }, "DATABASE_URL")).toBe(true);
+    expect(has({ NODE_ENV: "development", DATA_STORE: "mongo" }, "DATA_STORE")).toBe(true);
+    const data = loadConfig({ NODE_ENV: "development", DATA_STORE: "postgres", DATABASE_URL: url });
+    expect(data.dataStore).toBe("postgres");
+    expect(data.deviceStore).toBe("memory");
+    expect(data.database.url).toBe(url);
+    expect(loadConfig({ NODE_ENV: "development" }).database.url).toBeNull();
+    // devices.user_id references users: PostgreSQL devices with in-memory users are refused.
+    expect(
+      has({ NODE_ENV: "development", DEVICE_STORE: "postgres", DATABASE_URL: url }, "DEVICE_STORE"),
+    ).toBe(true);
+
+    // Production: both stores persistent, TLS verified (part 2's rule, unchanged).
+    const prod = { ...PROD, DATA_STORE: "postgres", DEVICE_STORE: "postgres" };
+    const remote = "postgres://obda:hunter2-secret@db.example.mn:5432/obda";
+    expect(has({ ...prod, DATABASE_URL: remote }, "DATABASE_URL")).toBe(true);
+    const ok = problems({ ...prod, DATABASE_URL: `${remote}?sslmode=verify-full` });
+    expect(ok.filter((p) => /^(DATA_STORE|DEVICE_STORE|DATABASE_URL)/.test(p))).toEqual([]);
+    expect(has({ ...PROD, DATA_STORE: "postgres", DATABASE_URL: url }, "DEVICE_STORE")).toBe(true);
+    expect(has({ ...PROD, DEVICE_STORE: "memory" }, "DEVICE_STORE")).toBe(true);
+  });
+
   it("DEVICE_STORE=postgres needs a postgres URL; production needs verified TLS to it", () => {
     const has = (env: Record<string, string>, name: string) => problems(env).some((p) => p.startsWith(name));
-    const pg = { NODE_ENV: "development", DEVICE_STORE: "postgres" };
+    const pg = { NODE_ENV: "development", DATA_STORE: "postgres", DEVICE_STORE: "postgres" };
     expect(has(pg, "DATABASE_URL")).toBe(true);
     expect(has({ ...pg, DATABASE_URL: "mysql://db/obda" }, "DATABASE_URL")).toBe(true);
     expect(has({ ...pg, DATABASE_URL: "not a url" }, "DATABASE_URL")).toBe(true);
@@ -157,7 +182,7 @@ describe("configuration", () => {
     expect(ok.database.url).toBe("postgres://obda:pw@127.0.0.1:5432/obda");
     expect(has({ ...pg, DEVICE_STORE: "mongo" }, "DEVICE_STORE")).toBe(true);
 
-    const prod = { ...PROD, DEVICE_STORE: "postgres" };
+    const prod = { ...PROD, DATA_STORE: "postgres", DEVICE_STORE: "postgres" };
     const secretUrl = "postgres://obda:hunter2-secret@db.example.mn:5432/obda";
     expect(has({ ...prod, DATABASE_URL: secretUrl }, "DATABASE_URL")).toBe(true);
     expect(has({ ...prod, DATABASE_URL: `${secretUrl}?sslmode=require` }, "DATABASE_URL")).toBe(true);
@@ -202,6 +227,11 @@ describe("configuration", () => {
       ),
     ).toBe(false);
     expect(has({ ...dev, MQTT_CLIENT_ID: "bad id!" }, "MQTT_CLIENT_ID")).toBe(true);
+  });
+
+  it("the composition root refuses DATA_STORE=postgres without PostgreSQL data stores", () => {
+    const config = { ...testConfig(), dataStore: "postgres" as const };
+    expect(() => createServices(config, { sms: new OutboxSmsSender() })).toThrow(/DATA_STORE=postgres/);
   });
 
   it("the composition root refuses DEVICE_STORE=postgres without PostgreSQL stores", () => {

@@ -1,7 +1,7 @@
-// PLANNED schema — documentation only. Prisma is NOT a dependency yet and nothing generates or migrates
-// from this file. The PostgreSQL adapter (implementing src/ports/repositories.ts) waits for the owner's
-// cloud-location decision (docs/OWNER-ACTIONS.md §6). Until then the in-memory adapters are used and
-// production refuses to start.
+// EARLIER PLAN — documentation only, kept for reference. Prisma is NOT a dependency and nothing generates
+// or migrates from this file. The schema that is used is the SQL in apps/backend/sql/ (applied by
+// src/adapters/postgres/migrations.ts; core data: 004_core_stores.sql, adapters: src/adapters/postgres/core.ts).
+// Where the two differ, sql/ wins.
 //
 // Rules mirrored from the in-memory adapters:
 // - No plain phone numbers, OTP codes, tokens or full VINs are stored: only keyed HMAC-SHA256 hashes

@@ -1,6 +1,7 @@
 import type { LlmClient } from "@obda/diag-ai";
 import { AnthropicLlm } from "@obda/diag-ai/anthropic";
 import { createMemoryRepositories } from "./adapters/memory.js";
+import type { DataStores } from "./adapters/postgres/core.js";
 import { AiService } from "./ai/ai-service.js";
 import { createAlertNotifier } from "./adapters/alert-notifier.js";
 import { createCertificateIssuer } from "./adapters/certificate-issuer.js";
@@ -57,6 +58,11 @@ export interface CreateServicesOptions {
   logger?: Logger;
   /** Storage adapters. Default: in-memory (development and tests only). */
   repositories?: Repositories;
+  /**
+   * User, login, session, record and share-link stores replacing those of `repositories` (DATA_STORE=postgres;
+   * main.ts opens the pool and passes `createPgDataStores`). The rate limiter stays the in-memory one.
+   */
+  dataStores?: DataStores;
   /** SMS sender. Default: the one named by `config.smsProvider`. */
   sms?: SmsSender;
   /** DTC knowledge base (raw YAML entries, validated here). Default: empty (main.ts loads the real one). */
@@ -111,8 +117,13 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
   const keys = deriveServerKeys(config.serverSecret);
   const repos: Repositories = {
     ...(options.repositories ?? createMemoryRepositories(clock)),
+    ...options.dataStores,
     ...options.deviceStores,
   };
+  if (config.dataStore === "postgres" && options.dataStores === undefined) {
+    // Never fall back to memory silently: the operator asked for persistent accounts and sessions.
+    throw new Error("DATA_STORE=postgres but no PostgreSQL data stores were given");
+  }
   if (
     config.deviceStore === "postgres" &&
     (options.deviceStores?.commands === undefined || options.deviceStores.commandAudit === undefined)
