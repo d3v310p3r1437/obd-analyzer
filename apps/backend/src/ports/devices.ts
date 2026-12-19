@@ -1,8 +1,9 @@
 /**
  * Ports for T2 telematics devices (PLAN §5.2, §6.6): the device registry, telemetry storage, alerts, the
  * certificate authority that signs per-device mTLS certificates, and alert delivery. The in-memory adapters
- * (src/adapters/memory-devices.ts) implement the storage ports for tests and local development; production
- * adapters (PostgreSQL, TimescaleDB, a real CA, push/SMS) wait for owner decisions (docs/OWNER-ACTIONS.md).
+ * (src/adapters/memory-devices.ts) implement the storage ports for tests and local development; the
+ * PostgreSQL/TimescaleDB adapters (src/adapters/postgres/) for DEVICE_STORE=postgres. A real CA and push/SMS
+ * wait for owner decisions (docs/OWNER-ACTIONS.md).
  */
 
 /** Device power states, as in PLAN §5.2 and firmware/components/power (`obda_power_state_t`). */

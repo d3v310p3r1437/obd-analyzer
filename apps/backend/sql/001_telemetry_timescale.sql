@@ -1,9 +1,11 @@
 CREATE EXTENSION IF NOT EXISTS timescaledb;
 
+CREATE SEQUENCE IF NOT EXISTS device_telemetry_seq;
+
 CREATE TABLE IF NOT EXISTS device_telemetry (
   device_id text NOT NULL,
   binding_id uuid NOT NULL,
-  seq bigint GENERATED ALWAYS AS IDENTITY,
+  seq bigint NOT NULL DEFAULT nextval('device_telemetry_seq'),
   ts timestamptz NOT NULL,
   received_at timestamptz NOT NULL,
   power_state text NOT NULL CHECK (power_state IN ('DRIVING', 'STANDBY', 'SLEEP', 'LOW_BATT', 'CUTOFF')),
@@ -24,22 +26,22 @@ SELECT create_hypertable('device_telemetry', 'ts', chunk_time_interval => INTERV
 CREATE INDEX IF NOT EXISTS device_telemetry_latest
   ON device_telemetry (device_id, binding_id, ts DESC, seq DESC);
 
-SELECT add_retention_policy('device_telemetry', INTERVAL '90 days', if_not_exists => TRUE);
-
 CREATE TABLE IF NOT EXISTS device_alerts (
   id uuid PRIMARY KEY,
+  seq bigint GENERATED ALWAYS AS IDENTITY,
   device_id text NOT NULL,
   binding_id uuid NOT NULL,
   user_id uuid NOT NULL,
   vehicle_id uuid NOT NULL,
-  type text NOT NULL,
+  type text NOT NULL CHECK (type IN ('battery_low', 'battery_cutoff', 'battery_disconnected',
+    'motion_while_parked', 'new_dtc', 'overheat', 'device_offline')),
   severity text NOT NULL CHECK (severity IN ('info', 'warning', 'critical')),
   at timestamptz NOT NULL,
   created_at timestamptz NOT NULL,
   details jsonb NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS device_alerts_binding ON device_alerts (device_id, binding_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS device_alerts_binding ON device_alerts (device_id, binding_id, seq DESC);
 CREATE INDEX IF NOT EXISTS device_alerts_created ON device_alerts (created_at);
 
 CREATE TABLE IF NOT EXISTS device_alert_state (

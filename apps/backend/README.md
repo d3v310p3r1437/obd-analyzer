@@ -124,6 +124,18 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `ALERT_NOTIFIER` | `log` | Зөвхөн alert id/төрөл/ноцтой байдлыг логлоно; push/SMS — *эзэмшигчийн шийдвэр* |
 | `TELEMETRY_RETENTION_DAYS` | `90` | Телеметр, сэрэмжлүүлэг хадгалах хугацаа (SECURITY §6) |
 | `TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE` | `60` | Төхөөрөмж тутмын ingest хязгаар |
+| `DEVICE_STORE` | `memory` | Төхөөрөмж, телеметр, сэрэмжлүүлгийн хадгалалт: `memory` эсвэл `postgres` (PostgreSQL + TimescaleDB) |
+| `DATABASE_URL` | — | `DEVICE_STORE=postgres` үед заавал, `postgres://…`. Нууц: логлохгүй. Production-д loopback биш бол `sslmode=verify-full` |
+| `DATABASE_POOL_MAX` | `10` | Холболтын pool |
+| `DB_MIGRATE_ON_START` | `1` (production: `0`) | Эхлэхдээ `sql/`-ийн migration-уудыг ажиллуулах. Production-д `pnpm --filter @obda/backend db:migrate` |
+| `MQTT_BRIDGE` | `none` | `mqtt` бол EMQX-ээс телеметр/event уншина (`docs/specs/device-provisioning.md §4.1`) |
+| `MQTT_URL` | — | `mqtts://host:port`; `mqtt://` зөвхөн loopback брокер, production-д хориотой. Нэр/нууц үг URL-д байж болохгүй |
+| `MQTT_CA_FILE` / `MQTT_CERT_FILE` / `MQTT_KEY_FILE` | — | PEM файлын зам: брокерын CA (production-д заавал), backend-ийн клиент сертификат ба түлхүүр (mTLS, `mqtts://` үед заавал) |
+| `MQTT_CLIENT_ID` | `obda-backend-bridge-<санамсаргүй>` | |
+| `MQTT_MAX_IN_FLIGHT` | `64` | Нэг зэрэг ingest хийх мессеж; илүүг хаяж тоолно |
+| `SCHEDULER` | `interval` (тест: `none`) | Үечилсэн ажлууд: offline шалгалт, retention. Олон instance бол нэгээс бусдад нь `none` |
+| `OFFLINE_SWEEP_INTERVAL_SECONDS` | `300` | `device_offline` шалгалтын давтамж (60…3600) |
+| `RETENTION_PURGE_INTERVAL_SECONDS` | `86400` | Хуучин телеметр/сэрэмжлүүлэг устгах давтамж (3600…604800) |
 
 Тохиргооны алдааны мессеж хувьсагчийн нэрийг л заана, утгыг хэзээ ч хэвлэхгүй.
 

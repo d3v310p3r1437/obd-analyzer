@@ -23,6 +23,17 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U obda" --health-interval 5s --health-timeout 5s --health-retries 10
+      # PostgreSQL + TimescaleDB (public image) for the device/telemetry store tests (apps/backend).
+      timescale:
+        image: timescale/timescaledb:latest-pg16
+        env:
+          POSTGRES_USER: obda
+          POSTGRES_PASSWORD: obda-ci-only
+          POSTGRES_DB: obda
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U obda" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -54,6 +65,7 @@ jobs:
           OBDSIM_WS_PORT: "35080"
           OBDSIM_ENGINE_OFF_WS_PORT: "35082"
           OBDA_PG_URL: postgres://obda:obda-ci-only@127.0.0.1:5432/obda
+          OBDA_TIMESCALE_URL: postgres://obda:obda-ci-only@127.0.0.1:5433/obda
       - name: Mobile app bundles with Metro
         run: pnpm --filter @obda/mobile bundle:check
         env:

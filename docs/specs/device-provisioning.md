@@ -1,8 +1,9 @@
 # Төхөөрөмж бүртгэх, холбох, телеметр — v1 (САНАЛ)
 
 > **Статус: САНАЛ** (P3-06, `SECURITY-REVIEW` хүлээгдэж буй). Backend-ийн хэсэг (`apps/backend/src/devices/`,
-> `telemetry/`, `alerts/`) энэ баримтын дагуу хийгдсэн. EMQX брокер, CA, MQTT bridge хараахан байхгүй —
-> доорх EMQX тохиргоо нь хэрэгжүүлэхээс өмнө хянах санал. Topic-ууд нь `command-protocol.md §4`-тэй ижил
+> `telemetry/`, `alerts/`, MQTT bridge, PostgreSQL/TimescaleDB адаптер, үечилсэн ажлууд) энэ баримтын дагуу
+> хийгдсэн. EMQX брокер, CA хараахан байршаагүй — EMQX тохиргоо (`deploy/emqx/`) нь хэрэгжүүлэхээс өмнө хянах
+> жишээ. Topic-ууд нь `command-protocol.md §4`-тэй ижил
 > (`v1/dev/{device_id}/...`); шинэ topic нэмээгүй.
 
 ## 1. Нэр томьёо
@@ -61,51 +62,40 @@ service-ийн ажил (P4). Бүртгэлээ устгахад бүх төх�
 
 ## 4. EMQX: mTLS ба ACL (санал)
 
-```hocon
-listeners.ssl.default {
-  bind = "0.0.0.0:8883"
-  ssl_options {
-    cacertfile = "/etc/emqx/certs/device-ca-chain.pem"   # зөвхөн төхөөрөмжийн CA
-    certfile   = "/etc/emqx/certs/broker.pem"
-    keyfile    = "/etc/emqx/certs/broker.key"
-    verify = verify_peer
-    fail_if_no_peer_cert = true
-    versions = ["tlsv1.3", "tlsv1.2"]
-    enable_crl_check = true                             # revoke хийсэн сертификатыг татгалзана
-  }
-}
-mqtt {
-  peer_cert_as_username = cn
-  peer_cert_as_clientid = cn
-}
-```
+Жишээ тохиргоо (байршуулаагүй, бодит брокер дээр шалгаагүй): `deploy/emqx/emqx.example.hocon`,
+`deploy/emqx/acl.example.conf`.
 
-- Нэвтрэлт = клиент сертификат. Нууц үг ашиглахгүй; anonymous хаалттай.
-- `clientid = username = CN = device_id` тул төхөөрөмж өөр ID-аар холбогдож чадахгүй.
-
-ACL (`acl.conf`, эхний таарсан дүрэм үйлчилнэ):
-
-```erlang
-%% Backend bridge: тусдаа сертификат (CN = obda-backend-bridge), төхөөрөмжийн CA-аас биш service CA-аас.
-{allow, {username, "obda-backend-bridge"}, subscribe,
-  ["$share/obda/v1/dev/+/ack", "$share/obda/v1/dev/+/result", "$share/obda/v1/dev/+/state",
-   "$share/obda/v1/dev/+/telemetry", "$share/obda/v1/dev/+/event"]}.
-{allow, {username, "obda-backend-bridge"}, publish, ["v1/dev/+/cmd", "v1/dev/+/admin"]}.
-%% Төхөөрөмж: зөвхөн өөрийн device_id дээр.
-{allow, all, publish,
-  ["v1/dev/${clientid}/ack", "v1/dev/${clientid}/result", "v1/dev/${clientid}/state",
-   "v1/dev/${clientid}/telemetry", "v1/dev/${clientid}/event"]}.
-{allow, all, subscribe, ["v1/dev/${clientid}/cmd", "v1/dev/${clientid}/admin"]}.
-{deny, all}.
-```
-
-- Төхөөрөмж `cmd`/`admin`-д publish хийж, бусдын topic-д subscribe хийж чадахгүй; wildcard subscribe хориотой.
-- Bridge нь `device_id`-г **topic-оос** (EMQX ACL сертификаттай уясан) авна, payload-оос хэзээ ч авахгүй.
+- Хоёр TLS listener, өөр юу ч үгүй (tcp/ws хаалттай):
+  - **8883 (нийтийн):** төхөөрөмж. Зөвхөн **төхөөрөмжийн CA**-ийн клиент сертификат; `verify_peer`,
+    `fail_if_no_peer_cert`, CRL шалгалт. `peer_cert_as_username = cn`, `peer_cert_as_clientid = cn` тул
+    `clientid = username = CN = device_id` — төхөөрөмж өөр ID-аар холбогдож чадахгүй. Wildcard ба shared
+    subscription хаалттай, `max_packet_size` 4 KB.
+  - **8884 (зөвхөн дотоод сүлжээ):** backend bridge. Тусдаа **service CA**-ийн сертификат (CN =
+    `obda-backend-bridge` → username); client id нь backend-ийн өөрийнх (`MQTT_CLIENT_ID`), тиймээс хэд хэдэн
+    instance зэрэг холбогдоно.
+- Нэвтрэлт = TLS handshake дахь клиент сертификат. Нууц үг ашиглахгүй.
+- ACL (эхний таарсан дүрэм, таараагүй бол татгалзаж салгана): bridge зөвхөн дотоод сүлжээний хаягаас
+  `$share/obda/v1/dev/+/{telemetry,event,ack,result,state}`-д subscribe, `v1/dev/+/{cmd,admin}`-д publish хийнэ;
+  энэ нэрээр өөр юу ч үгүй, дотоод сүлжээнээс өөр юу ч үгүй. Төхөөрөмж зөвхөн `v1/dev/${clientid}/...` дээр
+  (publish: ack/result/state/telemetry/event; subscribe: cmd/admin).
 - Retired/suspended төхөөрөмж: сертификат revoke (CRL) + backend ingest `inactive` гэж татгалзана; идэвхтэй
-  session-ийг EMQX REST API-аар салгах нь bridge-ийн ажил.
-- Bridge-ийн хоёрдогч хамгаалалт: төхөөрөмж тутам минутад 60 мессеж (`TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE`),
-  payload ≤ 2 KiB. EMQX талд ч гэсэн `max_packet_size` болон rate limit тохируулна.
-- Хоёр ба түүнээс олон EMQX/backend instance үед shared subscription (`$share/obda/...`) ашиглана.
+  session-ийг EMQX REST API-аар салгах нь дараагийн алхам.
+- Хоёр ба түүнээс олон backend instance: shared subscription (`$share/obda/...`) мессежийг хуваана.
+
+### 4.1. Backend MQTT bridge (`apps/backend/src/telemetry/mqtt-bridge.ts`)
+
+- `MqttTransport` порт; адаптер `MqttJsTransport` (MQTT.js, MQTT 5, `rejectUnauthorized` үргэлж асаалттай,
+  backend-ийн клиент сертификат + түлхүүр + брокерын CA). Анхдагч `MQTT_BRIDGE=none` — брокер руу огт холбогдохгүй.
+- Subscribe: `$share/obda/v1/dev/+/telemetry` (QoS 0), `$share/obda/v1/dev/+/event` (QoS 1).
+- **Итгэлцэл:** `device_id`-г зөвхөн topic-оос авна (EMQX ACL нь CN-тэй уясан). Bridge нь хоёрдогч хамгаалалт:
+  `^v1/dev/[A-Za-z0-9_-]{1,64}/(telemetry|event)$`-д таарахгүй topic-ийг хаяна; `TelemetryIngest` нь бүртгэлгүй
+  (`unknown_device`), идэвхгүй (`inactive`), эзэмшигчгүй (`unclaimed`) ID-г юу ч хадгалахаас өмнө татгалзана.
+  Payload-д ID-ийн түлхүүр байвал strict schema татгалзана.
+- Нэг зэрэг боловсруулах мессеж ≤ `MQTT_MAX_IN_FLIGHT` (64); илүүг хаяж `overloaded` гэж тоолно (queue-гүй).
+- Үр дүнг шалтгаанаар тоолж 5 минут тутам нэг мөр логлоно (ID, payload хэзээ ч үгүй); store-ийн алдааг
+  минутад нэгээс илүүгүй, зөвхөн алдааны нэрээр.
+- Production: `MQTT_BRIDGE=mqtt` бол `mqtts://` + `MQTT_CA_FILE` + `MQTT_CERT_FILE` + `MQTT_KEY_FILE` заавал,
+  үгүй бол эхлэхээс татгалзана. Dev: `mqtt://` зөвхөн loopback брокерт.
 
 ## 5. Payload (төхөөрөмж → сервер, JSON v1)
 
@@ -133,8 +123,11 @@ Command protocol-ийн адил snake_case; зөвхөн бүхэл тоо (fir
 эзэмшигч claim хийхээс өмнөх биш (өмнөх эзэмшигчийн buffer). Эзэмшигчгүй төхөөрөмжийн өгөгдлийг хадгалахгүй.
 Татгалзсан мессеж бүрийг логлохгүй — шалтгааныг (`IngestRejection`) bridge тоолно.
 
-Хадгалалт: `TelemetryStore` порт (одоо in-memory). TimescaleDB-ийн schema: `apps/backend/sql/001_telemetry_timescale.sql`
-(hypertable `device_telemetry`, 1 өдрийн chunk, 90 хоногийн retention).
+Хадгалалт: `TelemetryStore` порт. Анхдагч in-memory (`DEVICE_STORE=memory`); `DEVICE_STORE=postgres` +
+`DATABASE_URL` үед PostgreSQL/TimescaleDB адаптер (`apps/backend/src/adapters/postgres/`). Migration:
+`apps/backend/sql/001_telemetry_timescale.sql` (hypertable `device_telemetry`, 1 өдрийн chunk; DB-ийн retention
+policy-гүй — `TELEMETRY_RETENTION_DAYS`-ийн дагуу retention job устгана), `002_devices.sql` (төхөөрөмжийн бүртгэл).
+Бүх query параметртэй; telemetry/alert query бүр `(device_id, binding_id)`-аар шүүнэ.
 
 ## 6. Сэрэмжлүүлэг (alerts)
 
@@ -154,8 +147,10 @@ Command protocol-ийн адил snake_case; зөвхөн бүхэл тоо (fir
 - Хуучин (buffer-ээс ирсэн) дээжийг хадгална, гэхдээ дүрмээр шалгахгүй.
 - Сэрэмжлүүлэгт байршил оруулахгүй. `AlertNotifier` порт; анхдагч `log` нь зөвхөн alert id, төрөл, ноцтой
   байдлыг логлоно. Push (FCM/APNs) ба SMS — эзэмшигчийн шийдвэр.
-- `device_offline` шалгалт (`AlertService.sweepOffline`) болон retention (`TelemetryService.purgeExpired`) нь
-  үечилсэн ажил — scheduler (BullMQ) hosting-ийн шийдвэртэй хамт.
+- `device_offline` шалгалт (`AlertService.sweepOffline`, 5 мин тутам) болон retention
+  (`TelemetryService.purgeExpired`, өдөрт нэг, эхлэхэд 1 минутын дараа) нь `Scheduler` портоор явна: анхдагч
+  `SCHEDULER=interval` (процесс дотор, давхцахгүй); тестэд `none`. Олон instance үед нэгээс бусдад нь
+  `SCHEDULER=none` (эсвэл дараа нь BullMQ).
 
 ## 7. Нээлттэй асуудал
 
@@ -163,3 +158,5 @@ Command protocol-ийн адил snake_case; зөвхөн бүхэл тоо (fir
 2. SLEEP үеийн heartbeat интервал (P3-03) — `offlineSleepMs`-ийг үүнтэй тааруулна.
 3. Телеметрийн бүрэн экспорт (`GET /v1/me/export`-д одоогоор зөвхөн төхөөрөмжийн жагсаалт орно).
 4. Төхөөрөмжийн SIM (ICCID, дугаар) — SMS нөөц сувагт хэрэгтэй; хадгалах бол hash + маск, логд хэзээ ч үгүй.
+5. Retired/suspended төхөөрөмжийн идэвхтэй MQTT session-ийг EMQX REST API-аар салгах (API-ийн нэвтрэлт).
+6. Хэрэглэгчийн хүснэгтүүд (`DATA_STORE`) PostgreSQL-д шилжихэд `devices.user_id`-д foreign key нэмэх.

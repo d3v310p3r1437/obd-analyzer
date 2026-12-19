@@ -1,22 +1,24 @@
 /**
- * Planned TimescaleDB schema for telemetry and alerts (PLAN §4.1, §7 `TelemetryPoint` hypertable) —
- * documentation until hosting is decided (docs/OWNER-ACTIONS.md): nothing runs it yet, and the
- * TimescaleDB adapter of `TelemetryStore`/`AlertStore` (src/ports/devices.ts) is still to be written.
- * Same text as `sql/001_telemetry_timescale.sql`; a test keeps them equal.
+ * TimescaleDB schema for telemetry and alerts (PLAN §4.1, §7 `TelemetryPoint` hypertable): migration
+ * `001_telemetry_timescale`, run by src/adapters/postgres/migrations.ts when DEVICE_STORE=postgres. Same text
+ * as `sql/001_telemetry_timescale.sql`; a test keeps them equal.
  *
- * Notes for the adapter:
+ * Notes:
  * - Every query filters by (device_id, binding_id): telemetry of an earlier owner is never readable.
  * - Paging is keyset on (ts, seq), never OFFSET. Values are always bound parameters.
- * - The retention policy below mirrors TELEMETRY_RETENTION_DAYS' default (90 days, SECURITY.md §6); if the
- *   owner changes it, change both. `TelemetryService.purgeExpired` also deletes alerts.
+ * - `seq` comes from a plain sequence (not an identity column) so the table can be a hypertable.
+ * - No TimescaleDB retention policy: the retention job (`TelemetryService.purgeExpired`, run by the
+ *   scheduler) deletes by TELEMETRY_RETENTION_DAYS, so the setting is the single source (SECURITY.md §6).
  * - Compression is left out on purpose: withdrawing location consent UPDATEs old rows.
  */
 export const TELEMETRY_TIMESCALE_SQL = `CREATE EXTENSION IF NOT EXISTS timescaledb;
 
+CREATE SEQUENCE IF NOT EXISTS device_telemetry_seq;
+
 CREATE TABLE IF NOT EXISTS device_telemetry (
   device_id text NOT NULL,
   binding_id uuid NOT NULL,
-  seq bigint GENERATED ALWAYS AS IDENTITY,
+  seq bigint NOT NULL DEFAULT nextval('device_telemetry_seq'),
   ts timestamptz NOT NULL,
   received_at timestamptz NOT NULL,
   power_state text NOT NULL CHECK (power_state IN ('DRIVING', 'STANDBY', 'SLEEP', 'LOW_BATT', 'CUTOFF')),
@@ -37,22 +39,22 @@ SELECT create_hypertable('device_telemetry', 'ts', chunk_time_interval => INTERV
 CREATE INDEX IF NOT EXISTS device_telemetry_latest
   ON device_telemetry (device_id, binding_id, ts DESC, seq DESC);
 
-SELECT add_retention_policy('device_telemetry', INTERVAL '90 days', if_not_exists => TRUE);
-
 CREATE TABLE IF NOT EXISTS device_alerts (
   id uuid PRIMARY KEY,
+  seq bigint GENERATED ALWAYS AS IDENTITY,
   device_id text NOT NULL,
   binding_id uuid NOT NULL,
   user_id uuid NOT NULL,
   vehicle_id uuid NOT NULL,
-  type text NOT NULL,
+  type text NOT NULL CHECK (type IN ('battery_low', 'battery_cutoff', 'battery_disconnected',
+    'motion_while_parked', 'new_dtc', 'overheat', 'device_offline')),
   severity text NOT NULL CHECK (severity IN ('info', 'warning', 'critical')),
   at timestamptz NOT NULL,
   created_at timestamptz NOT NULL,
   details jsonb NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS device_alerts_binding ON device_alerts (device_id, binding_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS device_alerts_binding ON device_alerts (device_id, binding_id, seq DESC);
 CREATE INDEX IF NOT EXISTS device_alerts_created ON device_alerts (created_at);
 
 CREATE TABLE IF NOT EXISTS device_alert_state (
