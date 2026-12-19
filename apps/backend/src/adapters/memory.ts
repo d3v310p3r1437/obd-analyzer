@@ -87,6 +87,17 @@ export class MemoryOtpChallengeRepository implements OtpChallengeRepository {
     this.byPhone.delete(phoneKey);
   }
 
+  async deleteCreatedBefore(cutoff: number): Promise<number> {
+    let deleted = 0;
+    for (const [phoneKey, ch] of this.byPhone) {
+      if (ch.createdAt < cutoff) {
+        this.byPhone.delete(phoneKey);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
   /** Test helper: everything that is stored, to assert that no plain code is kept. */
   dump(): OtpChallenge[] {
     return [...this.byPhone.values()].map(copy);
@@ -107,7 +118,10 @@ export class MemorySessionRepository implements SessionRepository {
   }
 
   async listSessions(userId: string): Promise<SessionRecord[]> {
-    return [...this.sessions.values()].filter((s) => s.userId === userId).map(copy);
+    return [...this.sessions.values()]
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map(copy);
   }
 
   async touchSession(id: string, at: number): Promise<void> {

@@ -4,8 +4,9 @@ import type { RecordKind, StoredRecord } from "./records.js";
 
 /**
  * Storage ports. The in-memory adapters (src/adapters/memory.ts) implement them for tests and local
- * development; the PostgreSQL adapter (prisma/schema.prisma) waits for the hosting decision
- * (docs/OWNER-ACTIONS.md §6). Every method that can race takes the expected state and is atomic.
+ * development, the PostgreSQL adapters (src/adapters/postgres/, DATA_STORE=postgres) for production; both
+ * pass the same contract tests (test/data-stores.test.ts). Every method that can race takes the expected
+ * state and is atomic.
  */
 
 export interface UserRecord {
@@ -44,6 +45,8 @@ export interface OtpChallengeRepository {
   /** Atomically removes the challenge if it is still `challengeId`; true only for the first caller. */
   consume(phoneKey: string, challengeId: string): Promise<boolean>;
   delete(phoneKey: string): Promise<void>;
+  /** Retention: deletes challenges created before `cutoff` (epoch ms); returns how many. */
+  deleteCreatedBefore(cutoff: number): Promise<number>;
 }
 
 export interface SessionRecord {

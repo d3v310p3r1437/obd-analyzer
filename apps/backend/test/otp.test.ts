@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createBackground } from "../src/jobs/background.js";
 import { IP_A, PHONE_A, PHONE_B, createTestApp, errorCode } from "./helpers.js";
 
 const MINUTE = 60_000;
@@ -189,6 +190,21 @@ describe("OTP verify", () => {
     expect(
       await errorCode(app.services.otp.verifyCode({ phone: "+97695556677", code: "123456", ip: IP_A })),
     ).toBe("401 invalid_code");
+  });
+
+  it("retention deletes abandoned challenges after a day, and the retention job runs it", async () => {
+    const app = createTestApp();
+    await app.services.otp.requestCode({ phone: PHONE_A, ip: IP_A });
+    app.clock.advance(23 * 60 * MINUTE);
+    await app.services.otp.requestCode({ phone: PHONE_B, ip: IP_A });
+    expect(await app.services.otp.purgeStale()).toBe(0);
+    app.clock.advance(2 * 60 * MINUTE);
+    const job = createBackground(app.services).jobs.find((j) => j.name === "retention-purge");
+    await job?.run();
+    expect(app.repos.otpChallenges.dump().map((c) => c.createdAt)).toEqual([
+      app.clock.now() - 2 * 60 * MINUTE,
+    ]);
+    expect(app.logger.entries.find((e) => e.message === "otp retention")?.fields).toEqual({ deleted: 1 });
   });
 
   it("limits verification attempts per IP", async () => {

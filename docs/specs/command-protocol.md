@@ -172,3 +172,73 @@ result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":"..."][,"reason":"CODE"]
 - Төхөөрөмжийн kid хүснэгтийг (§2) `v1/dev/{id}/admin`-аар серверийн гарын үсэгтэй синк хийх мессеж — тодорхойлогдоогүй. Түүнгүйгээр firmware командыг `DENIED UNKNOWN_KID` гэж хариулна.
 - `confirm`-ийг сервер дээр баталгаажуулах (step-up token) — одоо апп-ын тунхаглал.
 - Бодит KMS адаптер, production түлхүүрийн ёслол (key ceremony), хоёр түлхүүрээр эргүүлэх — `OWNER-ACTIONS.md`.
+
+## 8. MQTT ack/result — одоогийн хэрэгжүүлэлтийн баримт (2026-12-19, `SECURITY-REVIEW` хүлээгдэж буй)
+
+> **Тэмдэглэл.** Энэ хэсэг шинэ шаардлага биш: merge хийгдсэн backend (P4-01, `apps/backend/src/commands/schema.ts`,
+> `command-service.ts`, `telemetry/mqtt-bridge.ts`) болон firmware pipeline (P4-02,
+> `firmware/components/cmd/include/obda_cmd_pipeline.h`, `src/cmd_pipeline.c`) **яг одоо юу хийдгийг** бичсэн.
+> Хоёр тал зөрж байгаа (§8.3) — аль нь зөв болохыг эзэмшигч/хяналт шийднэ; энэ баримт кодыг өөрчлөөгүй.
+
+### 8.1 Backend (хүлээн авагч)
+Topic: `v1/dev/{device_id}/ack`, `v1/dev/{device_id}/result` (QoS1), `$share/obda/...`-аар захиална. `device_id`-г
+зөвхөн topic-оос авна (`^v1/dev/([A-Za-z0-9_-]{1,64})/(ack|result)$`), payload-аас хэзээ ч авахгүй.
+
+Урьдчилсан шалгалт (ack, result хоёуланд): payload ≤ 2048 байт (`too_large`) → төхөөрөмж тутам минутад ≤ 60
+хариу, тогтмол цонх (`rate_limited`) → UTF-8 JSON (`malformed`) → zod `strictObject` (илүү/дутуу түлхүүр бол `schema`).
+
+```
+ack:    {"cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","v":1}
+result: {"cmd":"<CODE>","cmd_id":"<uuid>","ctr":N[,"data":"<text>"][,"reason":"<CODE>"][,"replay":<bool>],"status":"<WORD>","v":1}
+```
+- `ctr`: 0…2³²−1 бүхэл тоо. `cmd`: §1-ийн 8 командын нэг. `status`: `OK`, `DENIED`, `PRECOND`, `UNSUPPORTED`, `BUSY`, `ERROR`.
+- `data`: мөр, `[0-9A-Za-z.,:+_-]{1,40}` (§3-ын SMS data). Зөвхөн `OK` үед задлана: STATUS `v12.6,L1,E0[,I1]` →
+  `batteryMv`, `locked`, `engineRunning`, `ignition`; LOCATE `47.9184,106.9177` → `latE7`, `lonE7` (байршлыг
+  зөвхөн байршлын зөвшөөрөлтэй үед хадгална). Задрахгүй data-г үл тооно (команд амжилттай хэвээр).
+- `reason`: `^[A-Z][A-Z0-9_]{0,31}$`; байхгүй бөгөөд `status` нь `OK` биш бол `status`-ын үг шалтгаан болно.
+- `replay`: зөвшөөрнө, гэхдээ ашиглахгүй (давтан result нь эцсийн төлөвтэй командад `duplicate` болно).
+- **Ack**: `(device_id, cmd_id)` команд байхгүй → `unknown_command`; `ctr` хадгалсантай таарахгүй → `mismatch`;
+  `queued`/`sent` → `acked`; `expired` → `late_ack` (өөрчлөхгүй); бусад → `duplicate`.
+- **Result**: тухайн төхөөрөмжийн *одоогийн* binding нь командын binding биш → `unknown_command`; `ctr` эсвэл `cmd`
+  таарахгүй → `mismatch`; эцсийн биш (эсвэл `failed PUBLISH_FAILED`, мөн `expired`) командыг `OK` → `succeeded`,
+  `DENIED`/`PRECOND`/`UNSUPPORTED`/`BUSY` → `rejected`, `ERROR` → `failed` болгож `completed_at` (ack ирээгүй бол
+  `acked_at`-г мөн) тавина; бусад → `duplicate`. Үр дүн бүр аудитад (`acked`, `completed`) бичигдэнэ.
+
+### 8.2 Firmware (илгээгч)
+Түлхүүрүүд цагаан толгойн дарааллаар, зайгүй, ≤ 640 байт, QoS1. `ts` = төхөөрөмжийн unix секунд, цаг нь
+итгэмжгүй (GNSS/NITZ/серверээс синк хийгдээгүй) бол `0`.
+```
+ack:    {"cmd_id":"<uuid>","ts":N,"v":1}
+result: {"cmd_id":"<uuid>"[,"data":{"<key>":<int|bool>,...}][,"reason":"<CODE>"],"status":"<WORD>","ts":N,"v":1}
+```
+- **Ack**: зөвхөн гарын үсэг, device, counter, хугацаа шалгагдсан шинэ команд, counter flash-д бичигдсэн, kid
+  мэдэгдэж байгаа ба цуцлагдаагүй үед, rate limit/interlock-оос **өмнө** нэг удаа. `EXPIRED`, `REPLAY`,
+  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `STORAGE`-д ack илгээхгүй (шууд result).
+- **Result**: `status` — §3-ын үгс. `data` — зөвхөн `OK` ба ≥ 1 талбартай үед, ≤ 8 талбар, түлхүүр
+  `[a-z0-9_]{1,32}` (давхардалгүй), утга нь ±(2⁵³−1) доторх бүхэл тоо эсвэл bool (жишээ түлхүүр header-т:
+  `vbat_mv`, `locked`, `engine`, `lat_e7`, `lon_e7`; executor-ийн эцсийн нэрс хараахан тогтоогдоогүй). `reason` —
+  зөвхөн `OK` биш ба код хоосон биш үед: interlock-ийн нэр (`SPEED_NOT_ZERO` г.м.), `EXPIRED`, `REPLAY`,
+  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `ROLE`, `RATE_LIMITED`, `STORAGE`, `EXEC_FAILED`, `EXEC_BUSY`,
+  `EXEC_UNSUPPORTED`.
+- Хариугүй: `FORMAT`, `BAD_SIGNATURE`, `SCHEMA`, дотоод алдаа (баталгаажаагүй мессеж).
+- Давхардал: `cmd_id` нь сүүлийн 64-ийн cache-д байвал хадгалсан `status`/`reason`-ийг **data-гүй** дахин
+  илгээнэ (`replay` тэмдэггүй); counter давтагдсан ба cache-д байхгүй бол `DENIED`/`REPLAY`.
+- Бусад тохиолдол: `DENIED`/`WRONG_DEVICE`, `DENIED`/`EXPIRED`, `ERROR`/`STORAGE`, `DENIED`/`UNKNOWN_KID`,
+  `DENIED`/`REVOKED`, эсвэл гүйцэтгэлийн үр дүн.
+
+### 8.3 Зөрүү — нээлттэй асуулт (кодыг өөрчлөөгүй)
+1. **Ack-ийн хэлбэр.** Backend `ctr` ба `"status":"RECEIVED"`-г шаардаж, бусад түлхүүрийг татгалзана; firmware
+   `ts` илгээж, `ctr`/`status` илгээдэггүй → одоогийн firmware-ийн ack бүр backend дээр `schema` болж хаягдана,
+   result нь ч мөн хаягддаг (2-р зүйл) тул команд `sent` хэвээр үлдэж `expired NO_ACK` болно.
+2. **Result-ийн `cmd`, `ctr`.** Backend шаарддаг (гарын үсэг зурсан утгатай тулгах, `mismatch`); firmware
+   илгээдэггүй → бүх result `schema` болж хаягдана. Firmware-д нэмэх үү (тулгалт хэвээр), эсвэл backend зөвхөн
+   `cmd_id` + topic-ийн device id-д найдах уу — аюулгүй байдлын шийдвэр.
+3. **`ts` талбар.** Firmware илгээдэг; backend-ийн `strictObject` зөвшөөрдөггүй. Хэрэгтэй бол (жишээ нь
+   аудит, хоцрол хэмжих) backend-д нэмэх, үгүй бол firmware-ээс хасах.
+4. **`data`-ийн төрөл.** Backend мөр (SMS-ийн `v12.6,L1,E0` хэлбэр) хүлээнэ; firmware `{key: int|bool}` объект
+   илгээнэ. Түлхүүрийн нэр, нэгжийг (`vbat_mv` ↔ `batteryMv`, `engine` ↔ `engineRunning`, `lat_e7` ↔ `latE7`)
+   нэг мөр тогтоох хэрэгтэй. Байршлыг зөвшөөрөлгүй үед хадгалахгүй дүрэм аль хэлбэрт ч хэвээр байх ёстой.
+5. **`replay` тэмдэг.** Backend зөвшөөрдөг, firmware илгээдэггүй (cache-аас дахин илгээсэн result-ийг ялгахгүй).
+   Backend аль ч тохиолдолд `duplicate` гэж үздэг тул нөлөөгүй; spec-ээс хасах эсвэл firmware-д нэмэх.
+6. Нийцтэй хэсэг: `cmd_id` (UUID), `status`-ын үгс, `reason`-ий хэлбэр (`^[A-Z][A-Z0-9_]{0,31}$`), `v: 1`,
+   хэмжээ (640 ≤ 2048), QoS1, ack-гүй шууд ирсэн result-ийг backend хүлээн авдаг.
