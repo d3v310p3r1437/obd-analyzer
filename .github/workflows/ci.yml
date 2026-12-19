@@ -35,9 +35,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U obda" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -46,7 +46,7 @@ jobs:
       - run: pnpm -w lint
       - run: pnpm -w typecheck
       - run: pnpm --filter @obda/dtc-kb build:kb
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Start obdsim (ELM327 emulator) for end-to-end tests
@@ -77,8 +77,8 @@ jobs:
       run:
         working-directory: tools/simulator
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Set up vcan0 (best effort)
@@ -95,8 +95,8 @@ jobs:
     # Golden vectors must be reproducible by the independent Python reference generator.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - run: pip install "cryptography==44.*"
@@ -107,7 +107,7 @@ jobs:
     # Unit tests for the hardware-free firmware code (Unity + CTest, ASan/UBSan, -Werror).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cmake -S firmware/test/host -B firmware/test/host/build
       - run: cmake --build firmware/test/host/build
       - run: ctest --test-dir firmware/test/host/build --output-on-failure
@@ -116,7 +116,7 @@ jobs:
     # ESP-IDF build for the ESP32-S3 target (idf.py build).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v5.4.1
