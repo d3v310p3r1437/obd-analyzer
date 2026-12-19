@@ -16,10 +16,10 @@
     "build:profiles": "tsx scripts/build-profiles.ts"
   },
   "dependencies": {
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "yaml": "^2.9.1"
   }
 }
