@@ -5,8 +5,9 @@
  * frame or UDS request, and nothing received over MQTT or SMS can add an entry. Adding a
  * command means changing the spec, SECURITY.md, this table and the test vectors together.
  *
- * Verification (MAC, counters, signatures) is P3-05 and the interlocks are P4-02; this part
- * only maps wire codes to known commands.
+ * Verification (MAC, counters, signatures) is P3-05 (obda_sms.h, obda_mqtt_cmd.h) and the
+ * interlocks are P4-02 (obda_interlock.h, obda_cmd_plan.h); this part only maps wire codes to
+ * known commands.
  */
 #pragma once
 

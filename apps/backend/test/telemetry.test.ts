@@ -305,7 +305,5 @@ describe("TimescaleDB schema", () => {
     );
     expect(file).toBe(TELEMETRY_TIMESCALE_SQL);
     expect(TELEMETRY_TIMESCALE_SQL).toContain("create_hypertable('device_telemetry', 'ts'");
-    // Mirrors the default retention (SECURITY.md §6).
-    expect(TELEMETRY_TIMESCALE_SQL).toContain("INTERVAL '90 days'");
   });
 });

@@ -1,0 +1,73 @@
+## EXAMPLE ONLY: not deployed, not tested against a running broker. Review before use (SECURITY-REVIEW;
+## docs/specs/device-provisioning.md §4). EMQX 5.x. Paths, addresses and limits are placeholders.
+##
+## Two TLS listeners, nothing else:
+##  - 8883 (public): telematics devices. Client certificate from the DEVICE CA is required; its CN is the
+##    device id and becomes both username and client id, so a device cannot use another id.
+##  - 8884 (private network only): the backend MQTT bridge (apps/backend, MQTT_BRIDGE=mqtt). Client
+##    certificate from a separate SERVICE CA; CN "obda-backend-bridge" becomes the username, the client id
+##    stays the one the backend sends (MQTT_CLIENT_ID), so several backend instances can connect at once.
+
+listeners.tcp.default.enable = false
+listeners.ws.default.enable = false
+listeners.wss.default.enable = false
+
+listeners.ssl.default {
+  bind = "0.0.0.0:8883"
+  zone = devices
+  ssl_options {
+    cacertfile = "/etc/emqx/certs/device-ca-chain.pem"   # device CA only
+    certfile = "/etc/emqx/certs/broker-public.pem"
+    keyfile = "/etc/emqx/certs/broker-public.key"
+    verify = verify_peer
+    fail_if_no_peer_cert = true
+    versions = ["tlsv1.3", "tlsv1.2"]
+    enable_crl_check = true                            # revoked device certificates are refused
+  }
+}
+
+listeners.ssl.internal {
+  bind = "10.0.0.10:8884"                              # private address only, never public
+  zone = internal
+  ssl_options {
+    cacertfile = "/etc/emqx/certs/service-ca.pem"      # service CA only (not the device CA)
+    certfile = "/etc/emqx/certs/broker-internal.pem"
+    keyfile = "/etc/emqx/certs/broker-internal.key"
+    verify = verify_peer
+    fail_if_no_peer_cert = true
+    versions = ["tlsv1.3"]
+  }
+}
+
+zones.devices.mqtt {
+  peer_cert_as_username = cn
+  peer_cert_as_clientid = cn
+  max_packet_size = "4KB"            # backend accepts telemetry payloads up to 2 KiB
+  max_qos_allowed = 1
+  wildcard_subscription = false
+  shared_subscription = false
+  max_subscriptions = 4
+}
+
+zones.internal.mqtt {
+  peer_cert_as_username = cn
+  max_packet_size = "64KB"
+}
+
+## The TLS handshake is the authentication: no password authenticators are configured, and both
+## listeners refuse a client without a certificate from their CA.
+authentication = []
+
+## Authorization: the file below only; anything it does not allow is refused and the client disconnected.
+authorization {
+  no_match = deny
+  deny_action = disconnect
+  cache { enable = true, max_size = 32, ttl = "1m" }
+  sources = [
+    { type = file, enable = true, path = "/etc/emqx/acl.conf" }   # deploy/emqx/acl.example.conf
+  ]
+}
+
+## Also to set (values are owner decisions, see docs/OWNER-ACTIONS.md P3-06): a per-client message rate
+## limit on the device listener (the backend limits too: 60 messages/minute per device), connection rate
+## limits, and the REST API credentials the bridge would need to kick a retired device's session.

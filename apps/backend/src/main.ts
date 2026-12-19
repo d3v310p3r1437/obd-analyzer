@@ -2,6 +2,10 @@ import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { loadKnowledgeBase } from "@obda/diag-ai/node";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { createMqttTransport } from "./adapters/mqtt-transport.js";
+import { createPgDeviceStores } from "./adapters/postgres/devices.js";
+import { migrate } from "./adapters/postgres/migrations.js";
+import { type PostgresHandle, openPostgres } from "./adapters/postgres/pool.js";
 import { createServices } from "./app.js";
 import { ConfigError, loadConfig } from "./config.js";
 import {
@@ -11,12 +15,14 @@ import {
   sendError,
   toErrorResponse,
 } from "./http/http-core.js";
+import { createBackground } from "./jobs/background.js";
 import { AppModule } from "./nest/app.module.js";
 import { jsonLogger } from "./shared/logger.js";
 
 /**
  * HTTP server entry point: `pnpm --filter @obda/backend start`. Refuses to start in production until the
- * owner decisions it depends on are made (SMS provider, PostgreSQL hosting); see README.md.
+ * owner decisions it depends on are made (SMS provider, PostgreSQL hosting); see README.md. Also starts
+ * the MQTT bridge (MQTT_BRIDGE=mqtt) and the periodic jobs (SCHEDULER=interval).
  */
 async function main(): Promise<void> {
   const logger = jsonLogger;
@@ -25,7 +31,24 @@ async function main(): Promise<void> {
     logger.warn("SERVER_SECRET not set: using a random one (development only; sessions end on restart)");
   }
   const kb = await loadKnowledgeBase(config.ai.kbDataDir ?? undefined);
-  const services = createServices(config, { logger, kb });
+
+  let postgres: PostgresHandle | null = null;
+  if (config.deviceStore === "postgres" && config.database.url !== null) {
+    postgres = await openPostgres({ url: config.database.url, poolMax: config.database.poolMax }, (name) =>
+      logger.warn("postgres idle connection error", { error: name }),
+    );
+    if (config.database.migrateOnStart) {
+      const result = await migrate(postgres.db);
+      logger.info("database migrations", { applied: result.applied.join(",") || "none" });
+    }
+  }
+  const services = createServices(config, {
+    logger,
+    kb,
+    ...(postgres ? { deviceStores: createPgDeviceStores(postgres.db) } : {}),
+  });
+  const transport = config.mqtt.mode === "mqtt" ? await createMqttTransport(config.mqtt, logger) : null;
+  const background = createBackground(services, { transport });
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(services), {
     bodyParser: false,
@@ -44,15 +67,35 @@ async function main(): Promise<void> {
   app.use((err: unknown, _req: HttpRequestLike, res: HttpResponseLike, _next: () => void) => {
     sendError(res, toErrorResponse(err, logger));
   });
-  app.enableShutdownHooks();
+
+  let stopping = false;
+  const shutdown = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info("shutting down", { signal });
+    try {
+      await background.stop();
+      await app.close();
+      await postgres?.end();
+    } catch (err) {
+      logger.error("shutdown failed", { error: err instanceof Error ? err.name : typeof err });
+      process.exit(1);
+    }
+    process.exit(0);
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void shutdown(signal));
 
   await app.listen(config.port, config.host);
+  await background.start();
   logger.info("backend listening", {
     host: config.host,
     port: config.port,
     env: config.env,
     sms: services.sms.name,
     dataStore: config.dataStore,
+    deviceStore: config.deviceStore,
+    mqttBridge: config.mqtt.mode,
+    scheduler: background.scheduler.name,
     ai: services.ai.provider,
     kbEntries: services.ai.kbSize,
   });

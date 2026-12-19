@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "start": "tsx src/main.ts"
+    "start": "tsx src/main.ts",
+    "db:migrate": "tsx src/migrate.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
@@ -21,11 +22,14 @@
     "@obda/core": "workspace:*",
     "@obda/diag-ai": "workspace:*",
     "@obda/dtc-kb": "workspace:*",
+    "mqtt": "^5.18.0",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
     "tsx": "^4.23.15"
   }
 }

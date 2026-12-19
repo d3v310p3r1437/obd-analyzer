@@ -121,4 +121,91 @@ describe("configuration", () => {
     expect(logger.text()).not.toContain("99112233");
     expect(logger.text()).toContain("+976****2233");
   });
+
+  it("keeps devices in memory, no broker and no database by default", () => {
+    for (const config of [testConfig(), loadConfig({ NODE_ENV: "development" })]) {
+      expect(config.deviceStore).toBe("memory");
+      expect(config.database.url).toBeNull();
+      expect(config.mqtt.mode).toBe("none");
+      expect(config.mqtt.url).toBeNull();
+    }
+    expect(testConfig().jobs.scheduler).toBe("none");
+    const dev = loadConfig({ NODE_ENV: "development" });
+    expect(dev.jobs.scheduler).toBe("interval");
+    expect(dev.jobs.offlineSweepIntervalMs).toBe(5 * 60_000);
+    expect(dev.jobs.retentionPurgeIntervalMs).toBe(24 * 60 * 60_000);
+    expect(dev.database.migrateOnStart).toBe(true);
+    expect(dev.mqtt.clientId).toMatch(/^obda-backend-bridge-[0-9a-f]{8}$/);
+    expect(problems({ NODE_ENV: "test", SCHEDULER: "cron" }).some((p) => p.startsWith("SCHEDULER"))).toBe(
+      true,
+    );
+    expect(
+      problems({ NODE_ENV: "test", OFFLINE_SWEEP_INTERVAL_SECONDS: "5" }).some((p) =>
+        p.startsWith("OFFLINE_SWEEP_INTERVAL_SECONDS"),
+      ),
+    ).toBe(true);
+  });
+
+  it("DEVICE_STORE=postgres needs a postgres URL; production needs verified TLS to it", () => {
+    const has = (env: Record<string, string>, name: string) => problems(env).some((p) => p.startsWith(name));
+    const pg = { NODE_ENV: "development", DEVICE_STORE: "postgres" };
+    expect(has(pg, "DATABASE_URL")).toBe(true);
+    expect(has({ ...pg, DATABASE_URL: "mysql://db/obda" }, "DATABASE_URL")).toBe(true);
+    expect(has({ ...pg, DATABASE_URL: "not a url" }, "DATABASE_URL")).toBe(true);
+    const ok = loadConfig({ ...pg, DATABASE_URL: "postgres://obda:pw@127.0.0.1:5432/obda" });
+    expect(ok.deviceStore).toBe("postgres");
+    expect(ok.database.url).toBe("postgres://obda:pw@127.0.0.1:5432/obda");
+    expect(has({ ...pg, DEVICE_STORE: "mongo" }, "DEVICE_STORE")).toBe(true);
+
+    const prod = { ...PROD, DEVICE_STORE: "postgres" };
+    const secretUrl = "postgres://obda:hunter2-secret@db.example.mn:5432/obda";
+    expect(has({ ...prod, DATABASE_URL: secretUrl }, "DATABASE_URL")).toBe(true);
+    expect(has({ ...prod, DATABASE_URL: `${secretUrl}?sslmode=require` }, "DATABASE_URL")).toBe(true);
+    expect(has({ ...prod, DATABASE_URL: `${secretUrl}?sslmode=verify-full` }, "DATABASE_URL")).toBe(false);
+    expect(has({ ...prod, DATABASE_URL: "postgres://obda@127.0.0.1/obda" }, "DATABASE_URL")).toBe(false);
+    // The URL (with its password) never appears in an error.
+    expect(problems({ ...prod, DATABASE_URL: secretUrl }).join("\n")).not.toContain("hunter2");
+    // Production does not migrate on start unless asked.
+    expect(loadConfig({ NODE_ENV: "development", DB_MIGRATE_ON_START: "0" }).database.migrateOnStart).toBe(
+      false,
+    );
+  });
+
+  it("the MQTT bridge needs mTLS: client certificate always, broker CA in production", () => {
+    const has = (env: Record<string, string>, name: string) => problems(env).some((p) => p.startsWith(name));
+    const dev = { NODE_ENV: "development", MQTT_BRIDGE: "mqtt" };
+    const certs = { MQTT_CERT_FILE: "/etc/obda/bridge.pem", MQTT_KEY_FILE: "/etc/obda/bridge.key" };
+    expect(has(dev, "MQTT_URL")).toBe(true);
+    expect(has({ ...dev, MQTT_URL: "https://broker:8883" }, "MQTT_URL")).toBe(true);
+    expect(has({ ...dev, MQTT_URL: "mqtts://u:p@broker:8883", ...certs }, "MQTT_URL")).toBe(true);
+    // TLS without a client certificate is refused: the broker authenticates the backend by certificate.
+    expect(has({ ...dev, MQTT_URL: "mqtts://broker.example.mn:8883" }, "MQTT_CERT_FILE")).toBe(true);
+    const tls = loadConfig({ ...dev, MQTT_URL: "mqtts://broker.example.mn:8883", ...certs });
+    expect(tls.mqtt).toMatchObject({
+      mode: "mqtt",
+      url: "mqtts://broker.example.mn:8883",
+      certFile: "/etc/obda/bridge.pem",
+      keyFile: "/etc/obda/bridge.key",
+      caFile: null,
+    });
+    // Plain MQTT only to a loopback broker, and never in production.
+    expect(has({ ...dev, MQTT_URL: "mqtt://broker.example.mn:1883" }, "MQTT_URL")).toBe(true);
+    expect(has({ ...dev, MQTT_URL: "mqtt://127.0.0.1:1883" }, "MQTT_URL")).toBe(false);
+    expect(has({ ...dev, MQTT_URL: "mqtt://[::1]:1883" }, "MQTT_URL")).toBe(false);
+    const prod = { ...PROD, MQTT_BRIDGE: "mqtt" };
+    expect(has({ ...prod, MQTT_URL: "mqtt://127.0.0.1:1883" }, "MQTT_URL")).toBe(true);
+    expect(has({ ...prod, MQTT_URL: "mqtts://broker.example.mn:8883", ...certs }, "MQTT_CA_FILE")).toBe(true);
+    expect(
+      has(
+        { ...prod, MQTT_URL: "mqtts://broker.example.mn:8883", ...certs, MQTT_CA_FILE: "/etc/obda/ca.pem" },
+        "MQTT",
+      ),
+    ).toBe(false);
+    expect(has({ ...dev, MQTT_CLIENT_ID: "bad id!" }, "MQTT_CLIENT_ID")).toBe(true);
+  });
+
+  it("the composition root refuses DEVICE_STORE=postgres without PostgreSQL stores", () => {
+    const config = { ...testConfig(), deviceStore: "postgres" as const };
+    expect(() => createServices(config, { sms: new OutboxSmsSender() })).toThrow(/DEVICE_STORE=postgres/);
+  });
 });

@@ -37,6 +37,13 @@
 - [ ] **P3-02 firmware-ийн командын whitelist** — `firmware/components/cmd/` (компайл хийгдсэн 8 команд, SMS/MQTT
   кодыг яг таг, том жижиг үсгийг ялгаж таних; бие/мотор руу нөлөөлөх бүх команд `requires_standstill`) болон
   `firmware/components/crypto/` (P3-05 хүртэл бүх функц "fail closed": MAC шалгалт хэзээ ч амжилттай болохгүй).
+- [ ] **P4-02 firmware interlock** — `firmware/components/cmd/include/obda_interlock.h`, `obda_cmd_plan.h`,
+  `obda_cmd_limits.h`, `obda_profile.h` ба `src/cmd_interlock.c`, `cmd_plan.c`, `cmd_limits.c`, `cmd_profile.c`.
+  Хянах зүйл: SECURITY §2-ын хүснэгтийг кодтой тулгах, `docs/SECURITY.md` "§2 тодруулга — САНАЛ"-ын 8 шийдлийг батлах
+  (хурд 0-ийг юугаар баталгаажуулах, UNLOCK-ийн 60 сек, гараашийн анхааруулга SMS-д байхгүй, ENGINE_STOP/автомат
+  унтраалт, cold boot, `0x10` session-ийн хязгаар), fail-safe (уншаагүй/хуучирсан/ирээдүйн цаг = татгалзах),
+  профайлын алхмыг дахин шалгах (verified, service жагсаалт, `expect`, `wake`). Хийгдээгүй: CAN executor (ISO-TP),
+  MQTT/SMS-ээс gate руу холбох, kid тутмын хязгаар ба түүхийг RTC/NVS-д хадгалах, YAML → C профайл генератор.
 
 ## 2. Утсан дээрх туршилт (блок) — P1-ийг бодитоор шалгах
 
@@ -215,8 +222,21 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - [ ] **Төхөөрөмжийн CA** (mTLS сертификат) — managed private CA эсвэл KMS/HSM дээрх өөрийн CA. Одоо
     `DEVICE_CA_PROVIDER=none` (юу ч гарын үсэг зурахгүй, production-д татгалзана). Сертификатын хугацаа 2 жил.
     **(блок)** T2 төхөөрөмжийг cloud-д холбоход.
-  - [ ] **EMQX hosting** (өөрөө байршуулах эсвэл EMQX Cloud) ба MQTT bridge — spec §4-ийн тохиргоог батлах.
-  - [ ] **TimescaleDB hosting** — §6-ийн DB hosting-оос хамаарна (`apps/backend/sql/001_telemetry_timescale.sql`).
+  - [ ] **SECURITY-REVIEW: MQTT bridge, SQL адаптер (2-р хэсэг)** — `apps/backend/src/telemetry/mqtt-bridge.ts`
+    (device id зөвхөн topic-оос, layout regex, бүртгэлгүй/эзэмшигчгүй ID-г татгалзах), `src/adapters/mqtt-transport.ts`
+    (mTLS, `rejectUnauthorized` үргэлж), `src/config.ts` (production-д `mqtts://` + CA/cert/key, DB-д
+    `sslmode=verify-full`), `src/adapters/postgres/` (параметртэй query, `(device_id, binding_id)` шүүлт),
+    `deploy/emqx/` (хоёр listener, ACL: bridge-ийн эрхийг дотоод сүлжээний хаягаар хязгаарласан).
+  - [ ] **EMQX hosting** (өөрөө байршуулах эсвэл EMQX Cloud) — `deploy/emqx/emqx.example.hocon`,
+    `acl.example.conf`-ийг батлах (дотоод сүлжээний хаяг, rate limit, CRL-ийн эх үүсвэр). Одоо `MQTT_BRIDGE=none`.
+  - [ ] **Backend-ийн MQTT клиент сертификат** — төхөөрөмжийн CA-аас тусдаа **service CA**, CN = `obda-backend-bridge`;
+    түлхүүрийг хаана хадгалах (secret manager), эргүүлэх хугацаа. `MQTT_CERT_FILE`/`MQTT_KEY_FILE`/`MQTT_CA_FILE`.
+  - [ ] **PostgreSQL + TimescaleDB hosting** — §6-ийн DB hosting-оос хамаарна (managed Timescale Cloud эсвэл
+    өөрөө). `DEVICE_STORE=postgres`, `DATABASE_URL` (`sslmode=verify-full`), migration-ийг production-д тусад нь
+    (`db:migrate`, `DB_MIGRATE_ON_START=0`) ажиллуулах эрх. Одоо анхдагч `memory`; CI-д `timescale/timescaledb:latest-pg16`.
+  - [ ] **Үечилсэн ажлын давтамж ба ажиллуулах газар** — offline шалгалт 5 мин (`OFFLINE_SWEEP_INTERVAL_SECONDS`),
+    retention өдөрт (`RETENTION_PURGE_INTERVAL_SECONDS`). Анхдагч процесс доторх `SCHEDULER=interval`; олон instance
+    бол нэгээс бусдад нь `none`, эсвэл BullMQ (Redis) руу шилжих.
   - [ ] **Push ба SMS сэрэмжлүүлэг** — FCM/APNs (Firebase, Apple бүртгэл), SMS үйлчилгээ үзүүлэгч (дээрх P2-07-той
     ижил байж болно). Одоо `ALERT_NOTIFIER=log`: зөвхөн alert id/төрөл/ноцтой байдлыг логлоно, хэрэглэгч апп-аас
     (`GET /v1/devices/:id/alerts`) л харна.
@@ -249,6 +269,17 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
 - [ ] **P3-03 шийдвэр: CAN урсгалыг гал асаалт гэж тооцох эсэх** — PLAN §5.2 "CAN идэвхтэй → DRIVING" гэсэн тул анхдагчаар асаалттай. Эрсдэл: зарим машинд хаалга онгойлгох/түлхүүрээр unlock хийхэд body CAN 1 минут орчим идэвхждэг тул гал унтраалттай байхад DRIVING болж OBD хүсэлт илгээж ECU сэрээж болзошгүй (CLAUDE.md дүрэм 4). Шинэ машинуудад OBD портын CAN gateway-ийн ард чимээгүй байдаг тул эсрэгээр CAN-аар илрэхгүй. Санал: профайл бүрт `can_counts_as_ignition`-ийг bench trace-ээр тогтоох; баталгаагүй машинд унтраах.
 - [ ] **P3-03 шийдвэр: LOW_BATT дахь таймер сэрэлт** — PLAN §5.2-т LOW_BATT "зөвхөн SMS/RI-гаар сэрнэ" гэсэн. Таймергүй бол батарей цааш суларч байгааг хэмжихгүй тул CUTOFF-д орохгүй (модем асаалттай үлдэнэ). Код 2 цаг тутамд зөвхөн хүчдэл шалгахаар сэрдэг (телеметр илгээхгүй). Зөвшөөрвөл PLAN §5.2-ын хүснэгтэд нэмье.
 - [ ] **P3-03 шийдвэр: гал асаалтын hardware оролт** — LOW_BATT/CUTOFF-оос сэрэхийн тулд PCB-д гал асаалт мэдрэх оролт хэрэгтэй (цэнэглэх хүчдэлийн comparator, ULP ADC эсвэл OBD pin 16-ийн хүчдэл хуваагч). P3-08 PCB rev A-д сонгоно.
+- [ ] **P4-02 interlock-ийн босгыг bench дээр шалгах** (P3-01/P3-08, P4-03/P4-04) — `obda_interlock.h`-ийн анхдагч
+  утгууд таамаг: хурдны уншилтын max age 1 сек, гал/мотор/араа/хаалга/capot 2 сек, батарей 5 сек; GNSS "зогсож
+  байна" ≤ 1.0 км/ц; ангиллын завсар STATUS/LOCATE 1 сек, кузов 2 сек, ENGINE_START 60 сек. Spec-ээс авсан (config
+  зөвхөн хатууруулна): батарей ≥ 12.0 V, UNLOCK-д мотор ≥ 60 сек унтарсан, ажиллах хугацаа ≤ 15 мин, 2 асаалтын дараа
+  30 мин, хуваарьт ≤ 3/24 цаг, kid тутам ≤ 6 команд/мин, 5 буруу MAC → 15 мин түгжээ. Хэмжих зүйл: OBD 0D/body CAN
+  хурдны шинэчлэлтийн давтамж, зогсож буй машинд GNSS хурдны шуугиан, гараж доторх fix, асаах үеийн хүчдэлийн уналт.
+- [ ] **P4-02 шийдвэрүүд** — (1) remote-start модуль суурилуулсан эсэх (`remote_start_module_present`, анхдагч
+  `false` = ENGINE_START/STOP `UNSUPPORTED`); (2) араа уншиж чадахгүй машинд (механик хайрцаг г.м.) ENGINE_START
+  зөвшөөрөх эсэх — spec "шалгах боломжтой бол" гэсэн тул одоо зөвшөөрнө, модуль өөрөө neutral/P хамгаалалттай
+  байх ёстой; (3) гал унтраалттай + IMU тайван байхыг LOCK/MIRROR-д "хурд 0" гэж тооцох эсэх (одоо тооцохгүй, GNSS
+  fix-гүй газарт LOCK татгалзана); (4) SMS-ээр ENGINE_START хийх үед гараашийн баталгааг яаж дамжуулах.
 
 ## Шийдвэрлэсэн
 

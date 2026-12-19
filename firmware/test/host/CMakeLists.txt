@@ -70,6 +70,10 @@ add_library(obda_components STATIC
   "${COMPONENTS_DIR}/cmd/src/cmd_json.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_sms.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_mqtt.c"
+  "${COMPONENTS_DIR}/cmd/src/cmd_profile.c"
+  "${COMPONENTS_DIR}/cmd/src/cmd_interlock.c"
+  "${COMPONENTS_DIR}/cmd/src/cmd_plan.c"
+  "${COMPONENTS_DIR}/cmd/src/cmd_limits.c"
   "${COMPONENTS_DIR}/crypto/src/crypto_mbedtls.c"
   "${COMPONENTS_DIR}/ota/src/ota_version.c"
 )
@@ -81,7 +85,7 @@ target_compile_options(obda_components PRIVATE ${OBDA_WARNINGS})
 target_link_libraries(obda_components PUBLIC mbedcrypto)
 
 # support/p256_sign_testonly.c signs envelopes for the tests; the firmware only verifies.
-add_library(obda_test_support STATIC "support/vectors.c" "support/p256_sign_testonly.c")
+add_library(obda_test_support STATIC "support/vectors.c" "support/p256_sign_testonly.c" "support/profile_fixture.c")
 target_include_directories(obda_test_support PUBLIC support)
 target_link_libraries(obda_test_support PUBLIC obda_components unity)
 target_compile_options(obda_test_support PRIVATE ${OBDA_WARNINGS})
@@ -95,7 +99,7 @@ if(OBDA_SANITIZE AND NOT MSVC)
 endif()
 
 enable_testing()
-foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sms mqtt)
+foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sms mqtt interlock cmd_plan cmd_limits)
   add_executable(test_${name} "test/test_${name}.c")
   target_link_libraries(test_${name} PRIVATE obda_test_support obda_components unity)
   target_compile_options(test_${name} PRIVATE ${OBDA_WARNINGS})

@@ -1,4 +1,4 @@
-import { utf8Encode } from "@obda/core";
+import { bytesToHex, utf8Encode } from "@obda/core";
 import { z } from "zod";
 import { randomBytes } from "./shared/crypto.js";
 
@@ -60,6 +60,40 @@ export interface DevicePolicy {
   pageMax: number;
 }
 
+export type DeviceStoreName = "memory" | "postgres";
+
+export interface DatabaseConfig {
+  /** postgres:// URL. Secret (may hold a password): never logged, error messages name the variable only. */
+  url: string | null;
+  poolMax: number;
+  /** Apply missing migrations (apps/backend/sql/) at startup. Default on, except in production. */
+  migrateOnStart: boolean;
+}
+
+/** MQTT bridge from EMQX into telemetry ingest (docs/specs/device-provisioning.md §4). */
+export interface MqttBridgeConfig {
+  /** "none" (default): no broker connection at all. "mqtt": MQTT.js with the backend's client certificate. */
+  mode: "none" | "mqtt";
+  /** mqtts://host:port; mqtt:// only for a loopback broker outside production. */
+  url: string | null;
+  clientId: string;
+  /** PEM file paths: broker CA, and the backend's own client certificate and key (mTLS). */
+  caFile: string | null;
+  certFile: string | null;
+  keyFile: string | null;
+  /** Messages ingested at once; more are dropped and counted. */
+  maxInFlight: number;
+}
+
+/** Periodic jobs (src/jobs/). */
+export interface JobsConfig {
+  /** "interval": in this process (default outside tests). "none": no jobs (tests, extra instances). */
+  scheduler: "none" | "interval";
+  offlineSweepIntervalMs: number;
+  retentionPurgeIntervalMs: number;
+  bridgeStatsIntervalMs: number;
+}
+
 export const AI_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export interface AiConfig {
@@ -88,6 +122,11 @@ export interface AppConfig {
   /** ALLOW_DEV_SMS=1: lets a dev SMS sender run on a non-loopback HOST (never in production). */
   allowDevSms: boolean;
   dataStore: "memory";
+  /** Storage of devices, telemetry and alerts (the other data follows DATA_STORE). */
+  deviceStore: DeviceStoreName;
+  database: DatabaseConfig;
+  mqtt: MqttBridgeConfig;
+  jobs: JobsConfig;
   auth: AuthPolicy;
   shareLinks: ShareLinkPolicy;
   ai: AiConfig;
@@ -191,7 +230,38 @@ const envSchema = z.object({
     1,
     600,
   ),
+  DEVICE_STORE: z.enum(["memory", "postgres"], "must be memory or postgres").default("memory"),
+  DATABASE_URL: z.string().optional(),
+  DATABASE_POOL_MAX: count(10, 1, 100),
+  DB_MIGRATE_ON_START: z.enum(["0", "1"], "must be 0 or 1").optional(),
+  MQTT_BRIDGE: z.enum(["none", "mqtt"], "must be none or mqtt").default("none"),
+  MQTT_URL: z.string().optional(),
+  MQTT_CLIENT_ID: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/, "letters, digits, _ and -, at most 64")
+    .optional(),
+  MQTT_CA_FILE: z.string().min(1).optional(),
+  MQTT_CERT_FILE: z.string().min(1).optional(),
+  MQTT_KEY_FILE: z.string().min(1).optional(),
+  MQTT_MAX_IN_FLIGHT: count(64, 1, 1000),
+  SCHEDULER: z.enum(["none", "interval"], "must be none or interval").optional(),
+  OFFLINE_SWEEP_INTERVAL_SECONDS: seconds(5 * MINUTE, MINUTE, HOUR),
+  RETENTION_PURGE_INTERVAL_SECONDS: seconds(DAY, HOUR, 7 * DAY),
 });
+
+const POSTGRES_PROTOCOLS: readonly string[] = ["postgres:", "postgresql:"];
+const MQTT_PROTOCOLS: readonly string[] = ["mqtt:", "mqtts:"];
+
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+/** Host of a URL without IPv6 brackets. */
+const urlHost = (url: URL) => url.hostname.replace(/^\[(.*)\]$/, "$1");
 
 export class ConfigError extends Error {
   constructor(readonly problems: string[]) {
@@ -275,6 +345,57 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     );
   }
 
+  // --- device storage (PostgreSQL / TimescaleDB) ---
+  const databaseUrl = e.DATABASE_URL?.trim() ? e.DATABASE_URL.trim() : null;
+  if (e.DEVICE_STORE === "postgres") {
+    const url = databaseUrl === null ? null : parseUrl(databaseUrl);
+    if (databaseUrl === null) {
+      problems.push("DATABASE_URL: required when DEVICE_STORE=postgres");
+    } else if (url === null || !POSTGRES_PROTOCOLS.includes(url.protocol)) {
+      problems.push("DATABASE_URL: must be a postgres:// URL");
+    } else if (
+      production &&
+      !isLoopbackHost(urlHost(url)) &&
+      url.searchParams.get("sslmode") !== "verify-full"
+    ) {
+      problems.push(
+        "DATABASE_URL: production needs sslmode=verify-full (TLS with a verified server certificate) " +
+          "unless the database is on a loopback host",
+      );
+    }
+  }
+
+  // --- MQTT bridge ---
+  const mqttUrl = e.MQTT_URL?.trim() ? e.MQTT_URL.trim() : null;
+  if (e.MQTT_BRIDGE === "mqtt") {
+    const url = mqttUrl === null ? null : parseUrl(mqttUrl);
+    const tlsFiles = [e.MQTT_CA_FILE, e.MQTT_CERT_FILE, e.MQTT_KEY_FILE];
+    if (mqttUrl === null) {
+      problems.push("MQTT_URL: required when MQTT_BRIDGE=mqtt");
+    } else if (url === null || !MQTT_PROTOCOLS.includes(url.protocol) || url.hostname === "") {
+      problems.push("MQTT_URL: must be an mqtts://host:port URL");
+    } else if (url.username !== "" || url.password !== "") {
+      problems.push(
+        "MQTT_URL: must not carry a user name or password (the broker authenticates by certificate)",
+      );
+    } else if (url.protocol === "mqtts:") {
+      if (e.MQTT_CERT_FILE === undefined || e.MQTT_KEY_FILE === undefined) {
+        problems.push("MQTT_CERT_FILE, MQTT_KEY_FILE: the backend's client certificate is required (mTLS)");
+      }
+      if (production && e.MQTT_CA_FILE === undefined) {
+        problems.push("MQTT_CA_FILE: required in production (the broker's private CA)");
+      }
+    } else if (production) {
+      problems.push(
+        "MQTT_URL: production needs mqtts:// with MQTT_CA_FILE, MQTT_CERT_FILE and MQTT_KEY_FILE",
+      );
+    } else if (!isLoopbackHost(urlHost(url))) {
+      problems.push("MQTT_URL: plain mqtt:// is allowed only for a loopback broker; use mqtts://");
+    } else if (tlsFiles.some((f) => f !== undefined)) {
+      problems.push("MQTT_URL: certificate files given but the URL is not mqtts://");
+    }
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -287,6 +408,27 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     smsProvider: smsProvider as SmsProviderName,
     allowDevSms: !production && e.ALLOW_DEV_SMS === "1",
     dataStore: "memory",
+    deviceStore: e.DEVICE_STORE,
+    database: {
+      url: e.DEVICE_STORE === "postgres" ? databaseUrl : null,
+      poolMax: e.DATABASE_POOL_MAX,
+      migrateOnStart: (e.DB_MIGRATE_ON_START ?? (production ? "0" : "1")) === "1",
+    },
+    mqtt: {
+      mode: e.MQTT_BRIDGE,
+      url: e.MQTT_BRIDGE === "mqtt" ? mqttUrl : null,
+      clientId: e.MQTT_CLIENT_ID ?? `obda-backend-bridge-${bytesToHex(randomBytes(4))}`,
+      caFile: e.MQTT_CA_FILE ?? null,
+      certFile: e.MQTT_CERT_FILE ?? null,
+      keyFile: e.MQTT_KEY_FILE ?? null,
+      maxInFlight: e.MQTT_MAX_IN_FLIGHT,
+    },
+    jobs: {
+      scheduler: e.SCHEDULER ?? (e.NODE_ENV === "test" ? "none" : "interval"),
+      offlineSweepIntervalMs: e.OFFLINE_SWEEP_INTERVAL_SECONDS * SECOND,
+      retentionPurgeIntervalMs: e.RETENTION_PURGE_INTERVAL_SECONDS * SECOND,
+      bridgeStatsIntervalMs: 5 * MINUTE,
+    },
     auth: {
       otpTtlMs: e.OTP_TTL_SECONDS * SECOND,
       otpMaxAttempts: e.OTP_MAX_ATTEMPTS,

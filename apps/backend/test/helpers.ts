@@ -1,12 +1,13 @@
 import { OutboxAlertNotifier } from "../src/adapters/alert-notifier.js";
 import { createMemoryRepositories, type MemoryRepositories } from "../src/adapters/memory.js";
 import { OutboxSmsSender } from "../src/adapters/sms.js";
-import { type AppServices, createServices } from "../src/app.js";
+import { type AppServices, type CreateServicesOptions, createServices } from "../src/app.js";
 import type { TokenPair } from "../src/auth/session-service.js";
 import { type AppConfig, loadConfig } from "../src/config.js";
 import { Api } from "../src/http/api.js";
 import { ManualClock } from "../src/shared/clock.js";
 import type { LogFields, Logger } from "../src/shared/logger.js";
+import type { MqttMessage, MqttSubscription, MqttTransport } from "../src/ports/mqtt.js";
 
 export const TEST_SECRET = "test-secret-0123456789-abcdefghijklmnop";
 
@@ -48,7 +49,10 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
   return loadConfig({ NODE_ENV: "test", SERVER_SECRET: TEST_SECRET, ...overrides });
 }
 
-export function createTestApp(overrides: Record<string, string> = {}): TestApp {
+export function createTestApp(
+  overrides: Record<string, string> = {},
+  options: Pick<CreateServicesOptions, "deviceStores"> = {},
+): TestApp {
   const config = testConfig(overrides);
   const clock = new ManualClock();
   const sms = new OutboxSmsSender();
@@ -61,6 +65,7 @@ export function createTestApp(overrides: Record<string, string> = {}): TestApp {
     sms,
     repositories: repos,
     alertNotifier: notifier,
+    ...options,
   });
   return { services, api: new Api(services), config, clock, sms, repos, logger, notifier };
 }
@@ -108,3 +113,34 @@ export async function errorCode(promise: Promise<unknown>): Promise<string> {
 }
 
 export const uuid = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+
+/** In-process stand-in for the broker connection: tests push messages with `deliver`. */
+export class FakeMqttTransport implements MqttTransport {
+  readonly name = "fake";
+  subscriptions: readonly MqttSubscription[] = [];
+  started = false;
+  /** Set to make `start` fail (broker refused the connection or a subscription). */
+  failStart: Error | null = null;
+  private onMessage: ((message: MqttMessage) => void) | null = null;
+
+  async start(
+    subscriptions: readonly MqttSubscription[],
+    onMessage: (message: MqttMessage) => void,
+  ): Promise<void> {
+    if (this.failStart) throw this.failStart;
+    this.subscriptions = subscriptions;
+    this.onMessage = onMessage;
+    this.started = true;
+  }
+
+  async stop(): Promise<void> {
+    this.onMessage = null;
+    this.started = false;
+  }
+
+  /** Delivers a message as the broker would (only while started). */
+  deliver(topic: string, payload: string | Uint8Array): void {
+    const bytes = typeof payload === "string" ? new TextEncoder().encode(payload) : payload;
+    this.onMessage?.({ topic, payload: bytes });
+  }
+}
