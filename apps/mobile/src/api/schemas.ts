@@ -110,3 +110,36 @@ export const alertSchema = z.object({
 });
 export type Alert = z.infer<typeof alertSchema>;
 export const alertListSchema = z.array(alertSchema).max(500);
+
+// --- remote commands (P4-01 command service, consumed by P4-05) -------------------------------------------
+
+/** Unix ms from an ISO 8601 timestamp; rejects anything Date.parse cannot read. */
+const isoTime = z
+  .string()
+  .max(40)
+  .refine((s) => Number.isFinite(Date.parse(s)), "invalid timestamp")
+  .transform((s) => Date.parse(s));
+
+/**
+ * One remote command as the server tracks it. `status` stays an open lower-case code so a newer server
+ * does not break the app (unknown statuses count as still pending); `reason` is the device's or server's
+ * deny/reject code (e.g. an interlock name such as `SPEED_UNKNOWN`), shown through a fixed text table.
+ */
+export const commandViewSchema = z.object({
+  commandId: id,
+  command: z.string().regex(/^[A-Z_]{1,32}$/),
+  status: z.string().regex(/^[a-z_]{1,32}$/),
+  reason: z.string().max(64).nullish(),
+  channel: z.string().regex(/^[a-z0-9_]{1,16}$/),
+  createdAt: isoTime,
+  updatedAt: isoTime,
+  expiresAt: isoTime,
+  result: z.record(z.string(), z.unknown()).nullish(),
+});
+export type CommandView = z.infer<typeof commandViewSchema>;
+
+export const commandListSchema = z.object({
+  items: z.array(commandViewSchema).max(50),
+  nextCursor: z.string().max(256).nullable(),
+});
+export type CommandList = z.infer<typeof commandListSchema>;

@@ -1,0 +1,357 @@
+import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ActivityIndicator, Alert, View } from "react-native";
+import { BACKEND_CONFIGURED, maskPhone, useSession } from "../../../auth";
+import {
+  ErrorCard,
+  Field,
+  NotConfiguredCard,
+  SignInCard,
+  useAgeText,
+  useNow,
+} from "../../../components/telematics-ui";
+import { Button, Card, Label, Screen } from "../../../components/ui";
+import { MapView } from "../../../map/MapView";
+import {
+  type CommandAvailability,
+  type CommandCode,
+  SMS_COMMANDS,
+  commandAvailability,
+  describeCurrent,
+  reasonKey,
+  remoteStore,
+  statusKey,
+  useRemote,
+} from "../../../remote";
+import { devicesStore, useDevices } from "../../../telematics";
+import { useTheme } from "../../../theme/useTheme";
+
+/** Remote control of one T2 device (P4-05): command buttons, status tracking and the SMS fallback. */
+export default function RemoteControlScreen() {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const session = useSession((s) => s.status);
+  const detail = useDevices((s) => s.detail);
+  const remote = useRemote((s) => s);
+  const now = useNow(5_000);
+  const age = useAgeText();
+  const [phoneInput, setPhoneInput] = useState("");
+  const [replyInput, setReplyInput] = useState("");
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!BACKEND_CONFIGURED || session !== "signed_in" || !id) return;
+      if (devicesStore.getState().detail.deviceId !== id) void devicesStore.getState().loadDetail(id);
+      void remoteStore.getState().open(id);
+    }, [id, session]),
+  );
+
+  const device = detail.deviceId === id ? detail.device : null;
+  const latest = detail.deviceId === id ? detail.latest : null;
+  const current = remote.deviceId === id ? remote.current : null;
+  const busy = current?.phase === "step_up" || current?.phase === "sending" || current?.phase === "tracking";
+
+  const buttons = useMemo(
+    () =>
+      device
+        ? commandAvailability({
+            deviceStatus: device.status,
+            locationConsent: device.locationConsent,
+            busy,
+            stepUp: remote.stepUp,
+            remoteStart: remote.remoteStart,
+            unsupported: new Set(remote.unsupported),
+            lastRemoteStartAt: remote.lastRemoteStartAt,
+            telemetry: latest ? { at: latest.ts, speedKmh: latest.speedKmh, motion: latest.motion } : null,
+            now,
+          })
+        : [],
+    [
+      device,
+      latest,
+      busy,
+      remote.stepUp,
+      remote.remoteStart,
+      remote.unsupported,
+      remote.lastRemoteStartAt,
+      now,
+    ],
+  );
+  const currentView = current ? describeCurrent(current) : null;
+
+  const header = <Stack.Screen options={{ headerShown: true, title: t("remote.title") }} />;
+  if (!BACKEND_CONFIGURED) {
+    return (
+      <Screen>
+        {header}
+        <NotConfiguredCard />
+      </Screen>
+    );
+  }
+  if (session !== "signed_in") {
+    return (
+      <Screen>
+        {header}
+        <SignInCard text={t("remote.signInNeeded")} />
+      </Screen>
+    );
+  }
+  if (!id) return null;
+
+  const commandName = (code: CommandCode) => t(`remote.command.${code}`);
+  const prompt = (code: CommandCode) => ({
+    message: t("remote.stepUpPrompt", { command: commandName(code) }),
+    cancelLabel: t("remote.stepUpCancel"),
+  });
+
+  const press = (b: CommandAvailability) => {
+    if (!b.confirmDialog) {
+      void remoteStore.getState().send(b.code, { prompt: prompt(b.code) });
+      return;
+    }
+    Alert.alert(t(`remote.confirm.title.${b.code}`), t(`remote.confirm.text.${b.code}`), [
+      { text: t("remote.confirm.cancel"), style: "cancel" },
+      {
+        text: t(`remote.confirm.button.${b.code}`),
+        style: "destructive",
+        onPress: () =>
+          void remoteStore.getState().send(b.code, {
+            // The button itself is the user's garage acknowledgement (SECURITY.md §2 proposal 4).
+            ...(b.code === "ENGINE_START" ? { garageAck: true } : {}),
+            prompt: prompt(b.code),
+          }),
+      },
+    ]);
+  };
+
+  const sms = remote.deviceId === id ? remote.sms : null;
+  const smsReady =
+    !!sms && sms.configured && sms.phone !== null && sms.available && !sms.busy && remote.stepUp === "ready";
+  // The SMS fallback works without the server: it does not wait for the device to load.
+  const smsCommands = SMS_COMMANDS.filter(
+    (code) =>
+      !remote.unsupported.includes(code) && !(code === "ENGINE_STOP" && remote.remoteStart === "absent"),
+  );
+  const toneColor =
+    currentView?.tone === "success"
+      ? theme.colors.severityLow
+      : currentView?.tone === "failure"
+        ? theme.colors.severityCritical
+        : theme.colors.severityInfo;
+
+  return (
+    <Screen>
+      {header}
+      <Label variant="title">{t("remote.title")}</Label>
+      <Label variant="caption" muted>
+        {t("remote.intro")}
+      </Label>
+
+      {current && currentView && (
+        <Card>
+          <Label variant="heading">{t("remote.current")}</Label>
+          <View
+            style={{ borderLeftWidth: 4, borderLeftColor: toneColor, paddingLeft: theme.spacing.md, gap: 2 }}
+          >
+            <Label>
+              {t(currentView.commandKey)}: {t(currentView.statusKey)}
+            </Label>
+            {currentView.reasonKey && <Label>{t(currentView.reasonKey)}</Label>}
+            {currentView.reasonKey === "remote.reason.generic" && current.view?.reason && (
+              <Label variant="caption" muted>
+                {t("remote.reasonCode", { code: current.view.reason.slice(0, 40) })}
+              </Label>
+            )}
+            {currentView.errorKey && <Label>{t(currentView.errorKey)}</Label>}
+            {currentView.retryAfterSeconds !== null && (
+              <Label variant="caption" muted>
+                {t("remote.retryAfter", { seconds: currentView.retryAfterSeconds })}
+              </Label>
+            )}
+            {currentView.result.map((line) => (
+              <Label key={line.key}>{t(line.key, line.params ?? {})}</Label>
+            ))}
+            {busy && <ActivityIndicator color={theme.colors.primary} />}
+          </View>
+          {currentView.position && (
+            <MapView position={currentView.position} at={current.view?.updatedAt ?? null} />
+          )}
+          {currentView.canRetry && (
+            <Button title={t("remote.retry")} onPress={() => void remoteStore.getState().retry()} />
+          )}
+          {currentView.canRefresh && (
+            <Button title={t("remote.refresh")} onPress={() => void remoteStore.getState().refresh()} />
+          )}
+          {currentView.canDismiss && !busy && (
+            <Button title={t("remote.close")} onPress={() => remoteStore.getState().dismiss()} />
+          )}
+        </Card>
+      )}
+
+      {!device &&
+        (detail.deviceId === id && detail.status === "error" && detail.error ? (
+          <ErrorCard>{t(`devices.error.${detail.error}`)}</ErrorCard>
+        ) : (
+          <ActivityIndicator color={theme.colors.primary} />
+        ))}
+
+      {device && (
+        <Card>
+          <Label variant="heading">{t("remote.commands")}</Label>
+          {buttons
+            .filter((b) => b.visible)
+            .map((b) => (
+              <View key={b.code} style={{ gap: theme.spacing.xs }}>
+                <Button title={commandName(b.code)} disabled={!b.enabled} onPress={() => press(b)} />
+                {b.disabledReason && (
+                  <Label variant="caption" muted>
+                    {t(`remote.disabled.${b.disabledReason}`)}
+                  </Label>
+                )}
+                {b.warnings.map((w) => (
+                  <Label key={w} variant="caption">
+                    {t(`remote.warning.${w}`)}
+                  </Label>
+                ))}
+                {b.stepUp && b.enabled && (
+                  <Label variant="caption" muted>
+                    {t("remote.stepUpNeeded")}
+                  </Label>
+                )}
+              </View>
+            ))}
+        </Card>
+      )}
+
+      {sms && (
+        <Card>
+          <Label variant="heading">{t("remote.sms.title")}</Label>
+          <Label variant="caption" muted>
+            {t("remote.sms.intro")}
+          </Label>
+          {sms.configured ? (
+            <Label>{t("remote.sms.configured")}</Label>
+          ) : (
+            <>
+              <Label>{t("remote.sms.notConfigured")}</Label>
+              <Label variant="caption" muted>
+                {t("remote.sms.notConfiguredText")}
+              </Label>
+            </>
+          )}
+          {!sms.available && <Label muted>{t("remote.sms.unavailable")}</Label>}
+          <Label>
+            {sms.phone
+              ? t("remote.sms.phone", { phone: maskPhone(sms.phone) })
+              : t("remote.sms.phoneMissing")}
+          </Label>
+          <Field
+            label={t("remote.sms.phoneLabel")}
+            placeholder={t("remote.sms.phonePlaceholder")}
+            keyboardType="phone-pad"
+            textContentType="none"
+            autoComplete="off"
+            value={phoneInput}
+            onChangeText={setPhoneInput}
+          />
+          <Button
+            title={t("remote.sms.phoneSave")}
+            disabled={phoneInput.trim() === ""}
+            onPress={() =>
+              void remoteStore
+                .getState()
+                .savePhone(phoneInput)
+                .then((ok) => {
+                  if (ok) setPhoneInput("");
+                })
+            }
+          />
+          {sms.phone && (
+            <Button
+              title={t("remote.sms.phoneClear")}
+              onPress={() => void remoteStore.getState().clearPhone()}
+            />
+          )}
+          {remote.stepUp === "not_enrolled" && (
+            <Label variant="caption" muted>
+              {t("remote.disabled.step_up_not_enrolled")}
+            </Label>
+          )}
+          {smsCommands.map((code) => (
+            <Button
+              key={code}
+              title={t("remote.sms.send", { command: commandName(code) })}
+              disabled={!smsReady}
+              onPress={() => void remoteStore.getState().sendSms(code, prompt(code))}
+            />
+          ))}
+          <Label variant="caption" muted>
+            {t("remote.sms.estNotOverSms")}
+          </Label>
+          {sms.error && <ErrorCard>{t(`remote.sms.error.${sms.error}`)}</ErrorCard>}
+          {sms.pending && (
+            <>
+              <Label>
+                {t("remote.sms.pending", {
+                  ctr: sms.pending.ctr,
+                  command: commandName(sms.pending.command),
+                  state: t(`remote.sms.composed.${sms.pending.composed}`),
+                })}
+              </Label>
+              <Field
+                label={t("remote.sms.replyLabel")}
+                autoCapitalize="none"
+                value={replyInput}
+                onChangeText={setReplyInput}
+              />
+              <Button
+                title={t("remote.sms.replyCheck")}
+                disabled={replyInput.trim() === ""}
+                onPress={() => void remoteStore.getState().checkReply(replyInput)}
+              />
+              {sms.reply &&
+                (sms.reply.ok ? (
+                  <>
+                    <Label>{t(`remote.sms.replyStatus.${sms.reply.status}`)}</Label>
+                    {sms.reply.data !== "-" && (
+                      <Label variant="caption" muted>
+                        {t("remote.sms.replyData", { data: sms.reply.data })}
+                      </Label>
+                    )}
+                  </>
+                ) : (
+                  <ErrorCard>{t(`remote.sms.replyError.${sms.reply.error}`)}</ErrorCard>
+                ))}
+            </>
+          )}
+        </Card>
+      )}
+
+      <Card>
+        <Label variant="heading">{t("remote.history")}</Label>
+        {remote.history.items.length === 0 && <Label muted>{t("remote.historyEmpty")}</Label>}
+        {remote.history.items.slice(0, 10).map((item) => {
+          const reason = reasonKey(item.reason);
+          return (
+            <View key={item.commandId} style={{ gap: 2 }}>
+              <Label>
+                {t(`remote.command.${item.command}`, { defaultValue: item.command })}:{" "}
+                {t(statusKey(item.status))}
+              </Label>
+              {reason && (
+                <Label variant="caption" muted>
+                  {t(reason)}
+                </Label>
+              )}
+              <Label variant="caption" muted>
+                {new Date(item.createdAt).toLocaleString()} ({age(item.createdAt, now)})
+              </Label>
+            </View>
+          );
+        })}
+      </Card>
+    </Screen>
+  );
+}

@@ -49,6 +49,12 @@
           "configureAndroidBackup": true,
           "faceIDPermission": false
         }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Алсын удирдлагын эрсдэлтэй командыг (онгойлгох, асаах, унтраах) Face ID-гаар баталгаажуулна. / Uses Face ID to confirm high-risk remote commands (unlock, start, stop)."
+        }
       ]
     ],
     "experiments": {
