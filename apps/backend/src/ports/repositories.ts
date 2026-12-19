@@ -1,3 +1,4 @@
+import type { AlertStore, DeviceRepository, TelemetryStore } from "./devices.js";
 import type { RecordKind, StoredRecord } from "./records.js";
 
 /**
@@ -143,4 +144,7 @@ export interface Repositories {
   records: RecordRepository;
   shareLinks: ShareLinkRepository;
   rateLimiter: RateLimiter;
+  devices: DeviceRepository;
+  telemetry: TelemetryStore;
+  alerts: AlertStore;
 }

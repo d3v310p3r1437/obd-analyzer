@@ -2,10 +2,14 @@ import type { LlmClient } from "@obda/diag-ai";
 import { AnthropicLlm } from "@obda/diag-ai/anthropic";
 import { createMemoryRepositories } from "./adapters/memory.js";
 import { AiService } from "./ai/ai-service.js";
+import { createAlertNotifier } from "./adapters/alert-notifier.js";
+import { createCertificateIssuer } from "./adapters/certificate-issuer.js";
+import { AlertService } from "./alerts/alert-service.js";
 import { createSmsSender } from "./adapters/sms.js";
 import { OtpService } from "./auth/otp-service.js";
 import { SessionService } from "./auth/session-service.js";
 import { type AppConfig, isLoopbackHost } from "./config.js";
+import type { AlertNotifier, CertificateIssuer } from "./ports/devices.js";
 import type { Repositories } from "./ports/repositories.js";
 import type { SmsSender } from "./ports/sms-sender.js";
 import { PrivacyService } from "./privacy/privacy-service.js";
@@ -15,6 +19,8 @@ import { type ServerKeys, deriveServerKeys } from "./shared/crypto.js";
 import { type Logger, silentLogger } from "./shared/logger.js";
 import { RecordStore } from "./sync/record-store.js";
 import { SyncService } from "./sync/sync-service.js";
+import { DeviceService } from "./devices/device-service.js";
+import { TelemetryService } from "./telemetry/telemetry-service.js";
 import { VehicleService } from "./vehicles/vehicle-service.js";
 
 export interface AppServices {
@@ -31,6 +37,11 @@ export interface AppServices {
   sync: SyncService;
   privacy: PrivacyService;
   ai: AiService;
+  issuer: CertificateIssuer;
+  notifier: AlertNotifier;
+  devices: DeviceService;
+  alerts: AlertService;
+  telemetry: TelemetryService;
 }
 
 export interface CreateServicesOptions {
@@ -44,6 +55,10 @@ export interface CreateServicesOptions {
   kb?: { entries: readonly unknown[]; version: string };
   /** Language model for the AI assistant. Default: the one named by `config.ai.provider`, if any. */
   llm?: LlmClient;
+  /** CA for device mTLS certificates. Default: the one named by `config.devices.caProvider`. */
+  certificateIssuer?: CertificateIssuer;
+  /** Alert delivery. Default: the one named by `config.devices.alertNotifier`. */
+  alertNotifier?: AlertNotifier;
 }
 
 function createLlm(config: AppConfig): LlmClient | undefined {
@@ -76,6 +91,36 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
   const repos = options.repositories ?? createMemoryRepositories(clock);
   const store = new RecordStore(repos.records, clock);
   const llm = options.llm ?? createLlm(config);
+  const issuer = options.certificateIssuer ?? createCertificateIssuer(config.devices.caProvider);
+  if (config.env === "production" && !issuer.productionReady) {
+    // Second line of defence after loadConfig: the placeholder CA must never be relied on in production.
+    throw new Error(`certificate issuer "${issuer.name}" is not production-ready; refusing to start`);
+  }
+  const notifier = options.alertNotifier ?? createAlertNotifier(config.devices.alertNotifier, logger);
+  const vehicles = new VehicleService(store, keys);
+  const devices = new DeviceService({
+    devices: repos.devices,
+    telemetry: repos.telemetry,
+    alerts: repos.alerts,
+    vehicles,
+    issuer,
+    limiter: repos.rateLimiter,
+    keys,
+    clock,
+    logger,
+    policy: config.devices,
+  });
+  const alerts = new AlertService({ alerts: repos.alerts, devices: repos.devices, notifier, clock, logger });
+  const telemetry = new TelemetryService({
+    devices: repos.devices,
+    telemetry: repos.telemetry,
+    alertStore: repos.alerts,
+    alerts,
+    limiter: repos.rateLimiter,
+    clock,
+    logger,
+    policy: config.devices,
+  });
 
   return {
     config,
@@ -95,7 +140,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       policy: config.auth,
     }),
     sessions: new SessionService({ sessions: repos.sessions, keys, clock, logger, policy: config.auth }),
-    vehicles: new VehicleService(store, keys),
+    vehicles,
     reports: new ReportService({
       store,
       shareLinks: repos.shareLinks,
@@ -112,7 +157,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       clock,
       logger,
     }),
-    privacy: new PrivacyService({ repos, clock, logger }),
+    privacy: new PrivacyService({ repos, devices, clock, logger }),
     ai: new AiService({
       kbEntries: options.kb?.entries ?? [],
       kbVersion: options.kb?.version ?? "empty",
@@ -125,5 +170,10 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
         maxRequestsPerUserPerHour: config.ai.maxRequestsPerUserPerHour,
       },
     }),
+    issuer,
+    notifier,
+    devices,
+    alerts,
+    telemetry,
   };
 }

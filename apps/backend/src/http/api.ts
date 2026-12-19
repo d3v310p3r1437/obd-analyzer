@@ -2,10 +2,17 @@ import type { DtcLookup } from "@obda/dtc-kb";
 import { type Diagnosis, diagnosisRequestSchema } from "@obda/diag-ai";
 import { z } from "zod";
 import { kbLookupParamsSchema } from "../ai/ai-service.js";
+import { type AlertView, alertListQuerySchema } from "../alerts/alert-service.js";
 import type { AppServices } from "../app.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
 import type { AuthContext, SessionView, TokenPair } from "../auth/session-service.js";
+import { type DeviceView, claimDeviceSchema, updateDeviceSchema } from "../devices/device-service.js";
 import type { DataExport } from "../privacy/privacy-service.js";
+import {
+  type TelemetryPage,
+  type TelemetryView,
+  telemetryRangeQuerySchema,
+} from "../telemetry/telemetry-service.js";
 import {
   type ReportSummaryView,
   type ReportView,
@@ -223,6 +230,48 @@ export class Api {
   lookupDtc(_auth: AuthContext, code: string, query: unknown): DtcLookup {
     const q = query !== null && typeof query === "object" ? query : {};
     return this.s.ai.lookup(parseInput(kbLookupParamsSchema, { ...q, code }));
+  }
+
+  // --- telematics devices (P3-06) ------------------------------------------------------------------------
+  // Every call is scoped to the caller: a device they do not own is a 404, whether or not it exists.
+
+  async listDevices(auth: AuthContext): Promise<DeviceView[]> {
+    return this.s.devices.list(auth.userId);
+  }
+
+  async getDevice(auth: AuthContext, deviceId: string): Promise<DeviceView> {
+    return this.s.devices.get(auth.userId, deviceId);
+  }
+
+  /** Binds a device to one of the caller's vehicles with the code printed on the device. */
+  async claimDevice(auth: AuthContext, body: unknown): Promise<DeviceView> {
+    return this.s.devices.claim(auth.userId, parseInput(claimDeviceSchema, body));
+  }
+
+  async updateDevice(auth: AuthContext, deviceId: string, body: unknown): Promise<DeviceView> {
+    return this.s.devices.update(auth.userId, deviceId, parseInput(updateDeviceSchema, body));
+  }
+
+  /** Unbinds the device; its telemetry and alerts of this ownership are deleted. */
+  async unbindDevice(auth: AuthContext, deviceId: string): Promise<void> {
+    await this.s.devices.unbind(auth.userId, deviceId);
+  }
+
+  async latestTelemetry(auth: AuthContext, deviceId: string): Promise<{ point: TelemetryView | null }> {
+    const binding = await this.s.devices.requireBinding(auth.userId, deviceId);
+    return { point: await this.s.telemetry.latest(binding.deviceId, binding.bindingId) };
+  }
+
+  async telemetryRange(auth: AuthContext, deviceId: string, query: unknown): Promise<TelemetryPage> {
+    const input = parseInput(telemetryRangeQuerySchema, query ?? {});
+    const binding = await this.s.devices.requireBinding(auth.userId, deviceId);
+    return this.s.telemetry.range(binding.deviceId, binding.bindingId, input);
+  }
+
+  async listAlerts(auth: AuthContext, deviceId: string, query: unknown): Promise<AlertView[]> {
+    const { limit } = parseInput(alertListQuerySchema, query ?? {});
+    const binding = await this.s.devices.requireBinding(auth.userId, deviceId);
+    return this.s.alerts.list(binding.deviceId, binding.bindingId, limit);
   }
 
   private id(raw: string): string {

@@ -183,6 +183,32 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     "Мэргэжлийн засварчинд хандах", "засварчны оношлогоог орлохгүй" disclaimer, офлайн/алдааны мэдэгдэл)-ийг
     засварчин хянах.
 
+- [ ] **Telematics backend (P3-06)-ийн шийдвэрүүд** — төхөөрөмж холбох, телеметр, сэрэмжлүүлгийн код бэлэн
+  (`apps/backend/src/devices/`, `telemetry/`, `alerts/`; spec санал `docs/specs/device-provisioning.md`). Анхдагч
+  тохиргоо гадагш юу ч илгээхгүй, төлбөргүй; production-д эхлэхээс татгалзана:
+  - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — claim урсгал (claim code-ийн hash, constant-time харьцуулалт,
+    ижил `invalid_claim` хариу, төхөөрөмж тутам 5 буруу кодын дараа 1 цагийн түгжээ, хэрэглэгч тутам 10/цаг),
+    unbind/шилжүүлэх үед өгөгдөл устгах ба key epoch, төхөөрөмжийн өгөгдөлд хандах эрх (өөрийнх биш = 404),
+    `CertificateIssuer` порт, EMQX mTLS/ACL санал.
+  - [ ] **Төхөөрөмжийн CA** (mTLS сертификат) — managed private CA эсвэл KMS/HSM дээрх өөрийн CA. Одоо
+    `DEVICE_CA_PROVIDER=none` (юу ч гарын үсэг зурахгүй, production-д татгалзана). Сертификатын хугацаа 2 жил.
+    **(блок)** T2 төхөөрөмжийг cloud-д холбоход.
+  - [ ] **EMQX hosting** (өөрөө байршуулах эсвэл EMQX Cloud) ба MQTT bridge — spec §4-ийн тохиргоог батлах.
+  - [ ] **TimescaleDB hosting** — §6-ийн DB hosting-оос хамаарна (`apps/backend/sql/001_telemetry_timescale.sql`).
+  - [ ] **Push ба SMS сэрэмжлүүлэг** — FCM/APNs (Firebase, Apple бүртгэл), SMS үйлчилгээ үзүүлэгч (дээрх P2-07-той
+    ижил байж болно). Одоо `ALERT_NOTIFIER=log`: зөвхөн alert id/төрөл/ноцтой байдлыг логлоно, хэрэглэгч апп-аас
+    (`GET /v1/devices/:id/alerts`) л харна.
+  - [ ] **Сэрэмжлүүлгийн босго (heuristic, засварчин + bench)** — `apps/backend/src/alerts/rules.ts`
+    `DEFAULT_ALERT_THRESHOLDS`: батарей 12.2/11.8 V (PLAN §5.2), hysteresis 0.2 V, гал асаалттай үед зөвхөн
+    сайжирна; хөргөлтийн шингэн 110 °C (105 °C-д дуусна); зогсож байхад хөдөлгөөн = IMU эсвэл GNSS > 5 км/ц,
+    15 мин тутамд нэг; offline = DRIVING/STANDBY үед 15 мин, SLEEP үед 26 цаг (P3-03-ийн heartbeat-тэй тааруулах).
+  - [ ] **Хязгаар ба хадгалах хугацаа** — телеметр ба сэрэмжлүүлэг 90 хоног (`TELEMETRY_RETENTION_DAYS`,
+    SECURITY §6), төхөөрөмж тутам минутад 60 мессеж, payload ≤ 2 KiB, төхөөрөмжийн цаг 5 мин урагш / 7 хоног
+    хойш, хүрээний query ≤ 31 хоног, хуудас ≤ 1000. Unbind хийхэд тухайн эзэмшлийн телеметр, сэрэмжлүүлэг устна
+    (өмнө нь экспортлох боломж хэрэгтэй эсэх).
+  - [ ] **Оператор/үйлдвэрийн API-ийн нэвтрэлт** — `register`, `issueCertificate`, `setStatus` одоогоор HTTP-гүй
+    (зөвхөн дотоод функц). Admin эрх, үйлдвэрийн provisioning хэрэгслийн загварыг шийдэх.
+
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 
 - [ ] P2-10 — засварын газруудын туршилт

@@ -1,3 +1,4 @@
+import { OutboxAlertNotifier } from "../src/adapters/alert-notifier.js";
 import { createMemoryRepositories, type MemoryRepositories } from "../src/adapters/memory.js";
 import { OutboxSmsSender } from "../src/adapters/sms.js";
 import { type AppServices, createServices } from "../src/app.js";
@@ -40,6 +41,7 @@ export interface TestApp {
   sms: OutboxSmsSender;
   repos: MemoryRepositories;
   logger: RecordingLogger;
+  notifier: OutboxAlertNotifier;
 }
 
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
@@ -52,8 +54,15 @@ export function createTestApp(overrides: Record<string, string> = {}): TestApp {
   const sms = new OutboxSmsSender();
   const logger = new RecordingLogger();
   const repos = createMemoryRepositories(clock);
-  const services = createServices(config, { clock, logger, sms, repositories: repos });
-  return { services, api: new Api(services), config, clock, sms, repos, logger };
+  const notifier = new OutboxAlertNotifier();
+  const services = createServices(config, {
+    clock,
+    logger,
+    sms,
+    repositories: repos,
+    alertNotifier: notifier,
+  });
+  return { services, api: new Api(services), config, clock, sms, repos, logger, notifier };
 }
 
 export const PHONE_A = "+97699112233";

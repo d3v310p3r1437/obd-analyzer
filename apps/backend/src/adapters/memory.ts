@@ -16,6 +16,7 @@ import type {
   UserRepository,
 } from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
+import { MemoryAlertStore, MemoryDeviceRepository, MemoryTelemetryStore } from "./memory-devices.js";
 
 /**
  * In-memory adapters for tests and local development ONLY: data is lost on restart and limits are per
@@ -275,6 +276,9 @@ export interface MemoryRepositories extends Repositories {
   records: MemoryRecordRepository;
   shareLinks: MemoryShareLinkRepository;
   rateLimiter: MemoryRateLimiter;
+  devices: MemoryDeviceRepository;
+  telemetry: MemoryTelemetryStore;
+  alerts: MemoryAlertStore;
 }
 
 export function createMemoryRepositories(clock: Clock): MemoryRepositories {
@@ -285,5 +289,8 @@ export function createMemoryRepositories(clock: Clock): MemoryRepositories {
     records: new MemoryRecordRepository(),
     shareLinks: new MemoryShareLinkRepository(),
     rateLimiter: new MemoryRateLimiter(clock),
+    devices: new MemoryDeviceRepository(),
+    telemetry: new MemoryTelemetryStore(),
+    alerts: new MemoryAlertStore(),
   };
 }

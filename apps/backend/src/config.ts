@@ -29,6 +29,37 @@ export interface ShareLinkPolicy {
 
 export type SmsProviderName = "console" | "outbox";
 
+export type CertificateIssuerName = "none";
+export type AlertNotifierName = "log";
+
+/** Telematics devices, telemetry and alerts (P3-06). Values marked heuristic wait for the owner. */
+export interface DevicePolicy {
+  /** CA that signs per-device mTLS certificates. "none" = not configured (refused in production). */
+  caProvider: CertificateIssuerName;
+  /** "log" = log-only (alert id, type, severity) until push/SMS providers are chosen. */
+  alertNotifier: AlertNotifierName;
+  /** Wrong claim codes for one device before it is locked. */
+  claimMaxFailures: number;
+  claimLockMs: number;
+  /** Claim attempts per user per hour (right or wrong). */
+  claimMaxAttemptsPerUserPerHour: number;
+  /** Telemetry and alerts older than this are deleted by the retention job (SECURITY.md §6: 90 days). */
+  telemetryRetentionMs: number;
+  /** Per-device ingest limit (messages per minute, telemetry and events together). */
+  telemetryMaxMessagesPerMinute: number;
+  /** Largest accepted MQTT payload. */
+  telemetryMaxBytes: number;
+  /** A sample more than this far in the future (device clock ahead) is refused. */
+  telemetryMaxClockAheadMs: number;
+  /** A buffered sample older than this is refused. */
+  telemetryMaxBacklogMs: number;
+  /** Telemetry range queries: default and largest span, default and largest page. */
+  rangeDefaultMs: number;
+  rangeMaxMs: number;
+  pageDefault: number;
+  pageMax: number;
+}
+
 export const AI_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export interface AiConfig {
@@ -60,6 +91,7 @@ export interface AppConfig {
   auth: AuthPolicy;
   shareLinks: ShareLinkPolicy;
   ai: AiConfig;
+  devices: DevicePolicy;
 }
 
 const SECOND = 1000;
@@ -85,6 +117,23 @@ export const DEFAULT_SHARE_LINK_POLICY: ShareLinkPolicy = {
   defaultTtlMs: 7 * DAY,
   maxTtlMs: 30 * DAY,
   maxActivePerReport: 10,
+};
+
+export const DEFAULT_DEVICE_POLICY: DevicePolicy = {
+  caProvider: "none",
+  alertNotifier: "log",
+  claimMaxFailures: 5,
+  claimLockMs: HOUR,
+  claimMaxAttemptsPerUserPerHour: 10,
+  telemetryRetentionMs: 90 * DAY,
+  telemetryMaxMessagesPerMinute: 60,
+  telemetryMaxBytes: 2048,
+  telemetryMaxClockAheadMs: 5 * MINUTE,
+  telemetryMaxBacklogMs: 7 * DAY,
+  rangeDefaultMs: DAY,
+  rangeMaxMs: 31 * DAY,
+  pageDefault: 500,
+  pageMax: 1000,
 };
 
 const seconds = (def: number, min: number, max: number) =>
@@ -134,6 +183,14 @@ const envSchema = z.object({
   AI_TIMEOUT_SECONDS: seconds(60 * SECOND, 5 * SECOND, 5 * MINUTE),
   AI_MAX_REQUESTS_PER_USER_PER_HOUR: count(20, 1, 1000),
   KB_DATA_DIR: z.string().min(1).optional(),
+  DEVICE_CA_PROVIDER: z.enum(["none"], "must be none (no CA is integrated yet)").default("none"),
+  ALERT_NOTIFIER: z.enum(["log"], "must be log (no push/SMS provider is integrated yet)").default("log"),
+  TELEMETRY_RETENTION_DAYS: count(90, 1, 3650),
+  TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE: count(
+    DEFAULT_DEVICE_POLICY.telemetryMaxMessagesPerMinute,
+    1,
+    600,
+  ),
 });
 
 export class ConfigError extends Error {
@@ -211,6 +268,13 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     problems.push("ANTHROPIC_API_KEY: required when AI_PROVIDER=anthropic");
   }
 
+  if (production && e.DEVICE_CA_PROVIDER === "none") {
+    problems.push(
+      "DEVICE_CA_PROVIDER: no certificate authority for device mTLS is integrated yet " +
+        "(owner decision, docs/OWNER-ACTIONS.md); 'none' is refused in production",
+    );
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -249,6 +313,13 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       timeoutMs: e.AI_TIMEOUT_SECONDS * SECOND,
       maxRequestsPerUserPerHour: e.AI_MAX_REQUESTS_PER_USER_PER_HOUR,
       kbDataDir: e.KB_DATA_DIR ?? null,
+    },
+    devices: {
+      ...DEFAULT_DEVICE_POLICY,
+      caProvider: e.DEVICE_CA_PROVIDER,
+      alertNotifier: e.ALERT_NOTIFIER,
+      telemetryRetentionMs: e.TELEMETRY_RETENTION_DAYS * DAY,
+      telemetryMaxMessagesPerMinute: e.TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE,
     },
   };
 }

@@ -2,7 +2,7 @@
   "name": "@obda/backend",
   "version": "0.0.0",
   "private": true,
-  "description": "Backend API v1: phone OTP auth, vehicles, reports, offline sync",
+  "description": "Backend API v1: phone OTP auth, vehicles, reports, offline sync, AI, telematics devices",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

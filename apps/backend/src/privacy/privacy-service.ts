@@ -1,4 +1,5 @@
 import type { SessionView } from "../auth/session-service.js";
+import type { DeviceService, DeviceView } from "../devices/device-service.js";
 import type { Repositories } from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
 import { notFound } from "../shared/errors.js";
@@ -21,10 +22,13 @@ export interface DataExport {
     expiresAt: number;
     revokedAt: number | null;
   }[];
+  /** Telematics devices bound to the account (telemetry history export is a follow-up, see TASKS P3-06). */
+  devices: DeviceView[];
 }
 
 export interface PrivacyServiceDeps {
   repos: Repositories;
+  devices: DeviceService;
   clock: Clock;
   logger: Logger;
 }
@@ -75,18 +79,21 @@ export class PrivacyService {
       sessions,
       records,
       shareLinks,
+      devices: await this.deps.devices.list(userId),
     };
   }
 
   /**
    * Deletes the account and everything that belongs to it: sessions and tokens (signs out every device),
-   * share links, records (including tombstones), any pending login code, and the user itself.
+   * share links, records (including tombstones), any pending login code, bound telematics devices (they
+   * are released, with their telemetry and alerts deleted), and the user itself.
    * Irreversible. A later login with the same number creates a new, empty account.
    */
   async deleteAccount(userId: string): Promise<void> {
     const { repos, logger } = this.deps;
     const user = await repos.users.get(userId);
     if (!user) throw notFound();
+    await this.deps.devices.releaseAllForUser(userId);
     await repos.sessions.deleteAllForUser(userId);
     await repos.shareLinks.deleteAllForUser(userId);
     await repos.records.deleteAllForUser(userId);
