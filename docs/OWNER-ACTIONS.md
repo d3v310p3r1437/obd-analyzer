@@ -44,6 +44,27 @@
   унтраалт, cold boot, `0x10` session-ийн хязгаар), fail-safe (уншаагүй/хуучирсан/ирээдүйн цаг = татгалзах),
   профайлын алхмыг дахин шалгах (verified, service жагсаалт, `expect`, `wake`). Хийгдээгүй: CAN executor (ISO-TP),
   MQTT/SMS-ээс gate руу холбох, kid тутмын хязгаар ба түүхийг RTC/NVS-д хадгалах, YAML → C профайл генератор.
+- [ ] **P4-02 командын pipeline** — `firmware/components/cmd/include/obda_cmd_pipeline.h`, `src/cmd_pipeline.c`,
+  `cmd_store_nvs.c`, `cmd_service_idf.c`, `cmd_store_mem.c`. Хянах зүйл: шалгалтын дараалал (counter-ийг interlock-оос
+  өмнө NVS-д commit, EXPIRED үед ч), хариу өгөхгүй тохиолдлууд (FORMAT, UNKNOWN_KID, REVOKED, BAD_MAC, түгжээтэй kid,
+  SMS REPLAY; MQTT FORMAT/BAD_SIGNATURE/SCHEMA), MQTT давтан хүргэлт (`cmd_id` cache, нэг `cmd_id` хоёр удаа
+  гүйцэтгэгдэхгүй), cold boot-ын дараах аюулгүй байдал (түүх алдагдсан = ENGINE_START 30 мин хаалттай, remote-start
+  сесс байхгүй, идэвхтэй байсан MAC түгжээ 15 мин дахин эхэлнэ), NVS-ийг хэзээ ч устгахгүй, түлхүүрийг RAM-аас арчих.
+  **Санал болгосон шийдвэрүүд (батлах/өөрчлөх):** (1) kid-ийн role дугаар: 1 = viewer (STATUS/LOCATE), 2 = driver
+  (+ кузов), 3 = owner (+ ENGINE_*), бусад = юу ч болохгүй — admin синк (spec §2) үүнийг ашиглана; (2) SMS хариуны
+  `data`-д OK биш үед шалтгааны код (`1.R.LCK.150.PRECOND.SPEED_NOT_ZERO.<mac>`) — апп P4-05 үүнийг харуулах;
+  (3) MQTT ack/result-ийн хэлбэр backend P4-01-ийн саналтай ижил (`{"cmd_id","ts","v"}`, `{"cmd_id","data"?,
+  "reason"?,"status","ts","v"}`); spec §4-т хараахан ороогүй; давтан илгээсэн result-д `data` байхгүй (байршлыг flash-д
+  хадгалахгүй); (4) SMS-ийн хариуг kid-д бүртгэсэн дугаар руу илгээнэ — дугаарыг admin синк өгнө (одоо модем SMS
+  илгээж чадахгүй); (5) MQTT payload-ийн танихгүй `params` (жишээ нь `duration_min`)-ийг үл тоомсорлоно, ажиллах
+  хугацаа config-ийн ≤ 15 мин.
+- [ ] **P4-02 үйлдвэрийн түлхүүр provisioning ба NVS encryption** (production-оос өмнө **(блок)**) — төхөөрөмж бүрийн
+  `K_dev` (32 байт), серверийн P-256 нийтийн түлхүүр (1–2), `device_id`-г үйлдвэрт NVS-ийн `obda_keys` namespace-д
+  (`k_dev`, `srv_pk0`, `srv_pk1`, `dev_id`) бичих хэрэгсэл ба процесс; репод бодит түлхүүр байхгүй (тест зөвхөн
+  `docs/specs/test-vectors`-ийнх). Түлхүүргүй төхөөрөмж командын pipeline-аа эхлүүлэхгүй. NVS encryption-ийг (`nvs_keys`
+  хуваалт аль хэдийн бий) flash encryption-тэй хамт release-д асаах. `nvs` хуваалт 24 KB: MQTT команд бүрт ~3 KB cache
+  бичдэг тул flash-ийн элэгдэл ба хуваалтын хэмжээг bench дээр шалгах. NVS эвдэрсэн (`NO_FREE_PAGES`) төхөөрөмжийг
+  яаж сэргээх (одоо устгахгүй, командыг хаана) — шийдэх. `CONFIG_OBDA_CMD_PIPELINE`-ийг хэзээ асаах (анхдагч унтраалттай).
 
 ## 2. Утсан дээрх туршилт (блок) — P1-ийг бодитоор шалгах
 

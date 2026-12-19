@@ -61,3 +61,10 @@ Host тест mbedTLS 3.6.2-ийг (ESP-IDF v5.4.1-тэй ижил) хувилб
   профайлын `verified` алхмууд руу хөрвүүлнэ (дүрэм 7); гал асаагүй үед зөвхөн verified `wake` фреймтэй үйлдэл
   явна (дүрэм 4). CAN руу илгээх executor хараахан байхгүй; профайл одоогоор гараар бичсэн C хүснэгт
   (`test/host/support/profile_fixture.c` нь зөвхөн тестийн, бодит машин биш). Босгууд bench дээр батлагдана.
+- Командын pipeline (`obda_cmd_pipeline.h`): SMS/MQTT мессеж → шалгалт → replay хамгаалалт → kid тутмын хязгаар →
+  эрх → interlock + төлөвлөгөө → executor → хариу. Гадаад бүх зүйл порт: store (`obda_cmd_store_nvs.h` = NVS +
+  RTC, `obda_cmd_store_mem.h` = host тест), цаг, машины төлөв, executor, хариу (SMS/MQTT). Counter-ийг гүйцэтгэхээс
+  өмнө NVS-д commit хийнэ; түлхүүргүй эсвэл уншиж чадаагүй төлөвтэй үед эхлэхгүй. Төхөөрөмж дээрх glue
+  (`obda_cmd_service.h`) нь `CONFIG_OBDA_CMD_PIPELINE` (menuconfig "OBDA remote commands", анхдагч **унтраалттай**)-ийн
+  ард; асаасан ч модем, CAN executor эхлэхгүй, бүх команд UNSUPPORTED. Түлхүүрийг үйлдвэрт `obda_keys` namespace-д
+  бичнэ (`docs/OWNER-ACTIONS.md`). Модемын task-ийн stack (6 KB) дээр ECDSA шалгалтыг bench дээр хэмжих.
