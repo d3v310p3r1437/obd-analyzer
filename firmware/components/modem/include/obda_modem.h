@@ -130,6 +130,28 @@ obda_err_t obda_modem_parse_cmgl(const char *line, obda_modem_sms_header_t *out)
 /* "+CMTI: <mem>,<index>" (new SMS stored). Index 0..999. */
 obda_err_t obda_modem_parse_cmti(const char *line, uint16_t *index);
 
+/* ---- SMS send (text mode, AT+CSCS="IRA") -------------------------------------------------- */
+
+#define OBDA_MODEM_SMS_SEND_MAX 160u /* one single-part GSM-7 message */
+#define OBDA_MODEM_PHONE_MAX 16u     /* "+" and up to 15 digits (E.164) */
+
+/*
+ * True when text (len bytes, no NUL needed) can go out as one GSM-7 message in text mode:
+ * 1..OBDA_MODEM_SMS_SEND_MAX characters from the GSM 03.38 default alphabet that IRA (ASCII)
+ * maps one to one: printable ASCII 0x20..0x7E without the extension-table characters
+ * [ \ ] ^ { | } ~ (two septets each), without ` (not in GSM-7) and without @ (GSM-7 0x00, cut by
+ * some IRA conversions). No CR, LF, Ctrl-Z or ESC, so the text cannot end or cancel the prompt.
+ * Command replies (docs/specs/command-protocol.md section 3) use [0-9A-Za-z.,:+_-] only.
+ */
+bool obda_modem_sms_text_ok(const char *text, size_t len);
+
+/*
+ * True for a destination number: an optional '+' then 5..15 digits, nothing else. At least five
+ * digits so obda_modem_redact() always masks it in a trace (rule 6), and no quote or comma can
+ * reach the AT command.
+ */
+bool obda_modem_phone_ok(const char *number);
+
 /* ---- Log redaction (CLAUDE.md rule 6) ------------------------------------------------------- */
 
 /*

@@ -529,6 +529,37 @@ void obda_modem_redact(const char *in, char *out, size_t out_size)
     out[o] = '\0';
 }
 
+/* ---- SMS send checks ------------------------------------------------------------------------ */
+
+bool obda_modem_sms_text_ok(const char *text, size_t len)
+{
+    if (text == NULL || len == 0u || len > OBDA_MODEM_SMS_SEND_MAX) {
+        return false;
+    }
+    for (size_t i = 0u; i < len; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c < 0x20u || c > 0x7Eu || strchr("[\\]^{|}~`@", (int)c) != NULL) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool obda_modem_phone_ok(const char *number)
+{
+    if (number == NULL) {
+        return false;
+    }
+    const char *p = number[0] == '+' ? number + 1 : number;
+    size_t digits = 0u;
+    for (; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9' || ++digits > 15u) {
+            return false;
+        }
+    }
+    return digits >= 5u;
+}
+
 /* ---- RI wake ------------------------------------------------------------------------------- */
 
 void obda_modem_ri_timing_defaults(obda_modem_ri_timing_t *timing)

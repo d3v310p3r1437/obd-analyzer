@@ -21,6 +21,16 @@
  * runs anything; the cmd component (P3-05) does. The sender number is spoofable and is passed
  * only for completeness; it must never be logged or trusted.
  *
+ * SMS send (command replies): obda_modem_link_send_sms() queues one single-part GSM-7 text
+ * (copied, OBDA_MODEM_SMS_SEND_QUEUE deep). It goes out as "AT+CMGS" with the '>' prompt, the
+ * text and Ctrl-Z between the other AT commands (one at a time, so never inside an MQTT publish
+ * or an SMS read), once the SIM is ready and the network registered. on_sms_sent reports each
+ * queued message exactly once: true after "+CMGS: <mr>" / OK, false on +CMS ERROR, timeout
+ * (the prompt is then cancelled with ESC), sms_send_ttl_ms spent waiting, the link going OFF,
+ * or a modem reset while it runs.
+ * There is no retry: a timed-out send may still have reached the network. The destination is
+ * masked in traces (obda_modem_redact) and the text never reaches one.
+ *
  * TLS (SECURITY-REVIEW): the table configures mutual TLS (server verified against the CA file,
  * client certificate + key). File names come from provisioning (P3-06/P4-01); there is no switch
  * to skip verification.
@@ -46,6 +56,7 @@ extern "C" {
 #define OBDA_MODEM_SMS_TEXT_MAX 320u  /* longer text is cut and flagged `truncated` */
 #define OBDA_MODEM_SMS_READ_QUEUE 8u
 #define OBDA_MODEM_SMS_DELETE_QUEUE 16u
+#define OBDA_MODEM_SMS_SEND_QUEUE 2u
 
 typedef enum {
     OBDA_MODEM_OFF = 0,
@@ -95,6 +106,7 @@ typedef struct {
     uint32_t backoff_base_ms;    /* default 5 000 */
     uint32_t backoff_max_ms;     /* default 300 000 */
     uint8_t max_failures;        /* default 6 -> power cycle */
+    uint32_t sms_send_ttl_ms;    /* default 300 000: a queued SMS not started by then is dropped */
 } obda_modem_link_config_t;
 
 /* Fills timings and defaults; apn, host, client_id, cert names and topics stay NULL/0. */
@@ -117,6 +129,8 @@ typedef struct {
     void (*on_trace)(void *ctx, bool tx, const char *redacted); /* optional AT trace */
     uint32_t (*random)(void *ctx);                              /* backoff jitter; optional */
     void *ctx;
+    /* Result of one obda_modem_link_send_sms(): cms_error is the +CMS ERROR code, else -1. */
+    void (*on_sms_sent)(void *ctx, bool ok, int32_t cms_error);
 } obda_modem_link_callbacks_t;
 
 typedef struct {
@@ -210,6 +224,20 @@ typedef struct {
     uint8_t pub_payload[OBDA_MODEM_PAYLOAD_MAX];
     size_t pub_payload_len;
 
+    /* SMS send queue (ring); the head stays in place while its AT+CMGS runs */
+    struct {
+        char number[OBDA_MODEM_PHONE_MAX + 1u];
+        uint8_t payload[OBDA_MODEM_SMS_SEND_MAX + 1u]; /* text + Ctrl-Z */
+        size_t payload_len;
+        uint32_t queued_ms;
+    } sms_out[OBDA_MODEM_SMS_SEND_QUEUE];
+    size_t sms_out_head;
+    size_t sms_out_n;
+    bool sms_out_busy;        /* the head's AT+CMGS is running */
+    bool esc_pending;         /* cancel a prompt that never ended */
+    bool quiet;               /* after ESC: no new command until quiet_until */
+    uint32_t quiet_until;
+
     char port_str[11];
     char keepalive_str[11];
     char cmdbuf[OBDA_AT_CMD_MAX + 1u];
@@ -240,6 +268,14 @@ void obda_modem_link_step(obda_modem_link_t *link, uint32_t now_ms, obda_modem_i
  */
 obda_err_t obda_modem_link_publish(obda_modem_link_t *link, const char *topic, const uint8_t *payload,
                                    size_t len, uint8_t qos);
+
+/*
+ * Queues one SMS to `number` (obda_modem_phone_ok) with text (obda_modem_sms_text_ok, len bytes).
+ * OBDA_ERR_INVALID_ARG for a bad number or text; OBDA_ERR_RATE_LIMITED when the queue is full or
+ * the link is OFF, STOPPING or SIM_LOCKED. On OBDA_OK, on_sms_sent follows exactly once.
+ */
+obda_err_t obda_modem_link_send_sms(obda_modem_link_t *link, const char *number, const char *text, size_t len,
+                                    uint32_t now_ms);
 
 /* Acts on obda_modem_ri_decide(): SMS/UNKNOWN list stored SMS (UNKNOWN also polls registration),
  * CALL hangs up, DATA needs nothing. */

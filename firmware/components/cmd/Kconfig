@@ -7,8 +7,22 @@ menu "OBDA remote commands (P4-02)"
             Loads the factory keys and the kid table from NVS and starts the command pipeline
             (verification, replay protection, limits, interlocks) with its 1 s remote-start
             watchdog. Off by default: there are no factory keys, no vehicle-state feed and no
-            CAN executor yet, so every command would be refused or answered UNSUPPORTED. Even
-            when on, the modem is not started here (provisioning, P3-06) and nothing reaches
-            the CAN bus. SECURITY-REVIEW before enabling in any build that leaves the bench.
+            vehicle profile on the device yet, so every command would be refused or answered
+            UNSUPPORTED. Even when on, the modem is not started here (provisioning, P3-06), and
+            nothing reaches the CAN bus unless OBDA_CMD_CAN_EXECUTOR is on as well.
+            SECURITY-REVIEW before enabling in any build that leaves the bench.
+
+    config OBDA_CMD_CAN_EXECUTOR
+        bool "Let the pipeline run command plans on the CAN bus"
+        depends on OBDA_CMD_PIPELINE
+        default n
+        help
+            Wires the CAN executor (obda_cmd_exec.h) into the pipeline: an accepted body/engine
+            command then sends its verified profile steps over TWAI (normal mode only while the
+            plan runs, at most 10 requests per second). Off by default (CLAUDE.md rule 1: writes
+            to a real car need an explicit opt-in); when off, every command is answered
+            UNSUPPORTED and nothing reaches the bus. Needs a verified vehicle profile on the
+            device as well. Bench checks first (docs/OWNER-ACTIONS.md, P4-02 executor).
+            SECURITY-REVIEW before enabling in any build that leaves the bench.
 
 endmenu

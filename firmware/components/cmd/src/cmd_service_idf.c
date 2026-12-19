@@ -12,6 +12,16 @@
 #include "obda_cmd_pipeline.h"
 #include "obda_cmd_store_nvs.h"
 #include "obda_modem_port.h"
+#include "obda_can_twai.h"
+#include "obda_cmd_exec.h"
+#include "sdkconfig.h"
+
+/* Compiled in every build (so CI checks it), used only with the option on. */
+#if CONFIG_OBDA_CMD_CAN_EXECUTOR
+#define CAN_EXECUTOR_ON 1
+#else
+#define CAN_EXECUTOR_ON 0
+#endif
 
 static const char *TAG = "obda_cmd";
 
@@ -60,12 +70,29 @@ static void vehicle(void *user, obda_il_vehicle_t *out)
     *out = s_vehicle;
 }
 
-/* No CAN executor exists yet: nothing runs, every command answers UNSUPPORTED. */
+static obda_cmd_exec_t s_exec;
+static obda_pipe_executor_t s_exec_port;
+
+/*
+ * With CONFIG_OBDA_CMD_CAN_EXECUTOR off (default) nothing runs: every command answers
+ * UNSUPPORTED and nothing reaches the bus. With it on, the CAN executor; the log has only the
+ * outcome names and the step index (no ids, no data).
+ */
 static void execute(void *user, const obda_pipe_exec_request_t *req, obda_pipe_exec_result_t *out)
 {
     (void)user;
-    (void)req;
-    out->status = OBDA_SMS_STATUS_UNSUPPORTED;
+    if (!CAN_EXECUTOR_ON || s_exec_port.execute == NULL) {
+        out->status = OBDA_SMS_STATUS_UNSUPPORTED;
+        return;
+    }
+    s_exec_port.execute(s_exec_port.user, req, out);
+    if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_CAN_STEPS) {
+        const obda_exec_report_t *r = &s_exec.last;
+        ESP_LOGI(TAG, "plan %s: %s step %u/%u nrc 0x%02X tp %s%s%s", req->cmd != NULL ? req->cmd->name : "?",
+                 obda_exec_status_name(r->status), (unsigned)r->failed_step, (unsigned)req->plan->step_count,
+                 (unsigned)r->nrc, obda_isotp_result_name(r->transport), r->woke ? " woke" : "",
+                 r->cleanup ? " cleanup" : "");
+    }
 }
 
 /* ---- replies ---- */
@@ -104,13 +131,22 @@ static obda_err_t publish(void *user, const char *topic, const char *payload, si
     return OBDA_OK;
 }
 
+/*
+ * Reply SMS (spec section 3): only to the number registered for the kid, never to the sender of
+ * the command (spoofable). No registered number = no reply. Queued in the modem link, which sends
+ * it between its other AT commands; the result arrives in obda_cmd_service_on_sms_sent.
+ */
 static obda_err_t send_sms(void *user, const obda_pipe_kid_t *kid, const char *text, size_t len)
 {
     (void)user;
-    (void)kid;
-    (void)text;
-    (void)len;
-    return OBDA_ERR_NOT_IMPLEMENTED; /* the modem layer has no SMS send yet (P3-04 follow-up) */
+    if (kid == NULL || kid->sms_to[0] == '\0') {
+        return OBDA_ERR_NOT_FOUND;
+    }
+    obda_err_t err = obda_modem_port_send_sms(kid->sms_to, text, len);
+    if (err != OBDA_OK) {
+        ESP_LOGW(TAG, "reply SMS not queued (%s)", obda_err_name(err)); /* never the number */
+    }
+    return err;
 }
 
 /* ---- tasks ---- */
@@ -155,6 +191,19 @@ obda_err_t obda_cmd_service_start(void)
     memset(&pc, 0, sizeof pc);
     obda_store_nvs_port(&pc.store);
     pc.platform = (obda_pipe_platform_t){NULL, mono_ms, wall_s, vehicle};
+    if (CAN_EXECUTOR_ON) {
+        obda_can_bus_t bus;
+        obda_exec_config_t ecfg;
+        if (obda_can_twai_init() != OBDA_OK) {
+            return OBDA_ERR_NOT_IMPLEMENTED;
+        }
+        obda_can_twai_bus(&bus);
+        obda_exec_config_default(&ecfg); /* `unverified` timings: bench check (OWNER-ACTIONS) */
+        if (obda_cmd_exec_init(&s_exec, &bus, &ecfg) != OBDA_OK) {
+            return OBDA_ERR_NOT_IMPLEMENTED;
+        }
+        obda_cmd_exec_port(&s_exec, &s_exec_port);
+    }
     pc.executor = (obda_pipe_executor_t){NULL, execute};
     pc.reply = (obda_pipe_reply_t){NULL, send_sms, publish};
     pc.config = &s_config;
@@ -197,6 +246,13 @@ void obda_cmd_service_on_mqtt(const char *topic, const uint8_t *payload, size_t 
     (void)obda_pipe_handle_mqtt(&s_pipe, topic, strlen(topic), payload, len, NULL);
     outbox_flush();
     xSemaphoreGive(s_lock);
+}
+
+void obda_cmd_service_on_sms_sent(bool ok, int32_t cms_error)
+{
+    if (!ok) {
+        ESP_LOGW(TAG, "reply SMS failed (cms %d)", (int)cms_error);
+    }
 }
 
 void obda_cmd_service_on_publish_done(bool ok)

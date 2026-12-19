@@ -258,3 +258,14 @@ obda_err_t obda_modem_port_publish(const char *topic, const uint8_t *payload, si
     xSemaphoreGiveRecursive(s_lock);
     return err;
 }
+
+obda_err_t obda_modem_port_send_sms(const char *number, const char *text, size_t len)
+{
+    if (s_lock == NULL || s_task == NULL) {
+        return OBDA_ERR_RATE_LIMITED;
+    }
+    xSemaphoreTakeRecursive(s_lock, portMAX_DELAY);
+    obda_err_t err = obda_modem_link_send_sms(&s_link, number, text, len, now_ms());
+    xSemaphoreGiveRecursive(s_lock);
+    return err;
+}

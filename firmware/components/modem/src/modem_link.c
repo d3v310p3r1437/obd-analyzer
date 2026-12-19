@@ -10,6 +10,7 @@ enum {
     OP_SMS_READ,
     OP_SMS_LIST,
     OP_SMS_DELETE,
+    OP_SMS_SEND,
     OP_HANGUP,
 };
 
@@ -20,6 +21,9 @@ typedef enum {
 } dispatch_t;
 
 #define SWEEP_RETRY_MS 10000u
+#define ESC_QUIET_MS 500u /* after cancelling a prompt: late answers settle before the next command */
+
+static const uint8_t k_esc = 0x1Bu;
 
 static bool reached(uint32_t now, uint32_t t)
 {
@@ -64,6 +68,7 @@ void obda_modem_link_config_defaults(obda_modem_link_config_t *cfg)
     cfg->backoff_base_ms = 5000u;
     cfg->backoff_max_ms = 300000u;
     cfg->max_failures = 6u;
+    cfg->sms_send_ttl_ms = 300000u;
 }
 
 /* ---- Config checks: every string that ends up inside an AT command is charset-limited -------- */
@@ -127,7 +132,7 @@ static bool valid_config(const obda_modem_link_config_t *c)
     return c->sync_interval_ms > 0u && c->sync_tries > 0u && c->lte_register_ms > 0u &&
            c->gsm_register_ms > 0u && c->reg_poll_ms > 0u && c->online_poll_ms > 0u &&
            c->cmd_timeout_ms > 0u && c->slow_timeout_ms > 0u && c->backoff_base_ms > 0u &&
-           c->backoff_max_ms >= c->backoff_base_ms && c->max_failures > 0u;
+           c->backoff_max_ms >= c->backoff_base_ms && c->max_failures > 0u && c->sms_send_ttl_ms > 0u;
 }
 
 static bool valid_cmdset(const obda_modem_cmdset_t *m)
@@ -139,7 +144,7 @@ static bool valid_cmdset(const obda_modem_cmdset_t *m)
            m->mqtt_connect != NULL && m->mqtt_sub_topic != NULL && m->mqtt_subscribe != NULL &&
            m->mqtt_pub_topic != NULL && m->mqtt_pub_payload != NULL && m->mqtt_publish != NULL &&
            m->mqtt_teardown != NULL && m->sms_read != NULL && m->sms_delete != NULL &&
-           m->sms_list != NULL && m->hangup != NULL && m->power_off != NULL && m->urcs != NULL &&
+           m->sms_list != NULL && m->sms_send != NULL && m->hangup != NULL && m->power_off != NULL && m->urcs != NULL &&
            m->async_ok != NULL && m->urc_mqtt_start != NULL && m->urc_mqtt_connect != NULL &&
            m->urc_mqtt_sub != NULL && m->urc_mqtt_pub != NULL && m->urc_mqtt_lost != NULL &&
            m->urc_mqtt_nonet != NULL && m->urc_rx_start != NULL && m->urc_rx_topic != NULL &&
@@ -192,6 +197,30 @@ static void publish_finish(obda_modem_link_t *l, bool ok)
 
 static void enter(obda_modem_link_t *l, obda_modem_state_t st, uint32_t now);
 
+/* Reports the head of the SMS send queue and removes it. */
+static void sms_out_finish(obda_modem_link_t *l, bool ok, int32_t cms_error)
+{
+    if (l->sms_out_n == 0u) {
+        return;
+    }
+    memset(&l->sms_out[l->sms_out_head], 0, sizeof l->sms_out[0]); /* no text left in RAM */
+    l->sms_out_head = (l->sms_out_head + 1u) % OBDA_MODEM_SMS_SEND_QUEUE;
+    l->sms_out_n--;
+    l->sms_out_busy = false;
+    if (l->cb.on_sms_sent != NULL) {
+        l->cb.on_sms_sent(l->cb.ctx, ok, cms_error);
+    }
+}
+
+/* Drops queued messages that waited longer than sms_send_ttl_ms (never the running one). */
+static void sms_out_expire(obda_modem_link_t *l, uint32_t now)
+{
+    while (l->sms_out_n > 0u && !l->sms_out_busy &&
+           reached(now, l->sms_out[l->sms_out_head].queued_ms + l->cfg.sms_send_ttl_ms)) {
+        sms_out_finish(l, false, -1);
+    }
+}
+
 /* Forget everything that lives in the modem (after power loss / before power-on). */
 static void reset_session(obda_modem_link_t *l)
 {
@@ -205,6 +234,11 @@ static void reset_session(obda_modem_link_t *l)
     l->rssi_dbm = 0;
     clear_reg(l);
     publish_finish(l, false);
+    if (l->sms_out_busy) {
+        sms_out_finish(l, false, -1); /* power loss / reset while it ran: unknown, no retry */
+    }
+    l->esc_pending = false;
+    l->quiet = false;
 }
 
 static void enter(obda_modem_link_t *l, obda_modem_state_t st, uint32_t now)
@@ -249,6 +283,9 @@ static void enter(obda_modem_link_t *l, obda_modem_state_t st, uint32_t now)
         break;
     case OBDA_MODEM_OFF:
         reset_session(l);
+        while (l->sms_out_n > 0u) {
+            sms_out_finish(l, false, -1);
+        }
         break;
     default:
         break;
@@ -300,6 +337,7 @@ typedef struct {
     const char *len;
     const char *qos;
     const char *index;
+    const char *number;
     const uint8_t *payload;
     size_t payload_len;
     const char *body_prefix;
@@ -324,6 +362,7 @@ static bool run(obda_modem_link_t *l, uint8_t op, const char *tmpl, uint32_t tim
         v.len = x->len;
         v.qos = x->qos;
         v.index = x->index;
+        v.number = x->number;
         req.payload = x->payload;
         req.payload_len = x->payload_len;
         req.body_prefix = x->body_prefix;
@@ -493,6 +532,17 @@ static bool start_service(obda_modem_link_t *l, uint32_t now)
         x.body_prefix = "+CMGR:";
         return run(l, OP_SMS_READ, l->cmds->sms_read, l->cfg.cmd_timeout_ms, &x, now);
     }
+    if (l->sms_out_n > 0u && !l->sms_out_busy && registered_for(l, l->target_rat)) {
+        x.number = l->sms_out[l->sms_out_head].number;
+        x.payload = l->sms_out[l->sms_out_head].payload;
+        x.payload_len = l->sms_out[l->sms_out_head].payload_len;
+        if (run(l, OP_SMS_SEND, l->cmds->sms_send, l->cfg.slow_timeout_ms, &x, now)) {
+            l->sms_out_busy = true;
+            return true;
+        }
+        sms_out_finish(l, false, -1); /* cannot even be formatted: never retried */
+        return false;
+    }
     if (l->sweep_pending && reached(now, l->sweep_not_before)) {
         l->sweep_pending = false;
         l->list_overflow = false;
@@ -503,10 +553,16 @@ static bool start_service(obda_modem_link_t *l, uint32_t now)
     return false;
 }
 
-static void service_result(obda_modem_link_t *l, uint8_t op, obda_at_status_t st, uint32_t now)
+static void service_result(obda_modem_link_t *l, uint8_t op, obda_at_status_t st, int32_t code, uint32_t now)
 {
     bool ok = st == OBDA_AT_OK;
     switch (op) {
+    case OP_SMS_SEND:
+        if (st == OBDA_AT_TIMEOUT) {
+            l->esc_pending = true; /* the modem may still sit at the '>' prompt */
+        }
+        sms_out_finish(l, ok, st == OBDA_AT_CMS_ERROR ? code : -1);
+        break;
     case OP_SMS_READ:
         if (ok) {
             msg_finish(l);
@@ -1206,7 +1262,7 @@ void obda_modem_link_step(obda_modem_link_t *link, uint32_t now_ms, obda_modem_i
                 state_result(link, st, now_ms);
             }
         } else if (op != OP_NONE && op != OP_POLL) {
-            service_result(link, op, st, now_ms);
+            service_result(link, op, st, code, now_ms);
         }
     }
     if (link->wait != OBDA_LINK_WAIT_NONE && link->wait_armed) {
@@ -1216,7 +1272,19 @@ void obda_modem_link_step(obda_modem_link_t *link, uint32_t now_ms, obda_modem_i
             wait_done(link, false, now_ms);
         }
     }
-    if (link->at.status == OBDA_AT_IDLE) {
+    sms_out_expire(link, now_ms);
+    bool send_esc = false;
+    if (link->at.status == OBDA_AT_IDLE && link->esc_pending) {
+        /* Cancel a '>' prompt left open by a timed-out AT+CMGS: nothing is sent to anyone. */
+        link->esc_pending = false;
+        link->quiet = true;
+        link->quiet_until = now_ms + ESC_QUIET_MS;
+        send_esc = true;
+    }
+    if (link->quiet && reached(now_ms, link->quiet_until)) {
+        link->quiet = false;
+    }
+    if (link->at.status == OBDA_AT_IDLE && !link->quiet) {
         bool svc = service_allowed(link);
         bool started = false;
         if (svc && !link->last_was_service) {
@@ -1237,7 +1305,12 @@ void obda_modem_link_step(obda_modem_link_t *link, uint32_t now_ms, obda_modem_i
     }
     io->pwrkey_pulse_ms = link->pending_pwrkey_ms;
     link->pending_pwrkey_ms = 0u;
-    io->tx = obda_at_tx(&link->at, &io->tx_len);
+    if (send_esc) {
+        io->tx = &k_esc;
+        io->tx_len = 1u;
+    } else {
+        io->tx = obda_at_tx(&link->at, &io->tx_len);
+    }
 }
 
 obda_err_t obda_modem_link_publish(obda_modem_link_t *link, const char *topic, const uint8_t *payload,
@@ -1260,6 +1333,27 @@ obda_err_t obda_modem_link_publish(obda_modem_link_t *link, const char *topic, c
     link->pub_qos = qos;
     link->pub_phase = 0u;
     link->pub_pending = true;
+    return OBDA_OK;
+}
+
+obda_err_t obda_modem_link_send_sms(obda_modem_link_t *link, const char *number, const char *text, size_t len,
+                                    uint32_t now_ms)
+{
+    if (link == NULL || !obda_modem_phone_ok(number) || !obda_modem_sms_text_ok(text, len)) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    if (link->state == OBDA_MODEM_OFF || link->state == OBDA_MODEM_STOPPING ||
+        link->state == OBDA_MODEM_SIM_LOCKED || link->sms_out_n >= OBDA_MODEM_SMS_SEND_QUEUE) {
+        return OBDA_ERR_RATE_LIMITED;
+    }
+    size_t slot = (link->sms_out_head + link->sms_out_n) % OBDA_MODEM_SMS_SEND_QUEUE;
+    memset(&link->sms_out[slot], 0, sizeof link->sms_out[0]);
+    memcpy(link->sms_out[slot].number, number, strlen(number) + 1u);
+    memcpy(link->sms_out[slot].payload, text, len);
+    link->sms_out[slot].payload[len] = 0x1Au; /* Ctrl-Z ends the text and sends it */
+    link->sms_out[slot].payload_len = len + 1u;
+    link->sms_out[slot].queued_ms = now_ms;
+    link->sms_out_n++;
     return OBDA_OK;
 }
 

@@ -691,6 +691,14 @@ typedef struct {
         char text[400];
     } sms[FAKE_SMS];
     size_t deleted;
+    /* AT+CMGS */
+    bool cmgs_no_prompt;     /* never shows '>' */
+    const char *cmgs_reply;  /* after the text; NULL = "+CMGS: 7" and OK */
+    char cmgs_to[64];
+    uint8_t cmgs_text[400];
+    size_t cmgs_len;
+    size_t cmgs_sent;
+    size_t esc;
     char out[8192];
     size_t out_len;
 } fake_t;
@@ -709,6 +717,9 @@ typedef struct {
     uint8_t rx_payload[OBDA_MODEM_PAYLOAD_MAX];
     size_t rx_len;
     size_t n_rx;
+    size_t sms_done;
+    bool sms_ok;
+    int32_t sms_cms;
     char trace[65536];
 } link_rec_t;
 
@@ -810,6 +821,12 @@ static void fake_command(const char *cmd)
             }
         }
         fake_out("\r\nOK\r\n");
+    } else if (cmd_is(cmd, "AT+CMGS=")) {
+        snprintf(F.cmgs_to, sizeof F.cmgs_to, "%s", cmd + 8);
+        if (!F.cmgs_no_prompt) {
+            F.await = 4;
+            fake_out("\r\n> ");
+        }
     } else if (cmd_is(cmd, "AT+CMGD=")) {
         size_t i = (size_t)(cmd[8] - '0');
         if (i < FAKE_SMS && F.sms[i].used) {
@@ -824,6 +841,25 @@ static void fake_command(const char *cmd)
 
 static void fake_rx(const uint8_t *data, size_t len)
 {
+    if (len == 1u && data[0] == 0x1Bu) {
+        F.esc++; /* prompt cancelled */
+        F.await = 0;
+        return;
+    }
+    if (F.await == 4) {
+        TEST_ASSERT_TRUE(len >= 1u && len <= sizeof F.cmgs_text);
+        TEST_ASSERT_EQUAL_HEX8(0x1A, data[len - 1u]);
+        memcpy(F.cmgs_text, data, len - 1u);
+        F.cmgs_len = len - 1u;
+        F.await = 0;
+        if (F.cmgs_reply == NULL) {
+            F.cmgs_sent++;
+            fake_out("\r\n+CMGS: 7\r\n\r\nOK\r\n");
+        } else {
+            fake_out(F.cmgs_reply);
+        }
+        return;
+    }
     if (F.await != 0) {
         if (F.await == 1 && F.sub_n < OBDA_MODEM_SUB_MAX) {
             memcpy(F.subtopics[F.sub_n], data, len);
@@ -872,6 +908,14 @@ static void on_pub(void *ctx, bool ok)
     (void)ctx;
     LR.pub_done++;
     LR.pub_ok = ok;
+}
+
+static void on_sms_sent(void *ctx, bool ok, int32_t cms_error)
+{
+    (void)ctx;
+    LR.sms_done++;
+    LR.sms_ok = ok;
+    LR.sms_cms = cms_error;
 }
 
 static void on_state(void *ctx, obda_modem_state_t st)
@@ -968,7 +1012,7 @@ static bool saw_state(obda_modem_state_t st)
 
 static void link_setup(void)
 {
-    static const obda_modem_link_callbacks_t cb = {on_sms, on_mqtt, on_pub, on_state, on_trace, NULL, NULL};
+    static const obda_modem_link_callbacks_t cb = {on_sms, on_mqtt, on_pub, on_state, on_trace, NULL, NULL, on_sms_sent};
     memset(&F, 0, sizeof F);
     memset(&LR, 0, sizeof LR);
     F.sim_reply = "READY";
@@ -1361,6 +1405,161 @@ static void test_link_stop(void)
     TEST_ASSERT_EQUAL_UINT(n, F.log_n);
 }
 
+
+static void test_sms_text_and_number_checks(void)
+{
+    TEST_ASSERT_TRUE(obda_modem_sms_text_ok("1.R.LCK.142.OK.-.8pzbS0LaU3lMGvKVZPf5Cg", 39u));
+    TEST_ASSERT_TRUE(obda_modem_sms_text_ok("Hello, world! 1+1=2 (ok) #$%&'*/:;<=>?_\"", 40u));
+    char max[OBDA_MODEM_SMS_SEND_MAX + 1u];
+    memset(max, 'a', sizeof max);
+    TEST_ASSERT_TRUE(obda_modem_sms_text_ok(max, OBDA_MODEM_SMS_SEND_MAX));
+    TEST_ASSERT_FALSE(obda_modem_sms_text_ok(max, OBDA_MODEM_SMS_SEND_MAX + 1u)); /* too long */
+    TEST_ASSERT_FALSE(obda_modem_sms_text_ok("", 0u));
+    TEST_ASSERT_FALSE(obda_modem_sms_text_ok(NULL, 3u));
+    static const char *const bad[] = {"a[b", "a]b", "a\\b", "a^b", "a{b", "a}b", "a|b", "a~b", "a`b", "a@b",
+                                      "a\rb", "a\nb", "a\x1a" "b", "a\x1b" "b", "a\x7f" "b", "\xd0\xb0"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        TEST_ASSERT_FALSE_MESSAGE(obda_modem_sms_text_ok(bad[i], strlen(bad[i])), bad[i]);
+    }
+    TEST_ASSERT_FALSE(obda_modem_sms_text_ok("ab\0c", 4u)); /* embedded NUL */
+
+    TEST_ASSERT_TRUE(obda_modem_phone_ok("+97699112233"));
+    TEST_ASSERT_TRUE(obda_modem_phone_ok("99112233"));
+    TEST_ASSERT_TRUE(obda_modem_phone_ok("12345"));
+    TEST_ASSERT_TRUE(obda_modem_phone_ok("+123456789012345"));
+    TEST_ASSERT_FALSE(obda_modem_phone_ok("+1234567890123456")); /* 16 digits */
+    TEST_ASSERT_FALSE(obda_modem_phone_ok("1234"));              /* would not be masked */
+    TEST_ASSERT_FALSE(obda_modem_phone_ok("+"));
+    TEST_ASSERT_FALSE(obda_modem_phone_ok(""));
+    TEST_ASSERT_FALSE(obda_modem_phone_ok(NULL));
+    TEST_ASSERT_FALSE(obda_modem_phone_ok("9911\",\"2233"));
+    TEST_ASSERT_FALSE(obda_modem_phone_ok("++97699112233"));
+    TEST_ASSERT_FALSE(obda_modem_phone_ok("9911 2233"));
+
+    link_setup();
+    obda_modem_link_config_t c = CFG;
+    c.sms_send_ttl_ms = 0u;
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_modem_link_init(&LINK, &c, &CMDS, NULL));
+    obda_modem_cmdset_t m = CMDS;
+    m.sms_send = NULL;
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_modem_link_init(&LINK, &CFG, &m, NULL));
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_modem_link_send_sms(NULL, "99112233", "a", 1u, 0u));
+}
+
+static void test_link_sms_send(void)
+{
+    static const char reply[] = "1.R.LCK.142.OK.-.8pzbS0LaU3lMGvKVZPf5Cg";
+    link_setup();
+    /* not started: refused */
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_RATE_LIMITED, obda_modem_link_send_sms(&LINK, "+97699112233", reply, strlen(reply), NOW));
+    start_online();
+    pump(500u);
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_modem_link_send_sms(&LINK, "99\"", reply, strlen(reply), NOW));
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_modem_link_send_sms(&LINK, "+97699112233", "a~b", 3u, NOW));
+
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "+97699112233", reply, strlen(reply), NOW));
+    pump(500u);
+    TEST_ASSERT_EQUAL_UINT(1u, LR.sms_done);
+    TEST_ASSERT_TRUE(LR.sms_ok);
+    TEST_ASSERT_EQUAL_INT(-1, LR.sms_cms);
+    TEST_ASSERT_EQUAL_STRING("\"+97699112233\"", F.cmgs_to);
+    TEST_ASSERT_EQUAL_UINT(strlen(reply), F.cmgs_len);
+    TEST_ASSERT_EQUAL_MEMORY(reply, F.cmgs_text, strlen(reply));
+    TEST_ASSERT_EQUAL_UINT(1u, count_cmd("AT+CSMP=17,167,0,0"));
+    /* privacy: neither the number nor the text reached the trace */
+    TEST_ASSERT_NULL(strstr(LR.trace, "97699112233"));
+    TEST_ASSERT_NULL(strstr(LR.trace, "8pzbS0"));
+    TEST_ASSERT_NOT_NULL(strstr(LR.trace, ">AT+CMGS=\"+***********\""));
+    TEST_ASSERT_EQUAL_INT(OBDA_MODEM_ONLINE, obda_modem_link_state(&LINK));
+
+    /* queue depth 2; a third is refused */
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "a", 1u, NOW));
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112234", "b", 1u, NOW));
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_RATE_LIMITED, obda_modem_link_send_sms(&LINK, "99112235", "c", 1u, NOW));
+    pump(500u);
+    TEST_ASSERT_EQUAL_UINT(3u, LR.sms_done);
+    TEST_ASSERT_EQUAL_UINT(3u, F.cmgs_sent);
+    TEST_ASSERT_EQUAL_STRING("\"99112234\"", F.cmgs_to);
+}
+
+static void test_link_sms_send_errors(void)
+{
+    link_setup();
+    start_online();
+    pump(500u);
+
+    /* +CMS ERROR: reported with its code, no retry, link stays online */
+    F.cmgs_reply = "\r\n+CMS ERROR: 500\r\n";
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "x", 1u, NOW));
+    pump(500u);
+    TEST_ASSERT_EQUAL_UINT(1u, LR.sms_done);
+    TEST_ASSERT_FALSE(LR.sms_ok);
+    TEST_ASSERT_EQUAL_INT(500, LR.sms_cms);
+    TEST_ASSERT_EQUAL_UINT(1u, count_cmd("AT+CMGS="));
+    TEST_ASSERT_EQUAL_INT(OBDA_MODEM_ONLINE, obda_modem_link_state(&LINK));
+
+    /* no prompt: timeout, ESC cancels the prompt, then a quiet pause, then normal traffic */
+    F.cmgs_reply = NULL;
+    F.cmgs_no_prompt = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "y", 1u, NOW));
+    pump(CFG.slow_timeout_ms + 100u);
+    TEST_ASSERT_EQUAL_UINT(2u, LR.sms_done);
+    TEST_ASSERT_FALSE(LR.sms_ok);
+    TEST_ASSERT_EQUAL_INT(-1, LR.sms_cms);
+    TEST_ASSERT_EQUAL_UINT(1u, F.esc);
+    F.cmgs_no_prompt = false;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "z", 1u, NOW));
+    pump(1000u);
+    TEST_ASSERT_EQUAL_UINT(3u, LR.sms_done);
+    TEST_ASSERT_TRUE(LR.sms_ok);
+    TEST_ASSERT_EQUAL_UINT(1u, F.esc);
+
+    /* not registered: waits, then is dropped after the TTL */
+    link_setup();
+    CFG.sms_send_ttl_ms = 2000u;
+    static const obda_modem_link_callbacks_t cb = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, on_sms_sent};
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_init(&LINK, &CFG, &CMDS, &cb));
+    F.lte_ok = false;
+    F.gsm_ok = false;
+    obda_modem_link_start(&LINK, NOW);
+    pump(300u);
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "w", 1u, NOW));
+    pump(2500u);
+    TEST_ASSERT_EQUAL_UINT(1u, LR.sms_done);
+    TEST_ASSERT_FALSE(LR.sms_ok);
+    TEST_ASSERT_EQUAL_UINT(0u, count_cmd("AT+CMGS="));
+
+    /* queued when the link stops: reported as failed */
+    link_setup();
+    start_online();
+    F.cmgs_no_prompt = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "v", 1u, NOW));
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "u", 1u, NOW));
+    pump(100u);
+    obda_modem_link_stop(&LINK, NOW);
+    TEST_ASSERT_TRUE(run_until(OBDA_MODEM_OFF, 10000u));
+    TEST_ASSERT_EQUAL_UINT(2u, LR.sms_done);
+    TEST_ASSERT_FALSE(LR.sms_ok);
+}
+
+static void test_link_sms_send_between_mqtt(void)
+{
+    static const uint8_t payload[] = "{\"ok\":true}";
+    link_setup();
+    start_online();
+    pump(500u);
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_publish(&LINK, "v1/dev/dev-0001/result", payload, 11u, 1u));
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_modem_link_send_sms(&LINK, "99112233", "1.R.STA.1.OK.v12.6.AAAA", 23u, NOW));
+    pump(1000u);
+    TEST_ASSERT_EQUAL_UINT(1u, LR.pub_done);
+    TEST_ASSERT_TRUE(LR.pub_ok);
+    TEST_ASSERT_EQUAL_UINT(11u, F.pub_payload_len);
+    TEST_ASSERT_EQUAL_MEMORY(payload, F.pub_payload, 11u);
+    TEST_ASSERT_EQUAL_UINT(1u, LR.sms_done);
+    TEST_ASSERT_TRUE(LR.sms_ok);
+    TEST_ASSERT_EQUAL_MEMORY("1.R.STA.1.OK.v12.6.AAAA", F.cmgs_text, 23u);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1412,5 +1611,9 @@ int main(void)
     RUN_TEST(test_link_ri_wake_and_calls);
     RUN_TEST(test_link_sim_removed);
     RUN_TEST(test_link_stop);
+    RUN_TEST(test_sms_text_and_number_checks);
+    RUN_TEST(test_link_sms_send);
+    RUN_TEST(test_link_sms_send_errors);
+    RUN_TEST(test_link_sms_send_between_mqtt);
     return UNITY_END();
 }

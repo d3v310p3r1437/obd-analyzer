@@ -1,6 +1,7 @@
 /*
- * CAN (TWAI, CAN 2.0) helpers. The TWAI driver glue (listen-only by default, bit-rate
- * detection, filters) comes with P3-03/P3-04; this part is hardware-free and host-tested.
+ * CAN (TWAI, CAN 2.0) helpers, hardware-free and host-tested. The bus port is obda_can_bus.h,
+ * ISO-TP is obda_isotp.h and the TWAI glue for the command executor is obda_can_twai.h; listen-only
+ * OBD polling and bit-rate detection come with P3-03.
  */
 #pragma once
 

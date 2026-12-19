@@ -2,8 +2,8 @@
  * Command execution plan (CLAUDE.md rules 2, 4 and 7). SECURITY-REVIEW.
  *
  * Maps an allowed command to the profile's verified step list. Nothing is sent here: the plan is
- * plain data for the executor (TWAI/ISO-TP glue, later), which runs exactly these requests and
- * nothing else. There is no way to put a request into a plan other than through a verified
+ * plain data for the executor (obda_cmd_exec.h, ISO-TP over TWAI), which checks it again and runs
+ * exactly these requests and nothing else. There is no way to put a request into a plan other than through a verified
  * profile action, so a raw CAN frame or UDS request from MQTT/SMS can never reach the bus.
  */
 #pragma once
