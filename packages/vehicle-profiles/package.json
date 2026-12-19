@@ -12,8 +12,9 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
-    "build:profiles": "tsx scripts/build-profiles.ts"
+    "test": "vitest run && tsx scripts/build-profiles-c.ts --check",
+    "build:profiles": "tsx scripts/build-profiles.ts",
+    "build:profiles:c": "tsx scripts/build-profiles-c.ts"
   },
   "dependencies": {
     "zod": "^4.6.5"

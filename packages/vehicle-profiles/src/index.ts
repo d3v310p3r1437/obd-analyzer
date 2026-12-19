@@ -87,3 +87,15 @@ export {
   type WriteEligibility,
 } from "./trust.js";
 export { buildProfilesJson, parseProfileBundle, type ProfileBundle } from "./build.js";
+export {
+  C_LIMITS,
+  INTERLOCK_SIGNALS,
+  ProfileCGenError,
+  cActionRequestAllowed,
+  cIdentifier,
+  cString,
+  generateProfilesC,
+  type OmittedItem,
+  type ProfileCOptions,
+  type ProfileCOutput,
+} from "./c-gen.js";

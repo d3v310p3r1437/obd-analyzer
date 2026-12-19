@@ -65,6 +65,19 @@
   хуваалт аль хэдийн бий) flash encryption-тэй хамт release-д асаах. `nvs` хуваалт 24 KB: MQTT команд бүрт ~3 KB cache
   бичдэг тул flash-ийн элэгдэл ба хуваалтын хэмжээг bench дээр шалгах. NVS эвдэрсэн (`NO_FREE_PAGES`) төхөөрөмжийг
   яаж сэргээх (одоо устгахгүй, командыг хаана) — шийдэх. `CONFIG_OBDA_CMD_PIPELINE`-ийг хэзээ асаах (анхдагч унтраалттай).
+- [ ] **P4-02 YAML → C профайл генератор** — `packages/vehicle-profiles/src/c-gen.ts`, `src/node/profiles-c.ts`,
+  `firmware/profiles/` (генерацласан, гараар засахгүй). Төхөөрөмж юу гүйцэтгэхийг энэ шийднэ. Хянах зүйл: зөвхөн
+  `actionWriteEligibility`-г давсан **ба** `obda_cmd_plan_build`-ийн бүх шалгалтыг (≤ 8 алхам, `0x10` зөвхөн 01/03/81/83,
+  CAN id-ийн өргөн, `expect`, ≤ 10 сек) давсан action гарна; verified мөртлөө firmware татгалзах өгөгдөл = build алдаа
+  (чимээгүй орхихгүй); unverified ECU/action/signal/wake огт гарахгүй (сэтгэгдэлд жагсаана). **Санал болгосон
+  шийдвэрүүд (батлах/өөрчлөх):** (1) interlock signal-ын тогтсон нэр: `gear_park`, `hood_closed`, `doors_closed`,
+  `ignition_on` (`bits`, урт 1, **1 = нэрлэсэн төлөв**: P, хаалттай, асаалттай), `vehicle_speed` (`u8`, км/ц,
+  scale/bias-гүй) — бусад decode-ийг C-д гаргахгүй (төлөв "тодорхойгүй" = татгалзана); урвуу бит (1 = онгорхой)
+  хэрэгтэй машин гарвал schema өөрчлөх санал; (2) `gear_park`/`hood_closed` verified бол `OBDA_PROFILE_CAP_GEAR`/
+  `CAP_HOOD` асна (ENGINE_START-д шалгалт нэмэгдэнэ, хэзээ ч хасагдахгүй); (3) match өгөгдөл (WMI, CALID prefix),
+  профайлын sha256, interlock signal-ууд `obda_profile.h`-д талбаргүй тул түр `firmware/profiles/include/obda_profile_set.h`
+  -д; (4) `firmware/profiles/` ESP-IDF build-д хараахан холбогдоогүй (бодит профайл P2-03/P4-03-аар ирэхэд component
+  болгоно).
 
 ## 2. Утсан дээрх туршилт (блок) — P1-ийг бодитоор шалгах
 

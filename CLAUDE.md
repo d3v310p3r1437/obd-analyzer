@@ -43,6 +43,7 @@ cd tools/simulator && python -m obdsim                 # ELM327 эмулятор
 cd tools/simulator && pip install -e '.[dev]' && pytest   # симуляторын тест (Python байхгүй бол README-ийн Docker заавар)
 pnpm --filter @obda/dtc-kb build:kb                    # DTC мэдлэгийн сан: data/**/*.yaml шалгаад dist/ JSON + SQL
 pnpm --filter @obda/vehicle-profiles build:profiles   # машины профайл: profiles/**/*.yaml шалгаад dist/vehicle-profiles.json
+pnpm --filter @obda/vehicle-profiles build:profiles:c # firmware C хүснэгт: firmware/profiles/ (verified л); --check = хуучирсан эсэх
 pnpm --filter @obda/mobile start                       # мобайл апп (Expo dev server); bundle:check = Metro Android bundle
 pnpm --filter @obda/cli obda vin                       # CLI (зөвхөн унших): vin | dtc | pid 0C, --host/--port/--json
 NODE_ENV=development pnpm --filter @obda/backend start  # backend API v1 (dev: in-memory, SMS код консолд), http://127.0.0.1:3000

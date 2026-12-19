@@ -109,3 +109,16 @@ foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sm
   add_test(NAME ${name} COMMAND test_${name})
   set_tests_properties(${name} PROPERTIES TIMEOUT 30)
 endforeach()
+
+# Generated vehicle-profile tables (firmware/profiles/, written by packages/vehicle-profiles build:profiles:c):
+# the real set and the test-only fixture set, checked against obda_cmd_plan_build.
+set(PROFILES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../profiles")
+add_library(obda_profiles_gen STATIC "${PROFILES_DIR}/obda_profiles.c" "${PROFILES_DIR}/test/obda_profiles_fixture.c")
+target_include_directories(obda_profiles_gen PUBLIC "${PROFILES_DIR}/include" "${PROFILES_DIR}" "${PROFILES_DIR}/test")
+target_link_libraries(obda_profiles_gen PUBLIC obda_components)
+target_compile_options(obda_profiles_gen PRIVATE ${OBDA_WARNINGS})
+add_executable(test_profiles_gen "test/test_profiles_gen.c")
+target_link_libraries(test_profiles_gen PRIVATE obda_profiles_gen obda_test_support obda_components unity)
+target_compile_options(test_profiles_gen PRIVATE ${OBDA_WARNINGS})
+add_test(NAME profiles_gen COMMAND test_profiles_gen)
+set_tests_properties(profiles_gen PROPERTIES TIMEOUT 30)
