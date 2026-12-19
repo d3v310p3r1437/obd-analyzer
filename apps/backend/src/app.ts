@@ -59,6 +59,11 @@ export interface CreateServicesOptions {
   certificateIssuer?: CertificateIssuer;
   /** Alert delivery. Default: the one named by `config.devices.alertNotifier`. */
   alertNotifier?: AlertNotifier;
+  /**
+   * Device, telemetry and alert stores replacing those of `repositories` (DEVICE_STORE=postgres; main.ts
+   * opens the pool and passes `createPgDeviceStores`).
+   */
+  deviceStores?: Pick<Repositories, "devices" | "telemetry" | "alerts">;
 }
 
 function createLlm(config: AppConfig): LlmClient | undefined {
@@ -88,7 +93,14 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     throw new Error(`SMS sender "${sms.name}" is development-only and refused on a non-loopback host`);
   }
   const keys = deriveServerKeys(config.serverSecret);
-  const repos = options.repositories ?? createMemoryRepositories(clock);
+  const repos: Repositories = {
+    ...(options.repositories ?? createMemoryRepositories(clock)),
+    ...options.deviceStores,
+  };
+  if (config.deviceStore === "postgres" && options.deviceStores === undefined) {
+    // Never fall back to memory silently: the operator asked for persistent telemetry.
+    throw new Error("DEVICE_STORE=postgres but no PostgreSQL device stores were given");
+  }
   const store = new RecordStore(repos.records, clock);
   const llm = options.llm ?? createLlm(config);
   const issuer = options.certificateIssuer ?? createCertificateIssuer(config.devices.caProvider);

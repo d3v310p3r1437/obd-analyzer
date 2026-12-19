@@ -22,8 +22,8 @@ import { normalizeDtcs } from "../alerts/rules.js";
 import { deviceEventSchema, telemetryMessageSchema } from "./schema.js";
 
 /**
- * Why a device message was not stored. The MQTT bridge (not built yet) counts these per reason; nothing
- * is logged per message, so a misbehaving device cannot flood the logs.
+ * Why a device message was not stored. The MQTT bridge (src/telemetry/mqtt-bridge.ts) counts these per
+ * reason; nothing is logged per message, so a misbehaving device cannot flood the logs.
  */
 export type IngestRejection =
   | "invalid_device_id"
@@ -42,7 +42,7 @@ export type IngestResult =
   { accepted: true; alerts: AlertRecord[] } | { accepted: false; reason: IngestRejection };
 
 /**
- * Entry point for the future MQTT bridge (docs/specs/device-provisioning.md §4). `deviceId` must come from
+ * Entry point for the MQTT bridge (docs/specs/device-provisioning.md §4). `deviceId` must come from
  * the topic that EMQX's ACL ties to the client certificate's CN, never from the payload.
  */
 export interface TelemetryIngest {
@@ -120,7 +120,8 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; reason: IngestRejection }
 
 /**
  * Telemetry ingest (PLAN §6.6 `telemetry`) and the owner's read access. Storage is behind the
- * `TelemetryStore` port: in memory for now, TimescaleDB later (src/telemetry/timescale.ts).
+ * `TelemetryStore` port: in memory by default, TimescaleDB with DEVICE_STORE=postgres
+ * (src/adapters/postgres/devices.ts).
  */
 export class TelemetryService implements TelemetryIngest {
   constructor(private readonly deps: TelemetryServiceDeps) {}
@@ -208,8 +209,8 @@ export class TelemetryService implements TelemetryIngest {
   }
 
   /**
-   * Retention (SECURITY.md §6, default 90 days): deletes old telemetry and alerts. Meant for a daily job;
-   * the scheduler comes with the hosting decision.
+   * Retention (SECURITY.md §6, default 90 days): deletes old telemetry and alerts. Run daily by the
+   * `retention-purge` job (src/jobs/background.ts).
    */
   async purgeExpired(): Promise<{ telemetry: number; alerts: number }> {
     const cutoff = this.deps.clock.now() - this.deps.policy.telemetryRetentionMs;

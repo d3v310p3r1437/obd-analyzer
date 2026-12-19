@@ -91,8 +91,8 @@ export class AlertService {
   }
 
   /**
-   * device_offline for every bound device that has been silent too long. Meant for a periodic job (every
-   * few minutes; the scheduler, e.g. BullMQ, comes with the hosting decision). Returns the new alerts.
+   * device_offline for every bound device that has been silent too long. Run every few minutes by the
+   * `offline-sweep` job (src/jobs/background.ts). Returns the new alerts.
    */
   async sweepOffline(): Promise<AlertRecord[]> {
     const now = this.deps.clock.now();

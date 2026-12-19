@@ -10,7 +10,8 @@
         "OBDSIM_KLINE_PORT",
         "OBDSIM_WS_PORT",
         "OBDSIM_ENGINE_OFF_WS_PORT",
-        "OBDA_PG_URL"
+        "OBDA_PG_URL",
+        "OBDA_TIMESCALE_URL"
       ]
     },
     "build:kb": {

@@ -193,8 +193,21 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - [ ] **Төхөөрөмжийн CA** (mTLS сертификат) — managed private CA эсвэл KMS/HSM дээрх өөрийн CA. Одоо
     `DEVICE_CA_PROVIDER=none` (юу ч гарын үсэг зурахгүй, production-д татгалзана). Сертификатын хугацаа 2 жил.
     **(блок)** T2 төхөөрөмжийг cloud-д холбоход.
-  - [ ] **EMQX hosting** (өөрөө байршуулах эсвэл EMQX Cloud) ба MQTT bridge — spec §4-ийн тохиргоог батлах.
-  - [ ] **TimescaleDB hosting** — §6-ийн DB hosting-оос хамаарна (`apps/backend/sql/001_telemetry_timescale.sql`).
+  - [ ] **SECURITY-REVIEW: MQTT bridge, SQL адаптер (2-р хэсэг)** — `apps/backend/src/telemetry/mqtt-bridge.ts`
+    (device id зөвхөн topic-оос, layout regex, бүртгэлгүй/эзэмшигчгүй ID-г татгалзах), `src/adapters/mqtt-transport.ts`
+    (mTLS, `rejectUnauthorized` үргэлж), `src/config.ts` (production-д `mqtts://` + CA/cert/key, DB-д
+    `sslmode=verify-full`), `src/adapters/postgres/` (параметртэй query, `(device_id, binding_id)` шүүлт),
+    `deploy/emqx/` (хоёр listener, ACL: bridge-ийн эрхийг дотоод сүлжээний хаягаар хязгаарласан).
+  - [ ] **EMQX hosting** (өөрөө байршуулах эсвэл EMQX Cloud) — `deploy/emqx/emqx.example.hocon`,
+    `acl.example.conf`-ийг батлах (дотоод сүлжээний хаяг, rate limit, CRL-ийн эх үүсвэр). Одоо `MQTT_BRIDGE=none`.
+  - [ ] **Backend-ийн MQTT клиент сертификат** — төхөөрөмжийн CA-аас тусдаа **service CA**, CN = `obda-backend-bridge`;
+    түлхүүрийг хаана хадгалах (secret manager), эргүүлэх хугацаа. `MQTT_CERT_FILE`/`MQTT_KEY_FILE`/`MQTT_CA_FILE`.
+  - [ ] **PostgreSQL + TimescaleDB hosting** — §6-ийн DB hosting-оос хамаарна (managed Timescale Cloud эсвэл
+    өөрөө). `DEVICE_STORE=postgres`, `DATABASE_URL` (`sslmode=verify-full`), migration-ийг production-д тусад нь
+    (`db:migrate`, `DB_MIGRATE_ON_START=0`) ажиллуулах эрх. Одоо анхдагч `memory`; CI-д `timescale/timescaledb:latest-pg16`.
+  - [ ] **Үечилсэн ажлын давтамж ба ажиллуулах газар** — offline шалгалт 5 мин (`OFFLINE_SWEEP_INTERVAL_SECONDS`),
+    retention өдөрт (`RETENTION_PURGE_INTERVAL_SECONDS`). Анхдагч процесс доторх `SCHEDULER=interval`; олон instance
+    бол нэгээс бусдад нь `none`, эсвэл BullMQ (Redis) руу шилжих.
   - [ ] **Push ба SMS сэрэмжлүүлэг** — FCM/APNs (Firebase, Apple бүртгэл), SMS үйлчилгээ үзүүлэгч (дээрх P2-07-той
     ижил байж болно). Одоо `ALERT_NOTIFIER=log`: зөвхөн alert id/төрөл/ноцтой байдлыг логлоно, хэрэглэгч апп-аас
     (`GET /v1/devices/:id/alerts`) л харна.

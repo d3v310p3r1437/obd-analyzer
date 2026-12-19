@@ -8,7 +8,11 @@ export { type AppServices, type CreateServicesOptions, createServices } from "./
 export {
   type AppConfig,
   type AuthPolicy,
+  type DatabaseConfig,
   type DevicePolicy,
+  type DeviceStoreName,
+  type JobsConfig,
+  type MqttBridgeConfig,
   type ShareLinkPolicy,
   type SmsProviderName,
   ConfigError,
@@ -25,6 +29,12 @@ export * from "./adapters/memory.js";
 export * from "./adapters/memory-devices.js";
 export * from "./adapters/certificate-issuer.js";
 export * from "./adapters/alert-notifier.js";
+export type * from "./ports/sql.js";
+export type * from "./ports/mqtt.js";
+export * from "./adapters/postgres/devices.js";
+export * from "./adapters/postgres/migrations.js";
+export * from "./adapters/postgres/pool.js";
+export * from "./adapters/mqtt-transport.js";
 export { ConsoleSmsSender, type OutboxMessage, OutboxSmsSender, createSmsSender } from "./adapters/sms.js";
 export * from "./auth/otp-service.js";
 export * from "./auth/session-service.js";
@@ -40,6 +50,9 @@ export * from "./telemetry/telemetry-service.js";
 export * from "./telemetry/timescale.js";
 export * from "./alerts/rules.js";
 export * from "./alerts/alert-service.js";
+export * from "./telemetry/mqtt-bridge.js";
+export * from "./jobs/scheduler.js";
+export * from "./jobs/background.js";
 export * from "./http/api.js";
 export * from "./http/http-core.js";
 export { ApiError } from "./shared/errors.js";
