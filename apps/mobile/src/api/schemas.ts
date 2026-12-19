@@ -32,6 +32,8 @@ export type TokenPair = z.infer<typeof tokenPairSchema>;
 export const loginResultSchema = tokenPairSchema.extend({
   userId: id,
   isNewUser: z.boolean(),
+  /** True when the server enrolled this session's step-up key (absent on older servers = false). */
+  stepUpEnrolled: z.boolean().optional(),
 });
 export type LoginResult = z.infer<typeof loginResultSchema>;
 
@@ -143,3 +145,32 @@ export const commandListSchema = z.object({
   nextCursor: z.string().max(256).nullable(),
 });
 export type CommandList = z.infer<typeof commandListSchema>;
+
+// --- server-checked step-up and SMS keys (proposal, docs/specs/device-provisioning.md §9) -------------------
+
+export const stepUpChallengeSchema = z.object({
+  challengeId: z.string().regex(/^[0-9a-f-]{36}$/),
+  nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  expiresAt: epochMs,
+});
+export type StepUpChallenge = z.infer<typeof stepUpChallengeSchema>;
+
+const kidSchema = z.string().regex(/^[0-9a-z]{1,8}$/);
+
+export const smsKeyStatusSchema = z.object({
+  enabled: z.boolean(),
+  kid: kidSchema,
+  epoch: z.number().int().min(1).max(0xffff_ffff),
+});
+export type SmsKeyStatus = z.infer<typeof smsKeyStatusSchema>;
+
+export const smsKeyGrantSchema = z.object({
+  deviceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  kid: kidSchema,
+  epoch: z.number().int().min(1).max(0xffff_ffff),
+  /** K_user, 32 bytes in base64url. Secret: goes straight into the secure store, never into state or logs. */
+  key: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  ctrFloor: z.number().int().min(0).max(0xffff_ffff),
+  issuedAt: epochMs,
+});
+export type SmsKeyGrant = z.infer<typeof smsKeyGrantSchema>;

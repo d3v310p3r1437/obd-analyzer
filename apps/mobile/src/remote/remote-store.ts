@@ -4,8 +4,8 @@
 // counter -> sign SMS -> composer" is enforced here and in request.ts / sms.ts.
 
 import { createStore } from "zustand";
-import type { CommandRequestBody, CommandsApi } from "../api/endpoints";
-import type { CommandView } from "../api/schemas";
+import type { CommandRequestBody, CommandsApi, SmsKeyApi } from "../api/endpoints";
+import type { CommandView, SmsKeyGrant } from "../api/schemas";
 import { normalizePhone } from "../auth/phone";
 import {
   type CommandCode,
@@ -28,6 +28,7 @@ import type { ComposeResult, SmsComposer } from "./sms-composer";
 import {
   type DevicePhoneStore,
   type PendingSms,
+  type SmsCounterStore,
   type SmsKeyStore,
   type SmsReplyCheck,
   type SmsSignError,
@@ -36,13 +37,24 @@ import {
   smsAllowed,
 } from "./sms";
 import {
+  STEP_UP_MAX_AGE_MS,
   type StepUpAuthenticator,
   type StepUpFailure,
   type StepUpProof,
   commandPurpose,
+  consumeStepUp,
   requireStepUp,
   smsPurpose,
 } from "./step-up";
+import { type ServerProofError, type ServerStepUp } from "./server-step-up";
+import {
+  type SmsKeySetupError,
+  type SmsKeyState,
+  applySmsKeyGrant,
+  reconcileSmsKey,
+  smsKeyErrorOf,
+  smsKeyPurpose,
+} from "./sms-key";
 import { type TrackEnd, type TrackOptions, trackCommand } from "./tracker";
 
 export const HISTORY_LIMIT = 20;
@@ -50,7 +62,8 @@ export const HISTORY_LIMIT = 20;
 export type Prompt = { message: string; cancelLabel: string };
 
 /** Everything the screen can show as an error of the current command (`remote.error.<code>`). */
-export type RemoteError = CommandError | BuildError | `step_up_${StepUpFailure}`;
+export type RemoteError =
+  CommandError | BuildError | `step_up_${StepUpFailure}` | `server_step_up_${ServerProofError}`;
 
 export type CurrentPhase =
   | "step_up"
@@ -79,13 +92,20 @@ export type SmsError =
   | "sms_unavailable"
   | "compose_failed"
   | "store_failed"
-  | "key_missing";
+  | "key_missing"
+  | SmsKeySetupError
+  | `server_step_up_${ServerProofError}`;
 
 export interface SmsState {
   /** E.164 of the device SIM; the screen only ever shows it masked. */
   phone: string | null;
   /** A K_user is stored for this device. */
   configured: boolean;
+  /**
+   * `unknown` (server not asked or unreachable), `disabled` (the server delivers no SMS keys), `missing`
+   * (none on the phone), `ready`, `rotated` (the stored key was for an older ownership period: dropped).
+   */
+  keyState: SmsKeyState;
   /** The phone can open an SMS composer. */
   available: boolean;
   busy: boolean;
@@ -115,6 +135,8 @@ export interface RemoteState {
   savePhone(raw: string): Promise<boolean>;
   clearPhone(): Promise<void>;
   sendSms(command: CommandCode, prompt: Prompt): Promise<void>;
+  /** Step-up, then fetch K_user from the server into the secure store (proposal, device-provisioning §9). */
+  setupSmsKey(prompt: Prompt): Promise<void>;
   checkReply(text: string): Promise<void>;
   /** Stops polling and forgets the device (screen closed, sign-out). */
   clear(): void;
@@ -131,6 +153,12 @@ export interface RemoteDeps {
   random?: RandomBytes;
   sleep?(ms: number, signal: AbortSignal): Promise<void>;
   trackOptions?: TrackOptions;
+  /** Server-checked step-up proofs for UNLOCK/ENGINE_* (absent: only `confirm: true`, as before). */
+  serverStepUp?: ServerStepUp;
+  /** SMS key delivery from the server; absent = the key can only come from elsewhere. */
+  smsKeys?: SmsKeyApi;
+  /** Needed with `smsKeys`: the delivered counter floor is written here. */
+  counters?: SmsCounterStore;
 }
 
 /** Facts the recent command history tells about the device (newest first or any order). */
@@ -165,6 +193,7 @@ export function historyFacts(items: readonly CommandView[]): {
 const emptySms: SmsState = {
   phone: null,
   configured: false,
+  keyState: "unknown",
   available: false,
   busy: false,
   error: null,
@@ -190,6 +219,8 @@ export function createRemoteStore(deps: RemoteDeps) {
   let controller: AbortController | null = null;
   /** The body of the current tap, kept for a retry with the same idempotency key. */
   let lastBody: CommandRequestBody | null = null;
+  /** When the local step-up of the current tap succeeded (a retry may get a new server proof until 60 s). */
+  let lastStepUpAt: number | null = null;
 
   return createStore<RemoteState>()((set, get) => {
     const patchCurrent = (patch: Partial<CurrentCommand>) =>
@@ -263,11 +294,38 @@ export function createRemoteStore(deps: RemoteDeps) {
       if (controller === own && get().deviceId === deviceId) finish(end);
     };
 
+    /**
+     * The server proof for a high-risk command, after the local gate. `undefined` = send without one (no
+     * server step-up wired, or this session has no key: a STEP_UP_REQUIRED server then answers 403).
+     */
+    const serverProof = async (
+      deviceId: string,
+      command: CommandCode,
+    ): Promise<{ ok: true; proof: string | undefined } | { ok: false }> => {
+      if (!deps.serverStepUp || !needsStepUp(command)) return { ok: true, proof: undefined };
+      const r = await deps.serverStepUp.proof(commandPurpose(deviceId, command));
+      if (r.ok) return { ok: true, proof: r.proof };
+      if (r.error === "not_enrolled") return { ok: true, proof: undefined };
+      patchCurrent({
+        phase: r.error === "network" || r.error === "rate_limited" ? "send_failed" : "error",
+        error: `server_step_up_${r.error}`,
+        retryAfterSeconds: r.retryAfterSeconds ?? null,
+      });
+      return { ok: false };
+    };
+
     const post = async (deviceId: string, body: CommandRequestBody) => {
       patchCurrent({ phase: "sending", error: null, retryAfterSeconds: null });
       let view: CommandView;
       try {
-        view = await deps.api.sendCommand(deviceId, body);
+        const command = isCommandCode(body.command) ? body.command : null;
+        const proof =
+          command === null ? { ok: true as const, proof: undefined } : await serverProof(deviceId, command);
+        if (!proof.ok || get().deviceId !== deviceId) return;
+        view =
+          proof.proof === undefined
+            ? await deps.api.sendCommand(deviceId, body)
+            : await deps.api.sendCommand(deviceId, body, { stepUpProof: proof.proof });
       } catch (err) {
         if (get().deviceId !== deviceId) return;
         const { error, retryAfterSeconds } = commandErrorOf(err);
@@ -304,14 +362,25 @@ export function createRemoteStore(deps: RemoteDeps) {
           set({ deviceId });
         }
         set((s) => ({ history: { ...s.history, status: "loading" } }));
-        const [stepUp, history, phone, credential, available] = await Promise.all([
+        const [stepUp, history, phone, stored, available, keyStatus] = await Promise.all([
           deps.stepUp.availability().catch(() => "unavailable" as const),
           deps.api.listCommands(deviceId, HISTORY_LIMIT).catch(() => null),
           deps.phones.load(deviceId).catch(() => null),
           deps.keys.load(deviceId).catch(() => null),
           deps.composer.isAvailable().catch(() => false),
+          deps.smsKeys ? deps.smsKeys.status(deviceId).catch(() => null) : Promise.resolve(null),
         ]);
         if (get().deviceId !== deviceId) return;
+        // A key of an older ownership period (other kid) can never work again: drop it.
+        const reconciled = reconcileSmsKey(stored?.kid ?? null, keyStatus);
+        let credential = stored;
+        if (reconciled.drop) {
+          await deps.keys.clear(deviceId).catch(() => undefined);
+          credential = null;
+          if (get().deviceId !== deviceId) return;
+        }
+        const keyState: SmsKeyState =
+          !deps.smsKeys && reconciled.state === "unknown" ? "missing" : reconciled.state;
         const facts = historyFacts(history?.items ?? []);
         set((s) => ({
           stepUp,
@@ -319,7 +388,7 @@ export function createRemoteStore(deps: RemoteDeps) {
           remoteStart: facts.remoteStartAbsent ? "absent" : s.remoteStart,
           unsupported: [...new Set([...s.unsupported, ...facts.unsupported])],
           lastRemoteStartAt: history ? facts.lastRemoteStartAt : s.lastRemoteStartAt,
-          sms: { ...s.sms, phone, configured: credential !== null, available },
+          sms: { ...s.sms, phone, configured: credential !== null, keyState, available },
         }));
       },
 
@@ -329,6 +398,7 @@ export function createRemoteStore(deps: RemoteDeps) {
         const phase = get().current?.phase;
         if (phase === "step_up" || phase === "sending" || phase === "tracking") return;
         lastBody = null;
+        lastStepUpAt = null;
         set({ current: { command, phase: "step_up", view: null, error: null, retryAfterSeconds: null } });
 
         let stepUpProof: StepUpProof | null = null;
@@ -346,6 +416,7 @@ export function createRemoteStore(deps: RemoteDeps) {
             return;
           }
           stepUpProof = gate.proof;
+          lastStepUpAt = gate.proof.at;
         }
         const built = buildCommandRequest(
           {
@@ -368,6 +439,17 @@ export function createRemoteStore(deps: RemoteDeps) {
       async retry() {
         const { deviceId, current } = get();
         if (deviceId === null || current?.phase !== "send_failed" || lastBody === null) return;
+        // A server proof is single-use, so a retry needs a new one; only within the local step-up's
+        // lifetime, otherwise the user confirms again with a new tap.
+        if (
+          deps.serverStepUp &&
+          isCommandCode(lastBody.command) &&
+          needsStepUp(lastBody.command) &&
+          (lastStepUpAt === null || now() - lastStepUpAt > STEP_UP_MAX_AGE_MS)
+        ) {
+          patchCurrent({ phase: "error", error: "step_up_required" });
+          return;
+        }
         await post(deviceId, lastBody);
       },
 
@@ -438,6 +520,37 @@ export function createRemoteStore(deps: RemoteDeps) {
           patchSms({ pending: { command, ctr: signed.ctr, composed } });
         } finally {
           patchSms({ busy: false });
+        }
+      },
+
+      async setupSmsKey(prompt) {
+        const deviceId = get().deviceId;
+        if (deviceId === null || get().sms.busy) return;
+        const { smsKeys, serverStepUp, counters } = deps;
+        if (!smsKeys || !serverStepUp || !counters) return patchSms({ error: "key_unavailable" });
+        patchSms({ busy: true, error: null });
+        try {
+          const purpose = smsKeyPurpose(deviceId);
+          // 1. The phone's own biometric/PIN, then 2. the server-checked proof made with the session key.
+          const gate = await requireStepUp(deps.stepUp, purpose, prompt, now);
+          if (!gate.ok) return patchSms({ error: `step_up_${gate.reason}` });
+          if (!consumeStepUp(gate.proof, purpose, now())) return patchSms({ error: "step_up_required" });
+          const proof = await serverStepUp.proof(purpose);
+          if (get().deviceId !== deviceId) return;
+          if (!proof.ok) return patchSms({ error: `server_step_up_${proof.error}` });
+          let grant: SmsKeyGrant;
+          try {
+            grant = await smsKeys.issue(deviceId, proof.proof);
+          } catch (err) {
+            return patchSms({ error: smsKeyErrorOf(err) });
+          }
+          if (get().deviceId !== deviceId) return;
+          const applied = await applySmsKeyGrant(deps.keys, counters, deviceId, grant);
+          if (applied !== "ok")
+            return patchSms({ error: applied === "invalid" ? "key_setup_failed" : "store_failed" });
+          patchSms({ configured: true, keyState: "ready", error: null });
+        } finally {
+          if (get().deviceId === deviceId) patchSms({ busy: false });
         }
       },
 

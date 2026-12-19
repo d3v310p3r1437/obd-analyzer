@@ -1,0 +1,111 @@
+import { p256 } from "@noble/curves/nist.js";
+import { base64urlDecode, base64urlEncode, bytesToHex, utf8Encode } from "@obda/core";
+
+/*
+ * Server-checked step-up (proposal, docs/specs/device-provisioning.md §9, SECURITY-REVIEW).
+ *
+ * At sign-in the app makes a P-256 key pair for its session and sends the public key with the OTP it was
+ * just texted. Before a high-risk remote command or the SMS key delivery the app asks the server for a
+ * challenge bound to the session and to one purpose, confirms the user with biometrics/PIN on the phone,
+ * signs the challenge with the session key and sends `<challengeId>.<signature>` with the request. The
+ * server checks the signature against the key enrolled for that session and spends the challenge once.
+ *
+ * No crypto is written here: ECDSA P-256 / SHA-256 from @noble/curves (CLAUDE.md rule 5), deterministic
+ * (RFC 6979) and low-S, the same settings as the MQTT command signature.
+ */
+
+export const STEP_UP_DOMAIN = "OBDA-STEPUP-v1";
+
+/** Uncompressed SEC1 public key: 0x04 || X || Y. */
+export const STEP_UP_PUBLIC_KEY_BYTES = 65;
+const SIG_BYTES = 64;
+
+const CHALLENGE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+/** 32 random bytes in base64url without padding. */
+const NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
+const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** `cmd:<device id>:<COMMAND>` or `smskey:<device id>`; never contains the `|` separator. */
+const PURPOSE_RE = /^(cmd:[A-Za-z0-9_-]{1,64}:[A-Z_]{1,32}|smskey:[A-Za-z0-9_-]{1,64})$/;
+
+export interface StepUpFields {
+  challengeId: string;
+  nonce: string;
+  sessionId: string;
+  purpose: string;
+}
+
+/** Purpose of a step-up for one remote command on one device. */
+export function stepUpCommandPurpose(deviceId: string, command: string): string {
+  return `cmd:${deviceId}:${command}`;
+}
+
+/** Purpose of a step-up for fetching the SMS key (K_user) of one device. */
+export function stepUpSmsKeyPurpose(deviceId: string): string {
+  return `smskey:${deviceId}`;
+}
+
+export function isStepUpPurpose(purpose: string): boolean {
+  return PURPOSE_RE.test(purpose);
+}
+
+/** The signed bytes: `OBDA-STEPUP-v1|<challengeId>|<nonce>|<sessionId>|<purpose>`. Throws on bad fields. */
+export function stepUpMessage(f: StepUpFields): Uint8Array {
+  if (!CHALLENGE_ID_RE.test(f.challengeId)) throw new RangeError("invalid challengeId");
+  if (!NONCE_RE.test(f.nonce)) throw new RangeError("invalid nonce");
+  if (!SESSION_ID_RE.test(f.sessionId)) throw new RangeError("invalid sessionId");
+  if (!PURPOSE_RE.test(f.purpose)) throw new RangeError("invalid purpose");
+  return utf8Encode([STEP_UP_DOMAIN, f.challengeId, f.nonce, f.sessionId, f.purpose].join("|"));
+}
+
+/**
+ * A new session secret key (32 bytes) from `seed`: at least 48 bytes from a CSPRNG, reduced into the
+ * curve order without bias (FIPS 186-5 A.2.1 via @noble/curves). Never pass a non-cryptographic source.
+ */
+export function stepUpSecretKeyFromSeed(seed: Uint8Array): Uint8Array {
+  if (seed.length < 48) throw new RangeError("seed must be at least 48 bytes");
+  return p256.utils.randomSecretKey(seed);
+}
+
+/** Uncompressed public key (65 bytes) of a session secret key. */
+export function stepUpPublicKey(secretKey: Uint8Array): Uint8Array {
+  return p256.getPublicKey(secretKey, false);
+}
+
+/** True for a 65-byte uncompressed SEC1 key that is a point on P-256. */
+export function isValidStepUpPublicKey(publicKey: Uint8Array): boolean {
+  if (publicKey.length !== STEP_UP_PUBLIC_KEY_BYTES || publicKey[0] !== 0x04) return false;
+  try {
+    p256.Point.fromHex(bytesToHex(publicKey)).assertValidity();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** App side: signature over the challenge, `r || s` (64 bytes, low-S) in base64url (86 characters). */
+export function signStepUp(fields: StepUpFields, secretKey: Uint8Array): string {
+  const sig = p256.sign(stepUpMessage(fields), secretKey, {
+    prehash: true,
+    lowS: true,
+    extraEntropy: false,
+    format: "compact",
+  });
+  return base64urlEncode(sig);
+}
+
+/** Server side: strict check (low-S, uncompressed on-curve key). Malformed input is simply invalid. */
+export function verifyStepUp(fields: StepUpFields, signature: string, publicKey: Uint8Array): boolean {
+  if (!/^[A-Za-z0-9_-]{86}$/.test(signature)) return false;
+  if (!isValidStepUpPublicKey(publicKey)) return false;
+  try {
+    const sig = base64urlDecode(signature);
+    if (sig.length !== SIG_BYTES) return false;
+    return p256.verify(sig, stepUpMessage(fields), publicKey, {
+      prehash: true,
+      lowS: true,
+      format: "compact",
+    });
+  } catch {
+    return false;
+  }
+}

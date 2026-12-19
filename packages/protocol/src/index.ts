@@ -43,3 +43,17 @@ export {
   type CommandVerifyContext,
   type CommandVerifyResult,
 } from "./mqtt.js";
+export {
+  STEP_UP_DOMAIN,
+  STEP_UP_PUBLIC_KEY_BYTES,
+  isStepUpPurpose,
+  isValidStepUpPublicKey,
+  signStepUp,
+  stepUpCommandPurpose,
+  stepUpMessage,
+  stepUpPublicKey,
+  stepUpSecretKeyFromSeed,
+  stepUpSmsKeyPurpose,
+  verifyStepUp,
+  type StepUpFields,
+} from "./step-up.js";

@@ -11,6 +11,12 @@ import { AlertService } from "./alerts/alert-service.js";
 import { createSmsSender } from "./adapters/sms.js";
 import { OtpService } from "./auth/otp-service.js";
 import { SessionService } from "./auth/session-service.js";
+import { StepUpService } from "./auth/step-up-service.js";
+import { MemoryStepUpStore } from "./adapters/memory-step-up.js";
+import { NoSmsKeyDeriver } from "./adapters/sms-key-vault.js";
+import type { SmsKeyDeriver } from "./ports/sms-keys.js";
+import type { StepUpStore } from "./ports/step-up.js";
+import { SmsKeyService } from "./smskeys/sms-key-service.js";
 import { type AppConfig, isLoopbackHost } from "./config.js";
 import type { CommandSigner } from "./ports/commands.js";
 import type { AlertNotifier, CertificateIssuer } from "./ports/devices.js";
@@ -37,6 +43,10 @@ export interface AppServices {
   sms: SmsSender;
   otp: OtpService;
   sessions: SessionService;
+  /** Server-checked step-up for high-risk commands and the SMS key (proposal, device-provisioning §9). */
+  stepUp: StepUpService;
+  /** SMS fallback key (K_user) delivery; off with SMS_KEY_VAULT=none. */
+  smsKeys: SmsKeyService;
   vehicles: VehicleService;
   reports: ReportService;
   sync: SyncService;
@@ -86,6 +96,10 @@ export interface CreateServicesOptions {
   commandSigner?: CommandSigner;
   /** Broker connection for publishing commands (main.ts creates it when MQTT_BRIDGE=mqtt). Default: none. */
   mqttTransport?: MqttTransport | null;
+  /** Step-up keys and challenges. Default: in memory; DATA_STORE=postgres needs the PostgreSQL one. */
+  stepUpStore?: StepUpStore;
+  /** Device root key vault for SMS keys. Default: none. main.ts passes `createSmsKeyDeriver(config.smsKeys)`. */
+  smsKeyDeriver?: SmsKeyDeriver;
 }
 
 function createLlm(config: AppConfig): LlmClient | undefined {
@@ -149,6 +163,24 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     throw new Error(`command signer "${signer.name}" is not production-ready; refusing to start`);
   }
   const mqtt = options.mqttTransport ?? null;
+  if (config.dataStore === "postgres" && options.stepUpStore === undefined) {
+    // Enrolled step-up keys must outlive a restart and be shared between instances.
+    throw new Error("DATA_STORE=postgres but no PostgreSQL step-up store was given");
+  }
+  const stepUp = new StepUpService({
+    store: options.stepUpStore ?? new MemoryStepUpStore(),
+    limiter: repos.rateLimiter,
+    clock,
+    logger,
+    policy: config.stepUp,
+  });
+  const smsKeyDeriver = options.smsKeyDeriver ?? new NoSmsKeyDeriver();
+  if (smsKeyDeriver.name !== config.smsKeys.vault) {
+    throw new Error(`SMS_KEY_VAULT=${config.smsKeys.vault} but the "${smsKeyDeriver.name}" vault was given`);
+  }
+  if (config.env === "production" && !smsKeyDeriver.productionReady) {
+    throw new Error(`SMS key vault "${smsKeyDeriver.name}" is not production-ready; refusing to start`);
+  }
   const vehicles = new VehicleService(store, keys);
   const devices = new DeviceService({
     devices: repos.devices,
@@ -193,6 +225,17 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       policy: config.auth,
     }),
     sessions: new SessionService({ sessions: repos.sessions, keys, clock, logger, policy: config.auth }),
+    stepUp,
+    smsKeys: new SmsKeyService({
+      devices: repos.devices,
+      deriver: smsKeyDeriver,
+      stepUp,
+      limiter: repos.rateLimiter,
+      keys,
+      clock,
+      logger,
+      policy: config.smsKeys,
+    }),
     vehicles,
     reports: new ReportService({
       store,

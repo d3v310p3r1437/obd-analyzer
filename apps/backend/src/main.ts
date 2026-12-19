@@ -7,6 +7,8 @@ import { createMqttTransport } from "./adapters/mqtt-transport.js";
 import { createPgCommandStores } from "./adapters/postgres/commands.js";
 import { createPgDataStores } from "./adapters/postgres/core.js";
 import { createPgDeviceStores } from "./adapters/postgres/devices.js";
+import { PgStepUpStore } from "./adapters/postgres/step-up.js";
+import { createSmsKeyDeriver } from "./adapters/sms-key-vault.js";
 import { migrate } from "./adapters/postgres/migrations.js";
 import { type PostgresHandle, openPostgres } from "./adapters/postgres/pool.js";
 import { createServices } from "./app.js";
@@ -53,12 +55,19 @@ async function main(): Promise<void> {
       signerKeyId: commandSigner.keyId,
     });
   }
+  const smsKeyDeriver = await createSmsKeyDeriver(config.smsKeys);
+  if (config.smsKeys.vault === "local-dev") {
+    logger.warn("SMS_KEY_VAULT=local-dev: device root keys from a file (never in production)");
+  }
   const services = createServices(config, {
     logger,
     kb,
     commandSigner,
+    smsKeyDeriver,
     mqttTransport: transport,
-    ...(postgres && config.dataStore === "postgres" ? { dataStores: createPgDataStores(postgres.db) } : {}),
+    ...(postgres && config.dataStore === "postgres"
+      ? { dataStores: createPgDataStores(postgres.db), stepUpStore: new PgStepUpStore(postgres.db) }
+      : {}),
     ...(postgres && config.deviceStore === "postgres"
       ? { deviceStores: { ...createPgDeviceStores(postgres.db), ...createPgCommandStores(postgres.db) } }
       : {}),

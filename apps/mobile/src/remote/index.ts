@@ -1,9 +1,10 @@
 // App wiring of the remote-control screen (P4-05).
 
 import { useStore } from "zustand";
-import { createCommandsApi } from "../api/endpoints";
+import { createCommandsApi, createSmsKeyApi, createStepUpApi } from "../api/endpoints";
 import { apiClient, sessionStore } from "../auth";
 import { createRemoteStore, type RemoteState } from "./remote-store";
+import { createServerStepUp } from "./server-step-up";
 import { createSmsSigner } from "./sms";
 import { expoSmsComposer } from "./sms-composer";
 import { createSecureSmsStores } from "./sms-stores";
@@ -25,6 +26,13 @@ export const remoteStore = createRemoteStore({
   keys: smsStores.keys,
   phones: smsStores.phones,
   composer: expoSmsComposer,
+  // Server-checked step-up (used when the session enrolled a key at sign-in) and SMS key delivery.
+  serverStepUp: createServerStepUp({
+    api: createStepUpApi(apiClient),
+    key: () => sessionStore.getState().stepUpKey(),
+  }),
+  smsKeys: createSmsKeyApi(apiClient),
+  counters: smsStores.counters,
 });
 
 // Another user's commands must never stay on screen after a sign-out.

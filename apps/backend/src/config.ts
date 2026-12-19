@@ -21,6 +21,31 @@ export interface AuthPolicy {
   sessionMaxAgeMs: number;
 }
 
+/**
+ * Server-checked step-up (auth/step-up-service.ts; proposal in docs/specs/device-provisioning.md §9). The
+ * app enrolls a session key at sign-in and signs a short-lived, single-use challenge after biometric/PIN.
+ */
+export interface StepUpPolicy {
+  /** STEP_UP_REQUIRED=1: UNLOCK, ENGINE_START and ENGINE_STOP need a valid step-up proof. Default off. */
+  required: boolean;
+  /** Lifetime of one challenge (≤ 60 s). */
+  challengeTtlMs: number;
+  /** Challenges per session per 10 minutes. */
+  maxChallengesPer10Min: number;
+}
+
+/** Where the per-device SMS root key K_dev lives (command-protocol §2). `none` = SMS keys are off. */
+export type SmsKeyVaultName = "none" | "local-dev";
+
+/** SMS fallback key delivery (smskeys/sms-key-service.ts). Off unless SMS_KEY_VAULT is set. */
+export interface SmsKeyPolicy {
+  vault: SmsKeyVaultName;
+  /** SMS_KEY_DEV_FILE: JSON `{ "<device id>": "<64 hex digits>" }`, local-dev only. */
+  devFile: string | null;
+  /** Deliveries per user and device per hour. */
+  maxIssuesPerHour: number;
+}
+
 export interface ShareLinkPolicy {
   defaultTtlMs: number;
   maxTtlMs: number;
@@ -170,6 +195,8 @@ export interface AppConfig {
   mqtt: MqttBridgeConfig;
   jobs: JobsConfig;
   auth: AuthPolicy;
+  stepUp: StepUpPolicy;
+  smsKeys: SmsKeyPolicy;
   shareLinks: ShareLinkPolicy;
   ai: AiConfig;
   devices: DevicePolicy;
@@ -288,6 +315,13 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_SECONDS: seconds(d.accessTokenTtlMs, MINUTE, HOUR),
   REFRESH_TOKEN_TTL_SECONDS: seconds(d.refreshTokenTtlMs, HOUR, 180 * DAY),
   SESSION_MAX_AGE_SECONDS: seconds(d.sessionMaxAgeMs, DAY, 365 * DAY),
+  STEP_UP_REQUIRED: z.enum(["0", "1"], "must be 0 or 1").default("0"),
+  STEP_UP_CHALLENGE_TTL_SECONDS: seconds(60 * SECOND, 10 * SECOND, 60 * SECOND),
+  SMS_KEY_VAULT: z
+    .enum(["none", "local-dev"], "must be none or local-dev (no KMS is integrated yet)")
+    .default("none"),
+  SMS_KEY_DEV_FILE: z.string().min(1).optional(),
+  SMS_KEY_MAX_ISSUES_PER_HOUR: count(5, 1, 50),
   SHARE_LINK_DEFAULT_TTL_SECONDS: seconds(DEFAULT_SHARE_LINK_POLICY.defaultTtlMs, HOUR, 30 * DAY),
   SHARE_LINK_MAX_TTL_SECONDS: seconds(DEFAULT_SHARE_LINK_POLICY.maxTtlMs, HOUR, 90 * DAY),
   AI_PROVIDER: z.enum(["none", "anthropic"], "must be none or anthropic").default("none"),
@@ -414,6 +448,18 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       "DEVICE_STORE: the in-memory store loses device bindings, telemetry, commands and the command counter " +
         "on restart and is refused in production",
     );
+  }
+  if (e.SMS_KEY_VAULT === "local-dev") {
+    if (production) {
+      problems.push(
+        "SMS_KEY_VAULT: local-dev reads device root keys from a file and is refused in production " +
+          "(owner decision: KMS, docs/OWNER-ACTIONS.md)",
+      );
+    } else if (e.SMS_KEY_DEV_FILE === undefined) {
+      problems.push("SMS_KEY_DEV_FILE: required when SMS_KEY_VAULT=local-dev");
+    }
+  } else if (e.SMS_KEY_DEV_FILE !== undefined) {
+    problems.push("SMS_KEY_DEV_FILE: only used with SMS_KEY_VAULT=local-dev");
   }
   if (e.DEVICE_STORE === "postgres" && e.DATA_STORE !== "postgres") {
     problems.push("DEVICE_STORE: postgres needs DATA_STORE=postgres too (devices.user_id references users)");
@@ -550,6 +596,16 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       accessTokenTtlMs: e.ACCESS_TOKEN_TTL_SECONDS * SECOND,
       refreshTokenTtlMs: e.REFRESH_TOKEN_TTL_SECONDS * SECOND,
       sessionMaxAgeMs: e.SESSION_MAX_AGE_SECONDS * SECOND,
+    },
+    stepUp: {
+      required: e.STEP_UP_REQUIRED === "1",
+      challengeTtlMs: e.STEP_UP_CHALLENGE_TTL_SECONDS * SECOND,
+      maxChallengesPer10Min: 30,
+    },
+    smsKeys: {
+      vault: e.SMS_KEY_VAULT,
+      devFile: e.SMS_KEY_VAULT === "local-dev" ? (e.SMS_KEY_DEV_FILE ?? null) : null,
+      maxIssuesPerHour: e.SMS_KEY_MAX_ISSUES_PER_HOUR,
     },
     shareLinks: {
       defaultTtlMs: e.SHARE_LINK_DEFAULT_TTL_SECONDS * SECOND,

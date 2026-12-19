@@ -1,12 +1,24 @@
 import type { DtcLookup } from "@obda/dtc-kb";
 import { type Diagnosis, diagnosisRequestSchema } from "@obda/diag-ai";
+import { stepUpCommandPurpose } from "@obda/protocol";
 import { z } from "zod";
 import { kbLookupParamsSchema } from "../ai/ai-service.js";
 import { type AlertView, alertListQuerySchema } from "../alerts/alert-service.js";
 import type { AppServices } from "../app.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
 import type { CommandPage, CommandView } from "../commands/command-service.js";
-import { commandListQuerySchema, createCommandSchema } from "../commands/schema.js";
+import {
+  CONFIRM_REQUIRED,
+  commandListQuerySchema,
+  createCommandSchema,
+  isCommandCode,
+} from "../commands/schema.js";
+import {
+  type StepUpChallengeView,
+  stepUpChallengeRequestSchema,
+  stepUpPublicKeySchema,
+} from "../auth/step-up-service.js";
+import type { SmsKeyGrantView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
 import type { AuthContext, SessionView, TokenPair } from "../auth/session-service.js";
 import { type DeviceView, claimDeviceSchema, updateDeviceSchema } from "../devices/device-service.js";
 import type { DataExport } from "../privacy/privacy-service.js";
@@ -45,6 +57,8 @@ export const otpVerifySchema = z.strictObject({
   phone: z.string().min(1).max(32),
   code: z.string().regex(/^\d{6}$/, "6 digits"),
   deviceName: z.string().trim().min(1).max(80).optional(),
+  /** P-256 public key the app made for this session (server-checked step-up; device-provisioning §9). */
+  stepUpPublicKey: stepUpPublicKeySchema.optional(),
 });
 export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(128) });
 export const deleteAccountSchema = z.strictObject({ confirm: z.literal("DELETE") });
@@ -57,6 +71,8 @@ const shareTokenSchema = z.string().min(1).max(128);
 export interface LoginResult extends TokenPair {
   userId: string;
   isNewUser: boolean;
+  /** True when the request carried a step-up key and it was enrolled for this session. */
+  stepUpEnrolled: boolean;
 }
 
 export interface MeView {
@@ -85,7 +101,16 @@ export class Api {
     const input = parseInput(otpVerifySchema, body);
     const user = await this.s.otp.verifyCode({ phone: input.phone, code: input.code, ip });
     const tokens = await this.s.sessions.issue(user.userId, input.deviceName ?? null);
-    return { userId: user.userId, isNewUser: user.isNewUser, ...tokens };
+    // Enrolled only here, together with the OTP that was just texted: a stolen token cannot enroll a key.
+    if (input.stepUpPublicKey !== undefined) {
+      await this.s.stepUp.enroll(user.userId, tokens.sessionId, input.stepUpPublicKey);
+    }
+    return {
+      userId: user.userId,
+      isNewUser: user.isNewUser,
+      stepUpEnrolled: input.stepUpPublicKey !== undefined,
+      ...tokens,
+    };
   }
 
   /** Public: the refresh token is the credential (the access token has usually expired by then). */
@@ -120,6 +145,12 @@ export class Api {
 
   async listSessions(auth: AuthContext): Promise<SessionView[]> {
     return this.s.sessions.list(auth.userId);
+  }
+
+  /** Server-checked step-up: a single-use challenge (≤ 60 s) for one purpose, to sign after biometric/PIN. */
+  async stepUpChallenge(auth: AuthContext, body: unknown): Promise<StepUpChallengeView> {
+    const { purpose } = parseInput(stepUpChallengeRequestSchema, body);
+    return this.s.stepUp.challenge(auth, purpose);
   }
 
   // --- account and privacy ----------------------------------------------------------------------------
@@ -279,8 +310,43 @@ export class Api {
   // --- remote commands (P4-01) ---------------------------------------------------------------------------
   // Contract: docs/specs/command-protocol.md "Санал: REST API (P4-01)". Scoped to the caller like devices.
 
-  async createCommand(auth: AuthContext, deviceId: string, body: unknown): Promise<CommandView> {
-    return this.s.commands.create(auth, deviceId, parseInput(createCommandSchema, body));
+  /** `stepUpProof` = the `X-Obda-Step-Up` header (`<challengeId>.<signature>`), if any. */
+  async createCommand(
+    auth: AuthContext,
+    deviceId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<CommandView> {
+    const input = parseInput(createCommandSchema, body);
+    await this.requireCommandStepUp(auth, deviceId, input.command, stepUpProof);
+    return this.s.commands.create(auth, deviceId, input);
+  }
+
+  /**
+   * The one step-up hook of the command route, kept outside the command service: with STEP_UP_REQUIRED=1
+   * the commands that need `confirm: true` (UNLOCK, ENGINE_START, ENGINE_STOP) also need a server-checked
+   * proof made for exactly this device and command. Default (0): the app's `confirm` is trusted as before.
+   */
+  private async requireCommandStepUp(
+    auth: AuthContext,
+    deviceId: string,
+    command: string,
+    stepUpProof: string | undefined,
+  ): Promise<void> {
+    if (!this.s.stepUp.requiredForCommands) return;
+    if (!isCommandCode(command) || !CONFIRM_REQUIRED.has(command)) return;
+    await this.s.stepUp.require(auth, stepUpProof, stepUpCommandPurpose(deviceId, command));
+  }
+
+  // --- SMS fallback key (proposal, device-provisioning §9) -------------------------------------------------
+
+  async smsKeyStatus(auth: AuthContext, deviceId: string): Promise<SmsKeyStatusView> {
+    return this.s.smsKeys.status(auth.userId, deviceId);
+  }
+
+  /** K_user for the caller on this device; needs `X-Obda-Step-Up` made for `smskey:<deviceId>`. */
+  async issueSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyGrantView> {
+    return this.s.smsKeys.issue(auth, deviceId, stepUpProof);
   }
 
   async getCommand(auth: AuthContext, deviceId: string, commandId: string): Promise<CommandView> {

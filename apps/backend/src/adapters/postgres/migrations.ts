@@ -3,6 +3,7 @@ import { bytesToHex, utf8Encode } from "@obda/core";
 import { z } from "zod";
 import type { SqlTransactionalClient } from "../../ports/sql.js";
 import { TELEMETRY_TIMESCALE_SQL } from "../../telemetry/timescale.js";
+import { STEP_UP_SQL } from "./step-up.js";
 
 /**
  * Device registry table (migration `002_devices`): one row per factory device, the current binding and the
@@ -226,6 +227,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: "002_devices", sql: DEVICES_SQL },
   { id: "003_commands", sql: COMMANDS_SQL },
   { id: "004_core_stores", sql: CORE_STORES_SQL },
+  { id: "005_step_up", sql: STEP_UP_SQL },
 ];
 
 /** Arbitrary constant for `pg_advisory_xact_lock`: two instances starting together migrate one at a time. */

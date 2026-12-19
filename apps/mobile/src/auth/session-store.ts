@@ -13,6 +13,14 @@ import type { AuthApi } from "../api/endpoints";
 import { ApiError } from "../api/http";
 import { REFRESH_TOKEN_RE, type TokenPair } from "../api/schemas";
 import { maskPhone, normalizeOtpCode, normalizePhone } from "./phone";
+import {
+  type SecureRandom,
+  type SessionStepUpKey,
+  type StepUpKeyStorage,
+  newStepUpKeyPair,
+  parseStepUpKey,
+  serializeStepUpKey,
+} from "./step-up-key";
 import type { TokenStorage } from "./token-storage";
 
 export type LoginError =
@@ -57,6 +65,11 @@ export interface SessionState {
   /** A valid access token (refreshed when needed), or null when signed out or the server is unreachable. */
   getAccessToken(): Promise<string | null>;
   invalidateAccessToken(token: string): void;
+  /**
+   * The step-up key enrolled for the current session at sign-in, or null (none enrolled: older server,
+   * no CSPRNG, or signed in before this feature). Secret: use it to sign one challenge, never store it.
+   */
+  stepUpKey(): Promise<SessionStepUpKey | null>;
 }
 
 export interface SessionDeps {
@@ -67,6 +80,8 @@ export interface SessionDeps {
   deviceName?: string;
   /** Refresh this long before the access token expires (default 30 s). */
   refreshSkewMs?: number;
+  /** Server-checked step-up: where the session key is kept and the CSPRNG to make it. Absent = no key. */
+  stepUpKeys?: { storage: StepUpKeyStorage; random: SecureRandom };
 }
 
 const storedSessionSchema = z.object({
@@ -144,12 +159,21 @@ export function createSessionStore(deps: SessionDeps) {
       }
     };
 
+    const forgetStepUpKey = async () => {
+      try {
+        await deps.stepUpKeys?.storage.clear();
+      } catch {
+        // The key is useless without its session, which is gone.
+      }
+    };
+
     const forget = async () => {
       try {
         await deps.storage.clear();
       } catch {
         // Nothing more to do: the server side is revoked by logout or expiry.
       }
+      await forgetStepUpKey();
     };
 
     const adopt = (pair: TokenPair, base: Pick<StoredSession, "userId" | "phoneMasked">): StoredSession => {
@@ -297,12 +321,15 @@ export function createSessionStore(deps: SessionDeps) {
         const ac = new AbortController();
         loginController = ac;
         set((s) => ({ login: { ...s.login, busy: true, error: null, retryAfterSeconds: null } }));
+        // A fresh key per sign-in; enrolled by the server only together with this OTP.
+        const keyPair = deps.stepUpKeys ? newStepUpKeyPair(deps.stepUpKeys.random) : null;
         try {
           const result = await deps.api.verifyOtp(
             {
               phoneE164,
               code: normalized,
               ...(deps.deviceName !== undefined ? { deviceName: deviceNameOf(deps.deviceName) } : {}),
+              ...(keyPair !== null ? { stepUpPublicKey: keyPair.publicKey } : {}),
             },
             { signal: ac.signal },
           );
@@ -311,6 +338,20 @@ export function createSessionStore(deps: SessionDeps) {
           pendingPhone = null;
           stored = adopt(result, { userId: result.userId, phoneMasked: maskPhone(phoneE164) });
           await persist(stored);
+          await forgetStepUpKey();
+          if (keyPair !== null && result.stepUpEnrolled === true) {
+            try {
+              await deps.stepUpKeys?.storage.save(
+                serializeStepUpKey({
+                  sessionId: result.sessionId,
+                  userId: result.userId,
+                  secretKey: keyPair.secretKey,
+                }),
+              );
+            } catch {
+              // Without a stored key high-risk commands ask to sign in again; nothing else breaks.
+            }
+          }
           set({
             status: "signed_in",
             userId: result.userId,
@@ -359,6 +400,22 @@ export function createSessionStore(deps: SessionDeps) {
 
       invalidateAccessToken(token) {
         if (access?.token === token) access = null;
+      },
+
+      async stepUpKey() {
+        if (get().status === "loading") await get().init();
+        const current = stored;
+        if (!current || !deps.stepUpKeys) return null;
+        let raw: string | null;
+        try {
+          raw = await deps.stepUpKeys.storage.load();
+        } catch {
+          return null;
+        }
+        const key = parseStepUpKey(raw);
+        // Only the key of this very session: a leftover of an older session is useless (and dropped).
+        if (key === null || key.sessionId !== current.sessionId || key.userId !== current.userId) return null;
+        return key;
       },
     };
   });

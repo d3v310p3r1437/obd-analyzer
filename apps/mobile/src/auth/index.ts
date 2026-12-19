@@ -7,7 +7,8 @@ import { setSessionTokenProvider } from "../ai";
 import { createAuthApi } from "../api/endpoints";
 import { createApiClient } from "../api/http";
 import { API_URL } from "../config";
-import { secureTokenStorage } from "./secure-token-storage";
+import { secureStepUpKeyStorage, secureTokenStorage } from "./secure-token-storage";
+import { platformSecureRandom } from "./step-up-key";
 import { createSessionStore, type SessionState } from "./session-store";
 
 export { maskPhone } from "./phone";
@@ -30,6 +31,9 @@ export const sessionStore = createSessionStore({
   storage: secureTokenStorage,
   // Generic platform name only: the session list on the server never shows a personal device name.
   deviceName: Platform.OS === "ios" ? "iOS" : Platform.OS === "android" ? "Android" : "app",
+  // Server-checked step-up: no CSPRNG on this runtime = no key (the server then refuses high-risk
+  // commands when STEP_UP_REQUIRED=1, it never gets a weak key).
+  stepUpKeys: { storage: secureStepUpKeyStorage, random: platformSecureRandom() },
 });
 
 setSessionTokenProvider({ getAccessToken: () => sessionStore.getState().getAccessToken() });
