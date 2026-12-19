@@ -1,0 +1,54 @@
+# Dependabot: weekly dependency update PRs. Merges are always a human decision.
+version: 2
+updates:
+  - package-ecosystem: npm # covers the pnpm workspace (pnpm-lock.yaml)
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Ulaanbaatar
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # Expo SDK packages move together: upgrade the SDK with `npx expo install --fix`, not one by one.
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "expo-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react-native-*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@shopify/react-native-skia"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+    groups:
+      # Crypto libraries (CLAUDE.md rule 5) get their own PR: it needs SECURITY-REVIEW and a test-vector run.
+      crypto:
+        patterns: ["@noble/*"]
+      dev-tooling:
+        dependency-type: development
+        exclude-patterns: ["@noble/*"]
+        update-types: ["minor", "patch"]
+      runtime:
+        dependency-type: production
+        exclude-patterns: ["@noble/*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Ulaanbaatar
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]
