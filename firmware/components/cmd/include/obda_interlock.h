@@ -1,0 +1,277 @@
+/*
+ * Vehicle safety interlocks for remote commands (SECURITY.md section 2, CLAUDE.md rules 2-4).
+ * SECURITY-REVIEW: this decides whether a verified command may act on the car.
+ *
+ * Pure C, no I/O and no clock of its own: the caller passes a snapshot of the vehicle state, the
+ * device config, the command history and a monotonic millisecond time (RTC clock, never wraps,
+ * the same time base as obda_power). The answer is ALLOW or one specific reason.
+ *
+ * Call order on the device, after obda_sms_verify / obda_mqtt_verify returned OK and the counter
+ * was committed:
+ *   1. obda_rate_window_try for the kid (obda_cmd_limits.h);
+ *   2. obda_cmd_gate (obda_cmd_plan.h) = obda_il_evaluate + obda_cmd_plan_build;
+ *   3. only on ALLOW hand the plan to the executor, then obda_il_history_record.
+ *
+ * Fail-safe (CLAUDE.md rule 3, SECURITY.md section 2 "PRECONDITION_UNKNOWN"): a value that was
+ * never read, that is older than its max age, or whose timestamp lies in the future counts as
+ * unknown, and unknown denies every body, start and stop command. A zero-initialised vehicle
+ * snapshot therefore denies everything that acts on the car.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "obda_cmd.h"
+#include "obda_err.h"
+#include "obda_power.h"
+#include "obda_profile.h"
+#include "obda_sms.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- Limits fixed by SECURITY.md section 2. A config may be stricter, never looser. ---- */
+#define OBDA_IL_SPEC_START_MIN_BATTERY_MV 12000u            /* battery >= 12.0 V */
+#define OBDA_IL_SPEC_UNLOCK_ENGINE_OFF_MS 60000u            /* engine off for the last 60 s */
+#define OBDA_IL_SPEC_MAX_RUNTIME_MS (15u * 60u * 1000u)     /* remote start runs <= 15 min */
+#define OBDA_IL_SPEC_START_STREAK 2u                        /* after 2 starts in a row ... */
+#define OBDA_IL_SPEC_START_COOLDOWN_MS (30u * 60u * 1000u)  /* ... wait 30 min */
+#define OBDA_IL_SPEC_SCHEDULED_PER_DAY 3u                   /* scheduled starts <= 3 a day */
+#define OBDA_IL_DAY_MS (24u * 60u * 60u * 1000u)            /* "a day" = rolling 24 h */
+
+/* ---- Defaults to confirm on the bench (docs/OWNER-ACTIONS.md, P4-02). ---- */
+#define OBDA_IL_DEFAULT_SPEED_MAX_AGE_MS 1000u   /* speed reading older than this = unknown */
+#define OBDA_IL_DEFAULT_STATE_MAX_AGE_MS 2000u   /* ignition, engine, gear, doors, hood */
+#define OBDA_IL_DEFAULT_BATTERY_MAX_AGE_MS 5000u /* battery voltage */
+#define OBDA_IL_DEFAULT_GNSS_STILL_KMH_X10 10u   /* GNSS speed <= 1.0 km/h counts as still */
+#define OBDA_IL_DEFAULT_COOLDOWN_QUERY_MS 1000u  /* STATUS, LOCATE */
+#define OBDA_IL_DEFAULT_COOLDOWN_BODY_MS 2000u   /* LOCK, UNLOCK, MIRROR_* */
+#define OBDA_IL_DEFAULT_COOLDOWN_START_MS 60000u /* ENGINE_START (ENGINE_STOP has none) */
+
+/* Sanity caps for a config: a max age above this is refused, so is a looser GNSS threshold. */
+#define OBDA_IL_MAX_AGE_CAP_MS 10000u
+#define OBDA_IL_GNSS_STILL_CAP_KMH_X10 30u
+#define OBDA_IL_COOLDOWN_CAP_MS (60u * 60u * 1000u)
+
+typedef enum {
+    OBDA_IL_ALLOW = 0,
+    OBDA_IL_INVALID_ARG,          /* NULL argument, bad config or request: run nothing */
+    OBDA_IL_NOT_WHITELISTED,      /* cmd is not an entry of the compiled whitelist */
+    OBDA_IL_UNSUPPORTED_PROFILE,  /* no profile, or no verified action for this command */
+    OBDA_IL_NO_REMOTE_START_MODULE,
+    OBDA_IL_POWER_CUTOFF,         /* power state CUTOFF (or invalid): no actuation */
+    OBDA_IL_SPEED_UNKNOWN,
+    OBDA_IL_SPEED_NOT_ZERO,
+    OBDA_IL_ENGINE_STATE_UNKNOWN,
+    OBDA_IL_ENGINE_RUNNING,
+    OBDA_IL_ENGINE_OFF_TOO_RECENT, /* UNLOCK: engine off for less than 60 s */
+    OBDA_IL_GEAR_UNKNOWN,
+    OBDA_IL_GEAR_NOT_PARK,
+    OBDA_IL_DOORS_UNKNOWN,
+    OBDA_IL_DOORS_OPEN,
+    OBDA_IL_HOOD_UNKNOWN,
+    OBDA_IL_HOOD_OPEN,
+    OBDA_IL_BATTERY_UNKNOWN,
+    OBDA_IL_BATTERY_LOW,
+    OBDA_IL_GARAGE_ACK_MISSING,
+    OBDA_IL_NOT_REMOTE_STARTED,   /* ENGINE_STOP of an engine this device did not start */
+    OBDA_IL_COOLDOWN,             /* per-class minimum interval */
+    OBDA_IL_START_STREAK_COOLDOWN, /* 2 starts in a row: wait 30 min */
+    OBDA_IL_START_HISTORY_UNKNOWN, /* history lost (cold boot): wait one cooldown first */
+    OBDA_IL_SCHEDULED_DAILY_LIMIT,
+    OBDA_IL_PROFILE_INVALID,      /* malformed action: missing interlocks, bad ECU, too many steps */
+    OBDA_IL_STEP_UNVERIFIED,      /* a step or its ECU is not verified (rule 7) */
+    OBDA_IL_STEP_SERVICE,         /* a step uses a service outside the action list */
+    OBDA_IL_WAKE_REQUIRED,        /* ignition not on and no verified wake frame (rule 4) */
+    OBDA_IL_WAKE_UNVERIFIED,      /* the action has a wake frame that is not verified */
+    OBDA_IL_REASON_COUNT
+} obda_il_reason_t;
+
+/* Upper-case reason name ("ALLOW", "SPEED_UNKNOWN", ...); "INVALID" outside the enum. */
+const char *obda_il_reason_name(obda_il_reason_t reason);
+
+typedef enum {
+    OBDA_IL_CAT_ALLOW = 0,
+    OBDA_IL_CAT_UNKNOWN,     /* SECURITY.md PRECONDITION_UNKNOWN: a condition could not be read */
+    OBDA_IL_CAT_FAILED,      /* a condition was read and is not met */
+    OBDA_IL_CAT_UNSUPPORTED, /* this car/device cannot do it */
+    OBDA_IL_CAT_BUSY,        /* try again later (cooldown, limit) */
+    OBDA_IL_CAT_DENIED,
+    OBDA_IL_CAT_ERROR,
+} obda_il_category_t;
+
+obda_il_category_t obda_il_reason_category(obda_il_reason_t reason);
+
+/* Reply status for the SMS channel: ALLOW -> OK, UNKNOWN/FAILED -> PRECOND, ... */
+obda_sms_status_t obda_il_reason_sms_status(obda_il_reason_t reason);
+
+/* Command classes for cooldowns. */
+typedef enum {
+    OBDA_IL_CLASS_QUERY = 0, /* STATUS, LOCATE */
+    OBDA_IL_CLASS_BODY,      /* LOCK, UNLOCK, MIRROR_* */
+    OBDA_IL_CLASS_ENGINE,    /* ENGINE_START, ENGINE_STOP */
+    OBDA_IL_CLASS_COUNT
+} obda_il_class_t;
+
+/* Class of a command id; OBDA_IL_CLASS_COUNT for ids outside the enum. */
+obda_il_class_t obda_il_cmd_class(obda_cmd_id_t id);
+
+/* ---- Vehicle state snapshot ---- */
+
+/* A yes/no condition and when it was read. value UNKNOWN = never read or read failed. */
+typedef struct {
+    obda_tristate_t value;
+    uint64_t at_ms;
+} obda_il_flag_t;
+
+typedef struct {
+    bool valid;       /* false = no reading (GNSS: no fix) */
+    uint16_t kmh_x10; /* speed in 0.1 km/h */
+    uint64_t at_ms;
+} obda_il_speed_t;
+
+typedef struct {
+    /* Speed reported by the car (OBD PID 0D or a profile signal, listen-only or requested). */
+    obda_il_speed_t vehicle_speed;
+    /* Speed of a valid GNSS fix. Alone it confirms standstill only with the ignition off. */
+    obda_il_speed_t gnss_speed;
+    obda_il_flag_t ignition_on;    /* YES = ignition on */
+    obda_il_flag_t engine_running; /* YES = engine running */
+    /* Start of the current engine-off period (UNLOCK's 60 s rule). */
+    bool engine_off_since_valid;
+    uint64_t engine_off_since_ms;
+    obda_il_flag_t gear_park;    /* YES = selector in P; read only when the profile has CAP_GEAR */
+    obda_il_flag_t doors_closed; /* YES = every door closed */
+    obda_il_flag_t hood_closed;  /* YES = hood closed; read only when the profile has CAP_HOOD */
+    bool battery_valid;
+    uint32_t battery_mv;
+    uint64_t battery_at_ms;
+    obda_power_state_t power_state; /* from obda_power_state() */
+} obda_il_vehicle_t;
+
+typedef enum {
+    OBDA_IL_SPEED_STATE_UNKNOWN = 0,
+    OBDA_IL_SPEED_STATE_STILL,
+    OBDA_IL_SPEED_STATE_MOVING,
+} obda_il_speed_state_t;
+
+
+/* ---- Device config ---- */
+
+typedef struct {
+    /* A remote-start module is fitted and wired (P4-04). Without it ENGINE_START/STOP are
+     * UNSUPPORTED. Default false. */
+    bool remote_start_module_present;
+    uint32_t speed_max_age_ms;
+    uint32_t state_max_age_ms;
+    uint32_t battery_max_age_ms;
+    uint16_t gnss_still_kmh_x10;
+    uint32_t start_min_battery_mv; /* >= OBDA_IL_SPEC_START_MIN_BATTERY_MV */
+    uint32_t unlock_engine_off_ms; /* >= OBDA_IL_SPEC_UNLOCK_ENGINE_OFF_MS */
+    uint32_t max_runtime_ms;       /* 1 .. OBDA_IL_SPEC_MAX_RUNTIME_MS */
+    uint32_t start_cooldown_ms;    /* >= OBDA_IL_SPEC_START_COOLDOWN_MS */
+    uint8_t start_streak;          /* 1 .. OBDA_IL_SPEC_START_STREAK */
+    uint8_t scheduled_per_day;     /* 1 .. OBDA_IL_SPEC_SCHEDULED_PER_DAY */
+    uint32_t cooldown_ms[OBDA_IL_CLASS_COUNT]; /* ENGINE entry applies to ENGINE_START only */
+} obda_il_config_t;
+
+void obda_il_config_default(obda_il_config_t *cfg);
+
+/* OBDA_OK, or OBDA_ERR_INVALID_ARG when cfg is NULL or any value is looser than the spec or
+ * outside the sanity caps (a max age of 0 is refused too). */
+obda_err_t obda_il_config_check(const obda_il_config_t *cfg);
+
+/*
+ * Standstill decision. MOVING when any fresh source reports motion (car speed > 0, GNSS above
+ * the still threshold). STILL when no source reports motion and either the car's own speed is a
+ * fresh 0, or the ignition is a fresh "off" and GNSS is a fresh still. Everything else UNKNOWN.
+ * The accelerometer is not used: engine idle vibration would block ENGINE_STOP.
+ */
+obda_il_speed_state_t obda_il_speed_state(const obda_il_vehicle_t *vehicle, const obda_il_config_t *cfg,
+                                          uint64_t now_ms);
+
+/* ---- Command history (keep in RTC memory; plain data, no pointers) ---- */
+
+typedef struct {
+    uint8_t class_seen; /* bit per class */
+    uint64_t class_last_ms[OBDA_IL_CLASS_COUNT];
+    bool history_lost;  /* cold boot: start history unknown */
+    uint64_t init_ms;
+    uint8_t start_streak;
+    bool has_last_start;
+    uint64_t last_start_ms;
+    uint8_t sched_count;
+    uint64_t sched_ms[OBDA_IL_SPEC_SCHEDULED_PER_DAY]; /* newest first */
+    bool remote_active;  /* an engine this device started is (believed to be) running */
+    uint64_t remote_started_ms;
+} obda_il_history_t;
+
+/*
+ * history_lost = true after a cold boot or whenever the stored history cannot be trusted:
+ * ENGINE_START is then refused (START_HISTORY_UNKNOWN) until one start cooldown has passed, and
+ * no remote-start session exists, so ENGINE_STOP is refused too. OBDA_ERR_INVALID_ARG for NULL.
+ */
+obda_err_t obda_il_history_init(obda_il_history_t *history, bool history_lost, uint64_t now_ms);
+
+/*
+ * Records a command handed to the executor at now_ms, whatever its outcome (an attempted crank
+ * counts as a start). ENGINE_START opens a remote-start session, ENGINE_STOP closes it.
+ * Use the same config as obda_il_evaluate. OBDA_ERR_INVALID_ARG for NULL arguments, a bad config,
+ * an unknown command, `scheduled` on anything but ENGINE_START, or a time before the last record.
+ */
+obda_err_t obda_il_history_record(obda_il_history_t *history, const obda_il_config_t *cfg, const obda_cmd_def_t *cmd,
+                                  bool scheduled, uint64_t now_ms);
+
+/* ---- Evaluation ---- */
+
+typedef struct {
+    const obda_cmd_def_t *cmd;  /* from the whitelist, after MAC/signature verification */
+    obda_tristate_t garage_ack; /* ENGINE_START: the user confirmed the garage warning */
+    bool scheduled;             /* ENGINE_START from a schedule; INVALID_ARG on any other command */
+} obda_il_request_t;
+
+typedef struct {
+    const obda_il_request_t *request;
+    const obda_il_vehicle_t *vehicle;
+    const obda_il_config_t *config;
+    const obda_profile_t *profile; /* NULL = no profile loaded */
+    const obda_il_history_t *history;
+    uint64_t now_ms;
+} obda_il_input_t;
+
+/*
+ * Interlock decision. Order: arguments and config -> whitelist -> STATUS/LOCATE (class cooldown
+ * only) -> verified profile action -> remote-start module -> power state -> conditions (speed,
+ * remote-started, engine, gear, doors, hood, battery, garage acknowledgement) -> cooldowns and
+ * start limits. The conditions checked are the command's minimum (obda_precond_required), plus
+ * what the profile declares, plus for ENGINE_START gear/hood when the profile can read them.
+ * Does not look at the action's steps: obda_cmd_plan_build does.
+ */
+obda_il_reason_t obda_il_evaluate(const obda_il_input_t *in);
+
+/* ---- Remote-start session ---- */
+
+typedef enum {
+    OBDA_IL_RS_IDLE = 0,       /* no session */
+    OBDA_IL_RS_RUNNING,        /* session within its runtime */
+    OBDA_IL_RS_STOP_NOW,       /* runtime over and standstill confirmed: run the ENGINE_STOP plan */
+    OBDA_IL_RS_OVERDUE_UNSAFE, /* runtime over but standstill not confirmed: do not stop, alert, retry */
+    OBDA_IL_RS_ENDED_DRIVEN,   /* car moved: a driver took over; session closed, never stopped */
+    OBDA_IL_RS_ENDED_ENGINE_OFF, /* engine reads off: session closed */
+} obda_il_rs_action_t;
+
+/*
+ * Call periodically (e.g. every second) while a session is active. Closes the session itself on
+ * ENDED_*; on STOP_NOW the caller builds the ENGINE_STOP plan, runs it and records ENGINE_STOP.
+ * A remote-start module must still enforce its own hardware runtime limit: this timer is lost
+ * with the RTC memory on a power loss.
+ */
+obda_il_rs_action_t obda_il_remote_tick(obda_il_history_t *history, const obda_il_vehicle_t *vehicle,
+                                        const obda_il_config_t *cfg, uint64_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

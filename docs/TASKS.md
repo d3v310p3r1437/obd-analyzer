@@ -126,7 +126,8 @@
 
 ## P4 — Удирдлага (12+ долоо хоног)
 - [ ] P4-01 Command service production (P-256 KMS, аудит, rate limit)
-- [ ] P4-02 Firmware whitelist + interlock-ууд (SECURITY §2) — bench дээр
+- [~] P4-02 Firmware whitelist + interlock-ууд (SECURITY §2) — bench дээр
+  *Тэмдэглэл:* Hardware-гүй хэсэг хийгдсэн (`firmware/components/cmd/`): interlock үнэлэгч (`obda_il_evaluate`) — машины төлөвийн snapshot (хурд: машин/GNSS, гал, мотор, араа, хаалга, capot, батарей, тэжээлийн төлөв; тус бүр цагтай) → ALLOW эсвэл тодорхой шалтгаан (29 код, SMS статус руу хөрвүүлнэ). Уншаагүй/хуучирсан/ирээдүйн цагтай = татгалзана. Командын ангиллын завсар, 2 асаалтын дараа 30 мин, хуваарьт ≤ 3/24 цаг, remote-start-ын 15 минутын таймер (хөдөлж буй машиныг хэзээ ч унтраахгүй), kid тутам ≤ 6/мин ба 5 буруу MAC → 15 мин түгжээ. Гүйцэтгэх төлөвлөгөө (`obda_cmd_plan_build`): зөвхөн профайлын verified алхам/ECU/wake, зөвшөөрөгдсөн service, гал асаагүй үед зөвхөн verified `wake`-тэй. Профайл = гараар бичсэн C хүснэгт (тестийн fixture). Host тест 56. Spec-ийн тодруулгын санал — `SECURITY.md §2`. **Үлдсэн:** bench дээрх шалгалт ба босго, CAN executor, MQTT/SMS-тэй холбох, YAML → C профайл. **SECURITY-REVIEW хүлээгдэж байна.**
 - [!] P4-03 2–3 загварт body командын судалгаа (bench/trace) → `verified`
 - [!] P4-04 Remote-start модулийн сонголт, суурилуулах түнш, trigger интеграц
 - [ ] P4-05 Апп: алсын удирдлагын UI, биометр, SMS fallback (апп-аас шууд SMS үүсгэх)
