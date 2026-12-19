@@ -74,6 +74,8 @@ add_library(obda_components STATIC
   "${COMPONENTS_DIR}/cmd/src/cmd_interlock.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_plan.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_limits.c"
+  "${COMPONENTS_DIR}/cmd/src/cmd_pipeline.c"
+  "${COMPONENTS_DIR}/cmd/src/cmd_store_mem.c"
   "${COMPONENTS_DIR}/crypto/src/crypto_mbedtls.c"
   "${COMPONENTS_DIR}/ota/src/ota_version.c"
 )
@@ -99,7 +101,8 @@ if(OBDA_SANITIZE AND NOT MSVC)
 endif()
 
 enable_testing()
-foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sms mqtt interlock cmd_plan cmd_limits)
+foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sms mqtt interlock cmd_plan cmd_limits
+             cmd_pipeline)
   add_executable(test_${name} "test/test_${name}.c")
   target_link_libraries(test_${name} PRIVATE obda_test_support obda_components unity)
   target_compile_options(test_${name} PRIVATE ${OBDA_WARNINGS})
