@@ -8,7 +8,7 @@
  * a bench (P3-01). Every value needs a bench check before the field test (docs/OWNER-ACTIONS.md).
  *
  * Templates use named placeholders that obda_modem_fmt() fills in:
- *   {apn} {host} {port} {client_id} {ca} {cert} {key} {len} {qos} {index} {keepalive}
+ *   {apn} {host} {port} {client_id} {ca} {cert} {key} {len} {qos} {index} {keepalive} {number}
  * Values are checked by the link (charset, length) before they get here, so a config string can
  * never close a quote or add a second command.
  */
@@ -36,6 +36,7 @@ typedef struct {
     const char *qos;
     const char *index;
     const char *keepalive;
+    const char *number; /* SMS destination, checked by obda_modem_phone_ok() */
 } obda_modem_vars_t;
 
 /*
@@ -83,6 +84,9 @@ typedef struct {
     const char *sms_read;   /* {index} */
     const char *sms_delete; /* {index} */
     const char *sms_list;   /* all stored messages */
+    /* {number}; '>' prompt, then the text and Ctrl-Z (0x1A); "+CMGS: <mr>" and OK, or
+     * +CMS ERROR. A prompt that never ends is cancelled with ESC (0x1B). */
+    const char *sms_send;
     const char *hangup;
     const char *power_off;
 

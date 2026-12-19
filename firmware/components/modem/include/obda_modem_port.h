@@ -35,6 +35,10 @@ void obda_modem_port_stop(void);
 /* Thread-safe obda_modem_link_publish(). */
 obda_err_t obda_modem_port_publish(const char *topic, const uint8_t *payload, size_t len, uint8_t qos);
 
+/* Thread-safe obda_modem_link_send_sms(); the result comes to the callbacks' on_sms_sent.
+ * OBDA_ERR_RATE_LIMITED when the port is not started. */
+obda_err_t obda_modem_port_send_sms(const char *number, const char *text, size_t len);
+
 #ifdef __cplusplus
 }
 #endif

@@ -10,10 +10,12 @@
  *   - vehicle state: all unknown until obda_cmd_service_set_vehicle() is fed by the CAN/power
  *     code, so every body/engine command is refused (fail-safe).
  *   - profile: none loaded, so body/engine commands are UNSUPPORTED anyway.
- *   - executor: there is no CAN executor yet; every command, STATUS/LOCATE included, answers
- *     UNSUPPORTED. Nothing reaches the CAN bus.
+ *   - executor: with CONFIG_OBDA_CMD_CAN_EXECUTOR (default off) the CAN executor
+ *     (obda_cmd_exec.h) over TWAI (obda_can_twai.h); otherwise every command answers
+ *     UNSUPPORTED and nothing reaches the CAN bus. STATUS/LOCATE have no data source yet and
+ *     answer UNSUPPORTED either way. A plan runs inside the modem task (blocking, seconds).
  *   - replies: MQTT through obda_modem_port_publish (a small outbox, one publish in flight);
- *     the modem layer cannot send SMS yet, so SMS replies are not sent (counters still commit).
+ *     SMS through obda_modem_port_send_sms, only to the kid's registered number (sms_to).
  * The modem itself is not started here: that needs provisioning (APN, broker, TLS files; P3-06).
  * Whoever starts it routes its callbacks to the three obda_cmd_service_on_* functions.
  */
@@ -43,6 +45,7 @@ obda_err_t obda_cmd_service_start(void);
 void obda_cmd_service_on_sms(const obda_modem_sms_t *sms);
 void obda_cmd_service_on_mqtt(const char *topic, const uint8_t *payload, size_t len);
 void obda_cmd_service_on_publish_done(bool ok);
+void obda_cmd_service_on_sms_sent(bool ok, int32_t cms_error);
 
 /* Latest vehicle snapshot (copied); NULL clears it to "all unknown". */
 void obda_cmd_service_set_vehicle(const obda_il_vehicle_t *vehicle);

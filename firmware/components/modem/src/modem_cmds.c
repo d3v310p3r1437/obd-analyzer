@@ -34,6 +34,7 @@ static const char *lookup(const obda_modem_vars_t *v, const char *name, size_t l
         {"qos", offsetof(obda_modem_vars_t, qos)},
         {"index", offsetof(obda_modem_vars_t, index)},
         {"keepalive", offsetof(obda_modem_vars_t, keepalive)},
+        {"number", offsetof(obda_modem_vars_t, number)},
     };
     if (v == NULL) {
         return NULL;
@@ -105,6 +106,7 @@ static const char *const a7670_init[] = {
     "AT+CMGF=1",                  /* SMS text mode */
     "AT+CSDH=1",                  /* +CMGR/+CMGL headers with dcs and length */
     "AT+CSCS=\"IRA\"",            /* plain ASCII character set */
+    "AT+CSMP=17,167,0,0",         /* outgoing text-mode SMS: validity 24 h, dcs 0 = GSM-7 */
     "AT+CPMS=\"SM\",\"SM\",\"SM\"", /* SMS storage on the SIM */
     "AT+CNMI=2,1,0,0,0",          /* store new SMS, report +CMTI (RI pulses) */
     "AT+CREG=2",
@@ -168,6 +170,7 @@ const obda_modem_cmdset_t obda_modem_cmdset_a7670 = {
     .sms_read = "AT+CMGR={index}",
     .sms_delete = "AT+CMGD={index}",
     .sms_list = "AT+CMGL=\"ALL\"",
+    .sms_send = "AT+CMGS=\"{number}\"", /* `unverified`: text mode, CSCS "IRA" (init above) */
     .hangup = "AT+CHUP",
     .power_off = "AT+CPOF",
     .urc_mqtt_start = "+CMQTTSTART:",

@@ -58,6 +58,27 @@
   хадгалахгүй); (4) SMS-ийн хариуг kid-д бүртгэсэн дугаар руу илгээнэ — дугаарыг admin синк өгнө (одоо модем SMS
   илгээж чадахгүй); (5) MQTT payload-ийн танихгүй `params` (жишээ нь `duration_min`)-ийг үл тоомсорлоно, ажиллах
   хугацаа config-ийн ≤ 15 мин.
+- [ ] **P4-02 CAN executor ба SMS илгээх** — `firmware/components/cmd/include/obda_cmd_exec.h`, `src/cmd_exec.c`,
+  `firmware/components/can/include/obda_can_bus.h`, `obda_isotp.h`, `obda_can_twai.h`, `src/isotp.c`,
+  `src/can_twai_idf.c`, `firmware/components/modem/src/modem_link.c` (SMS илгээх), `cmd_service_idf.c`.
+  Хянах зүйл: bus руу зөвхөн төлөвлөгөөний алхам, түүний tx ID, flow control, төлөвлөгөөнд байвал wake фрейм л явах
+  (дүрэм 2, 4); executor төлөвлөгөөг дахин шалгах (service жагсаалт, `expect`-ийн эхний байт = эерэг SID, ID-ийн хүрээ);
+  ≤10 хүсэлт/сек (wake болон цэвэрлэх алхам ч тоологдоно); алдааны дараа зөвхөн төлөвлөгөөний өөрийн `10 01`/`10 81`
+  алхмыг илгээх; SMS хариу зөвхөн kid-ийн `sms_to` руу, дугаар/текст лог руу орохгүй, ESC-ээр prompt цуцлах.
+  **Анхдагч утгууд (`unverified`, bench дээр батлах):** P2 200 ms, P2* 5 s, NRC 0x78 ≤6 удаа (нэг алхам ≤30 s),
+  wake-ийн дараа 200 ms, ISO-TP padding `0xAA`, N_Bs/N_Cr 1 s, STmin 0, WAIT ≤8, хүлээн авах хариу ≤256 байт;
+  suppress-positive-response (`10 8x`, `31 8x`) үед p2 дотор сөрөг хариу ирээгүй = амжилт. TWAI: 500 kbit/s
+  (Kconfig-оор 250), пин TX 4 / RX 5 (placeholder, P3-08). SMS: `AT+CSMP=17,167,0,0` (GSM-7, 24 цаг), `AT+CMGS`
+  хугацаа 60 s, ESC-ийн дараа 500 ms чимээгүй, дараалал 2, 5 мин TTL, дахин оролдохгүй (хугацаа дууссан SMS
+  явсан байж болно).
+  **Шийдвэр:** (1) `CONFIG_OBDA_CMD_CAN_EXECUTOR`-ийг хэзээ асаах (анхдагч унтраалттай; асаахад verified профайл ба
+  машины төлөвийн feed хэрэгтэй); (2) plan нь модемын task дотор блоклож явна (хамгийн удаан ~8 × (30 s + 10 s)) —
+  тусдаа task руу шилжүүлэх эсэх; (3) SMS-ийн timeout-ийн дараа дахин илгээхгүй байх (давхар SMS-ээс зайлсхийх) нь
+  зөв эсэх; (4) `@`, `$`-ийг SMS-д хориглох/зөвшөөрөх (одоо `@` хориотой, хариунд хэрэглэгддэггүй).
+  **Bench дээр шалгах:** USB-CAN анализатор + задаргааны ECU (эсвэл `tools/simulator` vcan) дээр — фреймийн
+  дараалал, padding/DLC, 29 бит, flow control (BS/STmin), 0x78-ийн бодит хугацаа, хүсэлт хоорондын ≥100 ms,
+  гүйцэтгэлийн бус үед bus дээр ack хийхгүй байх, driver дахин суулгах хугацаа; A7670 дээр `AT+CMGS` prompt,
+  `+CMGS:`/`+CMS ERROR` хэлбэр, ESC-ийн хариу, MQTT publish-тэй зэрэг үед, Монголын операторуудаар SMS хүрэх хугацаа.
 - [ ] **P4-02 үйлдвэрийн түлхүүр provisioning ба NVS encryption** (production-оос өмнө **(блок)**) — төхөөрөмж бүрийн
   `K_dev` (32 байт), серверийн P-256 нийтийн түлхүүр (1–2), `device_id`-г үйлдвэрт NVS-ийн `obda_keys` namespace-д
   (`k_dev`, `srv_pk0`, `srv_pk1`, `dev_id`) бичих хэрэгсэл ба процесс; репод бодит түлхүүр байхгүй (тест зөвхөн

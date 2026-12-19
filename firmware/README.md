@@ -15,8 +15,8 @@ firmware/
   components/
     obda_common         алдааны код (obda_err_t), fail-safe tri-state (UNKNOWN = аюултай)
     power               тэжээлийн төлөвийн машин, гал асаалт илрүүлэх, сэрэх эх үүсвэр (PLAN §5.2)
-    modem               LTE/GSM; AT хариу parse (+CSQ → dBm)
-    can                 TWAI; OBD хариуны ID, ≤10 хүсэлт/сек хязгаар (SECURITY §2)
+    modem               LTE/GSM; AT хариу parse (+CSQ → dBm), MQTT, SMS хүлээн авах ба илгээх (AT+CMGS)
+    can                 TWAI bus порт, ISO-TP (ISO 15765-2), OBD хариуны ID, ≤10 хүсэлт/сек (SECURITY §2)
     kline               ISO 9141-2 / 14230 checksum
     gnss                NMEA checksum, RMC → 1e-7 градус (float-гүй)
     imu                 LIS2DH12 сэрээх босгын регистр
@@ -59,12 +59,26 @@ Host тест mbedTLS 3.6.2-ийг (ESP-IDF v5.4.1-тэй ижил) хувилб
   машины төлөвийн snapshot-оор шалгаж ALLOW эсвэл тодорхой шалтгаан буцаана. Уншаагүй, хуучирсан (max age-ээс
   хэтэрсэн) эсвэл ирээдүйн цагтай утга = тодорхойгүй = татгалзана (CLAUDE.md дүрэм 3). Зөвшөөрсөн командыг зөвхөн
   профайлын `verified` алхмууд руу хөрвүүлнэ (дүрэм 7); гал асаагүй үед зөвхөн verified `wake` фреймтэй үйлдэл
-  явна (дүрэм 4). CAN руу илгээх executor хараахан байхгүй; профайл одоогоор гараар бичсэн C хүснэгт
+  явна (дүрэм 4). Профайл одоогоор гараар бичсэн C хүснэгт
   (`test/host/support/profile_fixture.c` нь зөвхөн тестийн, бодит машин биш). Босгууд bench дээр батлагдана.
 - Командын pipeline (`obda_cmd_pipeline.h`): SMS/MQTT мессеж → шалгалт → replay хамгаалалт → kid тутмын хязгаар →
   эрх → interlock + төлөвлөгөө → executor → хариу. Гадаад бүх зүйл порт: store (`obda_cmd_store_nvs.h` = NVS +
   RTC, `obda_cmd_store_mem.h` = host тест), цаг, машины төлөв, executor, хариу (SMS/MQTT). Counter-ийг гүйцэтгэхээс
   өмнө NVS-д commit хийнэ; түлхүүргүй эсвэл уншиж чадаагүй төлөвтэй үед эхлэхгүй. Төхөөрөмж дээрх glue
   (`obda_cmd_service.h`) нь `CONFIG_OBDA_CMD_PIPELINE` (menuconfig "OBDA remote commands", анхдагч **унтраалттай**)-ийн
-  ард; асаасан ч модем, CAN executor эхлэхгүй, бүх команд UNSUPPORTED. Түлхүүрийг үйлдвэрт `obda_keys` namespace-д
+  ард; асаасан ч модем эхлэхгүй. Түлхүүрийг үйлдвэрт `obda_keys` namespace-д
   бичнэ (`docs/OWNER-ACTIONS.md`). Модемын task-ийн stack (6 KB) дээр ECDSA шалгалтыг bench дээр хэмжих.
+- CAN executor (`obda_cmd_exec.h`, SECURITY-REVIEW): pipeline-ийн executor порт. Төлөвлөгөөг дахин шалгаад (буруу бол
+  bus руу юу ч явахгүй) алхам бүрийг өөрийн tx ID руу ISO-TP-ээр (нэг/олон фрейм, 11/29 бит) илгээж, өөрийн rx ID-аас
+  хариуг p2 (200 ms) дотор хүлээнэ; NRC 0x78 → p2* (5 s), ≤6 удаа; эерэг хариу `expect`-ээр эхлэх ёстой; эхний
+  алдаан дээр зогсоно (шалтгаан, алхам, NRC `ex->last`-д). Нийт ≤10 хүсэлт/сек, wake фрейм зөвхөн төлөвлөгөөнд байвал,
+  алдааны дараа төлөвлөгөөний өөрийн `10 01` алхмаар ECU-г default session руу буцаана. Өөр ID-ийн фреймийг үл тооно.
+  TWAI glue (`obda_can_twai.h`): гүйцэтгэх үед л driver-ийг normal горимоор суулгаж, дараа нь устгана (бусад үед
+  bus руу юу ч илгээхгүй, ack ч хийхгүй); OBD polling-той хуваалцах mutex. `CONFIG_OBDA_CMD_CAN_EXECUTOR`
+  (анхдагч **унтраалттай**, pipeline асаалттай үед л) — унтраалттай бол бүх команд UNSUPPORTED. Хугацаа, пин,
+  bit rate нь `unverified` (bench). Plan модемын task дотор блоклож гүйцэтгэгдэнэ.
+- SMS илгээх (`obda_modem_link_send_sms`): pipeline-ийн хариу SMS-ийг зөвхөн kid-д бүртгэсэн дугаар (`sms_to`) руу,
+  хэзээ ч илгээгч рүү биш. Текст горимд `AT+CMGS="<дугаар>"` → `>` → текст + Ctrl-Z; GSM-7 (extension хүснэгтгүй,
+  `@`-гүй), ≤160 тэмдэгт; 2 мессежийн дараалал, бусад AT командын хооронд (MQTT publish-тэй мөргөлдөхгүй);
+  `+CMS ERROR` → алдаа, хугацаа дуусвал ESC-ээр prompt-ийг цуцална, дахин оролдохгүй; 5 мин хүлээгээд илгээгдээгүй
+  бол хаяна. Дугаар trace-д `*`-ээр далдлагдана, текст огт бичигдэхгүй.
