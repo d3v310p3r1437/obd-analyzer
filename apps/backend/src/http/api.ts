@@ -5,6 +5,8 @@ import { kbLookupParamsSchema } from "../ai/ai-service.js";
 import { type AlertView, alertListQuerySchema } from "../alerts/alert-service.js";
 import type { AppServices } from "../app.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
+import type { CommandPage, CommandView } from "../commands/command-service.js";
+import { commandListQuerySchema, createCommandSchema } from "../commands/schema.js";
 import type { AuthContext, SessionView, TokenPair } from "../auth/session-service.js";
 import { type DeviceView, claimDeviceSchema, updateDeviceSchema } from "../devices/device-service.js";
 import type { DataExport } from "../privacy/privacy-service.js";
@@ -272,6 +274,21 @@ export class Api {
     const { limit } = parseInput(alertListQuerySchema, query ?? {});
     const binding = await this.s.devices.requireBinding(auth.userId, deviceId);
     return this.s.alerts.list(binding.deviceId, binding.bindingId, limit);
+  }
+
+  // --- remote commands (P4-01) ---------------------------------------------------------------------------
+  // Contract: docs/specs/command-protocol.md "Санал: REST API (P4-01)". Scoped to the caller like devices.
+
+  async createCommand(auth: AuthContext, deviceId: string, body: unknown): Promise<CommandView> {
+    return this.s.commands.create(auth, deviceId, parseInput(createCommandSchema, body));
+  }
+
+  async getCommand(auth: AuthContext, deviceId: string, commandId: string): Promise<CommandView> {
+    return this.s.commands.get(auth.userId, deviceId, commandId);
+  }
+
+  async listCommands(auth: AuthContext, deviceId: string, query: unknown): Promise<CommandPage> {
+    return this.s.commands.list(auth.userId, deviceId, parseInput(commandListQuerySchema, query ?? {}));
   }
 
   private id(raw: string): string {

@@ -1,3 +1,4 @@
+import type { CommandAuditStore, CommandStore } from "./commands.js";
 import type { AlertStore, DeviceRepository, TelemetryStore } from "./devices.js";
 import type { RecordKind, StoredRecord } from "./records.js";
 
@@ -147,4 +148,6 @@ export interface Repositories {
   devices: DeviceRepository;
   telemetry: TelemetryStore;
   alerts: AlertStore;
+  commands: CommandStore;
+  commandAudit: CommandAuditStore;
 }

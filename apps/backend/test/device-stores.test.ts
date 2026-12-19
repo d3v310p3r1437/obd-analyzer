@@ -7,7 +7,13 @@ import {
   MemoryTelemetryStore,
 } from "../src/adapters/memory-devices.js";
 import { createPgDeviceStores } from "../src/adapters/postgres/devices.js";
-import { DEVICES_SQL, MIGRATIONS, migrate, migrationChecksum } from "../src/adapters/postgres/migrations.js";
+import {
+  COMMANDS_SQL,
+  DEVICES_SQL,
+  MIGRATIONS,
+  migrate,
+  migrationChecksum,
+} from "../src/adapters/postgres/migrations.js";
 import { type PoolLike, pgTransactional } from "../src/adapters/postgres/pool.js";
 import { initialAlertState } from "../src/alerts/rules.js";
 import { normalizeClaimCode } from "../src/devices/claim-code.js";
@@ -228,7 +234,7 @@ describe("SQL migrations", () => {
     const files = (await readdir(sqlDir)).filter((f) => f.endsWith(".sql")).sort();
     expect(files).toEqual(MIGRATIONS.map((m) => `${m.id}.sql`));
     for (const m of MIGRATIONS) expect(await readFile(`${sqlDir}${m.id}.sql`, "utf8")).toBe(m.sql);
-    expect(MIGRATIONS.map((m) => m.sql)).toEqual([TELEMETRY_TIMESCALE_SQL, DEVICES_SQL]);
+    expect(MIGRATIONS.map((m) => m.sql)).toEqual([TELEMETRY_TIMESCALE_SQL, DEVICES_SQL, COMMANDS_SQL]);
   });
 
   it("telemetry is a TimescaleDB hypertable; retention is the job's, not a DB policy", () => {
@@ -252,7 +258,10 @@ describe("SQL migrations", () => {
   it("applies missing migrations once, under an advisory lock, recording their checksums", async () => {
     const first = MIGRATIONS[0]!;
     const { db, log } = fakeDb([{ id: first.id, checksum: migrationChecksum(first.sql) }]);
-    expect(await migrate(db)).toEqual({ applied: ["002_devices"], alreadyApplied: [first.id] });
+    expect(await migrate(db)).toEqual({
+      applied: ["002_devices", "003_commands"],
+      alreadyApplied: [first.id],
+    });
     expect(log[0]?.text).toContain("pg_advisory_xact_lock");
     expect(log.some((l) => l.text === DEVICES_SQL)).toBe(true);
     expect(log.some((l) => l.text === first.sql)).toBe(false);

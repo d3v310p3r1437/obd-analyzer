@@ -15,6 +15,7 @@ import type { Diagnosis } from "@obda/diag-ai";
 import type { DtcLookup } from "@obda/dtc-kb";
 import type { AlertView } from "../alerts/alert-service.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
+import type { CommandPage, CommandView } from "../commands/command-service.js";
 import type { DeviceView } from "../devices/device-service.js";
 import type { SessionView, TokenPair } from "../auth/session-service.js";
 import type { Api, LoginResult, MeView } from "../http/api.js";
@@ -241,7 +242,8 @@ export class KbController {
 }
 
 /**
- * The caller's telematics devices (P3-06): claim with the printed code, read telemetry and alerts, unbind.
+ * The caller's telematics devices (P3-06): claim with the printed code, read telemetry and alerts, unbind,
+ * send remote commands (P4-01).
  * Factory provisioning (register, certificates) has no route: it waits for an operator auth decision.
  */
 @Controller("v1/devices")
@@ -296,6 +298,35 @@ export class DevicesController {
     @Query() query: unknown,
   ): Promise<AlertView[]> {
     return this.api.listAlerts(authOf(req), id, query);
+  }
+
+  /** Remote command (P4-01): signed and published over MQTT; follow it with GET …/commands/:commandId. */
+  @Post(":id/commands")
+  @HttpCode(202)
+  createCommand(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ): Promise<CommandView> {
+    return this.api.createCommand(authOf(req), id, body);
+  }
+
+  @Get(":id/commands")
+  listCommands(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ): Promise<CommandPage> {
+    return this.api.listCommands(authOf(req), id, query);
+  }
+
+  @Get(":id/commands/:commandId")
+  getCommand(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Param("commandId") commandId: string,
+  ): Promise<CommandView> {
+    return this.api.getCommand(authOf(req), id, commandId);
   }
 }
 

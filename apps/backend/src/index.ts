@@ -8,6 +8,9 @@ export { type AppServices, type CreateServicesOptions, createServices } from "./
 export {
   type AppConfig,
   type AuthPolicy,
+  type CommandClass,
+  type CommandPolicy,
+  type CommandSignerName,
   type DatabaseConfig,
   type DevicePolicy,
   type DeviceStoreName,
@@ -16,7 +19,9 @@ export {
   type ShareLinkPolicy,
   type SmsProviderName,
   ConfigError,
+  COMMAND_CLASSES,
   DEFAULT_AUTH_POLICY,
+  DEFAULT_COMMAND_POLICY,
   DEFAULT_DEVICE_POLICY,
   DEFAULT_SHARE_LINK_POLICY,
   loadConfig,
@@ -25,13 +30,17 @@ export * from "./ports/records.js";
 export type * from "./ports/repositories.js";
 export type { SmsSender } from "./ports/sms-sender.js";
 export * from "./ports/devices.js";
+export * from "./ports/commands.js";
 export * from "./adapters/memory.js";
 export * from "./adapters/memory-devices.js";
+export * from "./adapters/memory-commands.js";
+export * from "./adapters/command-signer.js";
 export * from "./adapters/certificate-issuer.js";
 export * from "./adapters/alert-notifier.js";
 export type * from "./ports/sql.js";
 export type * from "./ports/mqtt.js";
 export * from "./adapters/postgres/devices.js";
+export * from "./adapters/postgres/commands.js";
 export * from "./adapters/postgres/migrations.js";
 export * from "./adapters/postgres/pool.js";
 export * from "./adapters/mqtt-transport.js";
@@ -50,6 +59,8 @@ export * from "./telemetry/telemetry-service.js";
 export * from "./telemetry/timescale.js";
 export * from "./alerts/rules.js";
 export * from "./alerts/alert-service.js";
+export * from "./commands/schema.js";
+export * from "./commands/command-service.js";
 export * from "./telemetry/mqtt-bridge.js";
 export * from "./jobs/scheduler.js";
 export * from "./jobs/background.js";

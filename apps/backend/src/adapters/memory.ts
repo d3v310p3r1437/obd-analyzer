@@ -16,6 +16,7 @@ import type {
   UserRepository,
 } from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
+import { MemoryCommandAuditStore, MemoryCommandStore } from "./memory-commands.js";
 import { MemoryAlertStore, MemoryDeviceRepository, MemoryTelemetryStore } from "./memory-devices.js";
 
 /**
@@ -279,6 +280,8 @@ export interface MemoryRepositories extends Repositories {
   devices: MemoryDeviceRepository;
   telemetry: MemoryTelemetryStore;
   alerts: MemoryAlertStore;
+  commands: MemoryCommandStore;
+  commandAudit: MemoryCommandAuditStore;
 }
 
 export function createMemoryRepositories(clock: Clock): MemoryRepositories {
@@ -292,5 +295,7 @@ export function createMemoryRepositories(clock: Clock): MemoryRepositories {
     devices: new MemoryDeviceRepository(),
     telemetry: new MemoryTelemetryStore(),
     alerts: new MemoryAlertStore(),
+    commands: new MemoryCommandStore(),
+    commandAudit: new MemoryCommandAuditStore(),
   };
 }

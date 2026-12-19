@@ -272,6 +272,34 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - [ ] **Оператор/үйлдвэрийн API-ийн нэвтрэлт** — `register`, `issueCertificate`, `setStatus` одоогоор HTTP-гүй
     (зөвхөн дотоод функц). Admin эрх, үйлдвэрийн provisioning хэрэгслийн загварыг шийдэх.
 
+- [ ] **Алсын командын сервис (P4-01)-ийн шийдвэрүүд** — код бэлэн (`apps/backend/src/commands/`, REST гэрээ
+  `docs/specs/command-protocol.md §7` санал). Анхдагч `COMMAND_SIGNER=none`: команд бүр `503 signer_not_configured`,
+  юу ч гарын үсэг зурахгүй, илгээхгүй:
+  - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `src/commands/` (whitelist/параметр, `confirm`, idempotency,
+    эзэмшил = 404, rate limit, хариуг topic-ийн device id + `ctr`/`cmd`-оор тулгах), `src/adapters/command-signer.ts`
+    (PEM-ийг Node crypto-оор задалж, гарын үсгийг `@obda/protocol`-оор зурна; эхлэхдээ self-test), `kid` гаргах
+    арга (HMAC-ийн 40 бит), `sql/003_commands.sql` (аудитын trigger), `command-protocol.md §7`.
+  - [ ] **KMS/HSM үйлчилгээ үзүүлэгч** (AWS KMS / GCP Cloud KMS / Azure Key Vault Managed HSM / дотоодын HSM) —
+    ECDSA P-256 (`ECC_NIST_P256`, SHA-256) дэмжих (KMS-ийн DER гарын үсгийг `r || s` болгож low-S руу шилжүүлнэ), хоцрол (< 200 мс),
+    үнэ, Монголоос/дата төвөөс хандах. Сонгосны дараа `CommandSigner` адаптер бичнэ. **(блок)** production-д алсын
+    удирдлага асаахад. `local-dev` (`COMMAND_SIGNER_KEY_FILE`, PEM) зөвхөн хөгжүүлэлтэд; production-д эхлэхгүй.
+  - [ ] **Түлхүүрийн ёслол ба эргүүлэлт** — production түлхүүрийг KMS дотор үүсгэх (экспортлогдохгүй), хэн
+    байлцах, public key-г (65 байт, uncompressed) firmware-д pin хийх (≤ 2 түлхүүр зэрэг, SECURITY §4), эргүүлэх
+    хугацаа ба алдагдсан үеийн журам (шинэ түлхүүрийг OTA/`admin`-аар түгээх). Аудит бүрт `signerKeyId` (public
+    key-ийн SHA-256-ийн 16 hex) бичигдэнэ.
+  - [ ] **Аудитын хадгалах хугацаа** — одоо хязгааргүй (DB устгахыг зөвшөөрөхгүй); хэдэн жил, бүртгэл устгасан
+    хэрэглэгчийн `user_id`-г хадгалах эсэх (хуулийн зөвлөх), архивлах газар. Командын бичлэг 90 хоног
+    (`COMMAND_RETENTION_DAYS`), unbind-д устна.
+  - [ ] **Rate limit-ийн утгууд** (`apps/backend/src/config.ts` `DEFAULT_COMMAND_POLICY`) — төхөөрөмж: бүгд 6/мин;
+    STATUS/LOCATE 1/сек ба 6/мин; кузов 1/2 сек ба 4/мин; ENGINE_START 1/мин, 2/30 мин, 3/24 цаг; ENGINE_STOP
+    6/10 мин. Хэрэглэгч: 20/мин, 200/өдөр. Хариу: төхөөрөмж тутам 60/мин. Командын хугацаа 30 сек
+    (`COMMAND_TTL_SECONDS`), ack-ийн дараах хүлээлт 2 мин (`COMMAND_RESULT_TIMEOUT_SECONDS`). Rate limiter одоо
+    процесс дотор (memory) — олон instance бол хуваалцсан (Redis/PostgreSQL) хэрэгтэй.
+  - [ ] **Дараагийн ажил (шийдвэрийн дараа)** — kid хүснэгтийг төхөөрөмжид серверийн гарын үсэгтэй `admin`
+    мессежээр синк хийх формат (spec-д байхгүй; түүнгүй firmware `DENIED UNKNOWN_KID` хариулна); `confirm`-ийг
+    сервер дээр step-up token-оор баталгаажуулах эсэх (одоо апп биометрийн дараа тавьдаг гэдэгт итгэнэ); командын
+    түүхийг `GET /v1/me/export`-д оруулах эсэх.
+
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 
 - [ ] P2-10 — засварын газруудын туршилт

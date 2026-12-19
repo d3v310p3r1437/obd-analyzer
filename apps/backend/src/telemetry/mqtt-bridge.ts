@@ -1,3 +1,4 @@
+import type { CommandReplyIngest, CommandReplyOutcome } from "../commands/command-service.js";
 import type { MqttMessage, MqttSubscription, MqttTransport } from "../ports/mqtt.js";
 import type { Clock } from "../shared/clock.js";
 import type { Logger } from "../shared/logger.js";
@@ -5,13 +6,16 @@ import type { IngestRejection, TelemetryIngest } from "./telemetry-service.js";
 
 /**
  * Device → server topics the bridge accepts (command-protocol.md §4, device-provisioning.md §5). The
- * device id charset is the one of `DEVICE_ID` (command-protocol §6.2). `ack`, `result` and `state` belong
- * to the command service (P4) and are not subscribed here.
+ * device id charset is the one of `DEVICE_ID` (command-protocol §6.2). Command replies (`ack`, `result`)
+ * have their own pattern and go to the command service; `state` is not subscribed.
  */
 export const BRIDGE_TOPIC_RE = /^v1\/dev\/([A-Za-z0-9_-]{1,64})\/(telemetry|event)$/;
+/** Device → server command replies (command-protocol §4), routed to the command service (P4-01). */
+export const COMMAND_REPLY_TOPIC_RE = /^v1\/dev\/([A-Za-z0-9_-]{1,64})\/(ack|result)$/;
 
 /** What happened to one message; counted per outcome, never logged per message. */
-export type BridgeOutcome = "accepted" | IngestRejection | "bad_topic" | "overloaded" | "error";
+export type BridgeOutcome =
+  "accepted" | IngestRejection | `cmd_${CommandReplyOutcome}` | "bad_topic" | "overloaded" | "error";
 
 export interface MqttBridgeOptions {
   /** EMQX shared subscription group (`$share/{group}/...`): several backend instances split the load. */
@@ -25,6 +29,8 @@ export const DEFAULT_MQTT_BRIDGE_OPTIONS: MqttBridgeOptions = { sharedGroup: "ob
 export interface MqttBridgeDeps {
   transport: MqttTransport;
   ingest: TelemetryIngest;
+  /** Command replies (P4-01). Without it, `ack`/`result` are not subscribed and count as `bad_topic`. */
+  commands?: CommandReplyIngest;
   clock: Clock;
   logger: Logger;
   options?: MqttBridgeOptions;
@@ -40,6 +46,7 @@ const ERROR_LOG_INTERVAL_MS = 60_000;
  * only under `v1/dev/{its certificate CN}/...` (docs/specs/device-provisioning.md §4); the bridge is the
  * second line: a topic outside the layout is dropped, and `TelemetryIngest` refuses an id that is not a
  * registered, active, claimed device (`unknown_device`, `inactive`, `unclaimed`) before anything is stored.
+ * A command reply only ever reaches a command of the topic's device (`cmd_unknown_command` otherwise).
  */
 export class MqttBridge {
   private readonly options: MqttBridgeOptions;
@@ -54,10 +61,17 @@ export class MqttBridge {
 
   subscriptions(): MqttSubscription[] {
     const group = this.options.sharedGroup;
-    return [
+    const subscriptions: MqttSubscription[] = [
       { filter: `$share/${group}/v1/dev/+/telemetry`, qos: 0 },
       { filter: `$share/${group}/v1/dev/+/event`, qos: 1 },
     ];
+    if (this.deps.commands !== undefined) {
+      subscriptions.push(
+        { filter: `$share/${group}/v1/dev/+/ack`, qos: 1 },
+        { filter: `$share/${group}/v1/dev/+/result`, qos: 1 },
+      );
+    }
+    return subscriptions;
   }
 
   async start(): Promise<void> {
@@ -124,8 +138,19 @@ export class MqttBridge {
     const match = BRIDGE_TOPIC_RE.exec(message.topic);
     const deviceId = match?.[1];
     const kind = match?.[2];
-    if (deviceId === undefined || kind === undefined) return "bad_topic";
+    const commands = this.deps.commands;
+    const reply = commands === undefined ? null : COMMAND_REPLY_TOPIC_RE.exec(message.topic);
+    const replyDevice = reply?.[1];
     try {
+      if (commands !== undefined && replyDevice !== undefined) {
+        // The device id comes from the topic (the broker's ACL ties it to the certificate), never the payload.
+        const outcome =
+          reply?.[2] === "ack"
+            ? await commands.ingestAck(replyDevice, message.payload)
+            : await commands.ingestResult(replyDevice, message.payload);
+        return `cmd_${outcome}`;
+      }
+      if (deviceId === undefined || kind === undefined) return "bad_topic";
       const result =
         kind === "telemetry"
           ? await this.deps.ingest.ingestTelemetry(deviceId, message.payload)

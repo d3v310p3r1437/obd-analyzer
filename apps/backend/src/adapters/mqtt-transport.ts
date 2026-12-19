@@ -72,6 +72,16 @@ export class MqttJsTransport implements MqttTransport {
     this.client = client;
   }
 
+  async publish(topic: string, payload: Uint8Array, qos: 0 | 1): Promise<void> {
+    const client = this.client;
+    // Not queued while offline: a command must reach the device before it expires or not at all.
+    if (client === null || !client.connected) throw new Error("mqtt transport not connected");
+    await client.publishAsync(topic, Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength), {
+      qos,
+      retain: false,
+    });
+  }
+
   async stop(): Promise<void> {
     const client = this.client;
     if (client === null) return;

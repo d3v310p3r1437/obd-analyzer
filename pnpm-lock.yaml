@@ -59,6 +59,9 @@ importers:
       '@obda/dtc-kb':
         specifier: workspace:*
         version: link:../../packages/dtc-kb
+      '@obda/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
       mqtt:
         specifier: ^5.18.0
         version: 5.18.0(supports-color@8.1.1)

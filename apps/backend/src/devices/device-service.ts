@@ -10,6 +10,7 @@ import type {
   TelemetryStore,
 } from "../ports/devices.js";
 import { DEVICE_STATUSES } from "../ports/devices.js";
+import type { CommandStore } from "../ports/commands.js";
 import type { RateLimiter } from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
 import { type ServerKeys, hashesEqual, keyedHash, randomUuid } from "../shared/crypto.js";
@@ -78,6 +79,8 @@ export interface DeviceServiceDeps {
   devices: DeviceRepository;
   telemetry: TelemetryStore;
   alerts: AlertStore;
+  /** Remote command records of each ownership period (P4-01). */
+  commands: CommandStore;
   vehicles: VehicleService;
   issuer: CertificateIssuer;
   limiter: RateLimiter;
@@ -259,12 +262,13 @@ export class DeviceService {
     const binding = updated.binding;
     if (binding !== null && current.binding?.locationConsent === true && !binding.locationConsent) {
       await this.deps.telemetry.clearLocation(updated.id, binding.id);
+      await this.deps.commands.clearLocation(updated.id, binding.id);
     }
     return this.view(updated, await this.liveVehicleIds(userId));
   }
 
   /**
-   * Ends the caller's ownership: deletes the telemetry and alerts of this ownership period and bumps the
+   * Ends the caller's ownership: deletes the telemetry, alerts and commands of this ownership period and bumps the
    * key epoch (SECURITY.md §4; previous kids become invalid). Transfer = unbind, then the new owner claims
    * with the printed code.
    */
@@ -314,6 +318,7 @@ export class DeviceService {
     });
     await this.deps.telemetry.deleteBinding(device.id, binding.id);
     await this.deps.alerts.deleteBinding(device.id, binding.id);
+    await this.deps.commands.deleteBinding(device.id, binding.id);
     this.deps.logger.info("device unbound", { deviceId: device.id });
   }
 
