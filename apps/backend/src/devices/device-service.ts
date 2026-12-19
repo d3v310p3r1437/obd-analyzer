@@ -11,6 +11,7 @@ import type {
 } from "../ports/devices.js";
 import { DEVICE_STATUSES } from "../ports/devices.js";
 import type { CommandStore } from "../ports/commands.js";
+import type { KidSyncHooks } from "../commands/kid-sync-service.js";
 import type { RateLimiter } from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
 import { type ServerKeys, hashesEqual, keyedHash, randomUuid } from "../shared/crypto.js";
@@ -88,6 +89,11 @@ export interface DeviceServiceDeps {
   clock: Clock;
   logger: Logger;
   policy: DevicePolicy;
+  /**
+   * Kid table sync (KID_SYNC=on, command-protocol §9): told after every ownership change so the device's kid
+   * table follows. Optional; its failures are logged by it and never fail the claim or unbind.
+   */
+  kidSync?: Pick<KidSyncHooks, "deviceChanged">;
 }
 
 const HOUR = 60 * 60 * 1000;
@@ -219,6 +225,7 @@ export class DeviceService {
       return { ...d, binding, claimFailures: 0, claimLockedUntil: null };
     });
     logger.info("device claimed", { deviceId: device.id });
+    await this.deps.kidSync?.deviceChanged(device.id, "claim");
     return this.view(updated, new Set([input.vehicleId]));
   }
 
@@ -274,12 +281,14 @@ export class DeviceService {
    */
   async unbind(userId: string, deviceId: string): Promise<void> {
     const current = await this.owned(userId, deviceId);
-    await this.release(current, userId);
+    await this.release(current, userId, "unbind");
   }
 
   /** Account deletion: releases every device of the user (and deletes their telemetry and alerts). */
   async releaseAllForUser(userId: string): Promise<void> {
-    for (const device of await this.deps.devices.listByUser(userId)) await this.release(device, userId);
+    for (const device of await this.deps.devices.listByUser(userId)) {
+      await this.release(device, userId, "account_deleted");
+    }
   }
 
   /** The caller's current binding of the device, for telemetry and alert reads; 404 otherwise. */
@@ -309,7 +318,11 @@ export class DeviceService {
     }
   }
 
-  private async release(device: DeviceRecord, userId: string): Promise<void> {
+  private async release(
+    device: DeviceRecord,
+    userId: string,
+    trigger: "unbind" | "account_deleted",
+  ): Promise<void> {
     const binding = device.binding;
     if (binding === null || binding.userId !== userId) throw notFound();
     await this.mutate(device.id, (d) => {
@@ -320,6 +333,8 @@ export class DeviceService {
     await this.deps.alerts.deleteBinding(device.id, binding.id);
     await this.deps.commands.deleteBinding(device.id, binding.id);
     this.deps.logger.info("device unbound", { deviceId: device.id });
+    // The new epoch revokes the old kid on the device (SECURITY.md §4), before any new owner's kid exists.
+    await this.deps.kidSync?.deviceChanged(device.id, trigger);
   }
 
   private async owned(userId: string, rawId: string): Promise<DeviceRecord> {

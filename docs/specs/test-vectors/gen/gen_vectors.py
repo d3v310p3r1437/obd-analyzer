@@ -356,6 +356,181 @@ def build_mqtt() -> dict:
     }
 
 
+# =============================================================================================
+# kid table sync (admin topic, command-protocol §9): same key, canonical JSON and signature as §4
+# =============================================================================================
+
+
+def kid_entry(kid: str, user_id: str, epoch: int, role: str, revoked: bool, sms_to: str | None = None) -> dict:
+    e = {"epoch": epoch, "kid": kid, "revoked": revoked, "role": role, "user_id": user_id}
+    if sms_to is not None:
+        e["sms_to"] = sms_to
+    return e
+
+
+def kid_ack(status: str, table_ver: int, cur_ver: int, ts: int, reason: str | None = None) -> dict:
+    a = {"cur_ver": cur_ver, "status": status, "table_ver": table_ver, "ts": ts, "type": "kid_table", "v": 1}
+    if reason is not None:
+        a["reason"] = reason
+    return {"fields": a, "json": canonical_json(a)}
+
+
+def build_kid_table() -> dict:
+    owner_a = kid_entry(KID, USER_ID, EPOCH, "owner", False)
+    owner_a_revoked = kid_entry(KID, USER_ID, EPOCH, "owner", True)
+    owner_b = kid_entry("9c2b7", "u_9c2b", 2, "owner", False)
+
+    def table(ver: int, kids: list, issued: int = 1765000000, ttl: int = 300, device_id: str = DEVICE_ID) -> dict:
+        return {
+            "device_id": device_id,
+            "expires_at": issued + ttl,
+            "issued_at": issued,
+            "kids": kids,
+            "table_ver": ver,
+            "type": "kid_table",
+            "v": 1,
+        }
+
+    named = [
+        ("claim: first owner", table(1765000000, [owner_a])),
+        ("unbind: old kid revoked", table(1765000100, [owner_a_revoked], issued=1765000100)),
+        ("transfer: new owner, old kid still revoked", table(1765000200, [owner_b, owner_a_revoked], issued=1765000200)),
+        (
+            "roles and SMS reply number",
+            table(
+                1765000300,
+                [
+                    kid_entry("a1", "8f0e3a52-6c1d-4b7e-9a2f-3d5c7e9b1a04", 3, "owner", False, "+97699112233"),
+                    kid_entry("b2", "u_driver", 3, "driver", False),
+                    kid_entry("c3", "u_viewer", 3, "viewer", False),
+                ],
+                issued=1765000300,
+            ),
+        ),
+        ("empty table", table(1765000400, [], issued=1765000400)),
+        (
+            "eight entries (the limit)",
+            table(
+                1765000500,
+                [kid_entry(f"k{i}", f"u_{i}", 1, "owner" if i == 0 else "viewer", i != 0) for i in range(8)],
+                issued=1765000500,
+            ),
+        ),
+    ]
+    vectors = []
+    for name, p in named:
+        env = envelope(p)
+        text = canonical_json(env)
+        assert len(text.encode()) <= 1024, name
+        vectors.append({"name": name, "payload": p, "canonical": canonical_json(p), "sig": env["sig"], "envelope": text})
+
+    base = named[0][1]
+    ctx = {"device_id": DEVICE_ID, "cur_ver": 1764999999, "clock_trusted": False, "now": 1765000000}
+
+    def neg(name: str, env: object, expect: str, **ctx_overrides) -> dict:
+        c = dict(ctx)
+        c.update(ctx_overrides)
+        return {"name": name, "envelope": env, "context": c, "expect": expect}
+
+    def with_changes(**changes) -> dict:
+        p = copy.deepcopy(base)
+        p.update(changes)
+        return p
+
+    def entry_changes(**changes) -> dict:
+        e = dict(owner_a)
+        e.update(changes)
+        return with_changes(kids=[e])
+
+    good = envelope(base)
+    sig_bytes = base64.urlsafe_b64decode(good["sig"] + "==")
+    r_int = int.from_bytes(sig_bytes[:32], "big")
+    s_int = int.from_bytes(sig_bytes[32:], "big")
+    high_s = p256_sig_bytes(r_int, P256_N - s_int)
+    nine = [kid_entry(f"k{i}", f"u_{i}", 1, "viewer", False) for i in range(9)]
+    no_role = {k: v for k, v in owner_a.items() if k != "role"}
+    command_env = envelope(
+        {
+            "cmd": "LOCK",
+            "cmd_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+            "ctr": 1765000000,
+            "device_id": DEVICE_ID,
+            "expires_at": 1765000300,
+            "issued_at": 1765000000,
+            "kid": KID,
+            "params": {},
+            "v": 1,
+        }
+    )
+    negative = [
+        neg("valid baseline (control)", good, "OK"),
+        neg("tampered: kid revoked flag flipped, original signature", {"payload": entry_changes(revoked=True), "sig": good["sig"]}, "BAD_SIGNATURE"),
+        neg("tampered: role raised, original signature", {"payload": entry_changes(role="owner", epoch=9), "sig": good["sig"]}, "BAD_SIGNATURE"),
+        neg("signed by another key", envelope(base, OTHER_SK), "BAD_SIGNATURE"),
+        neg("high-S signature (malleated, otherwise valid)", {"payload": base, "sig": b64url(high_s)}, "BAD_SIGNATURE"),
+        neg("wrong device_id (validly signed)", envelope(with_changes(device_id=OTHER_DEVICE_ID)), "WRONG_DEVICE"),
+        neg("replay: same version as stored", good, "CURRENT", cur_ver=1765000000),
+        neg("replay: older version than stored", good, "STALE", cur_ver=1765000100),
+        neg("expired with trusted clock", good, "EXPIRED", clock_trusted=True, now=1765000301),
+        neg("expiry edge accepted", good, "OK", clock_trusted=True, now=1765000300),
+        neg("expiry ignored when clock untrusted", good, "OK", clock_trusted=False, now=1865000000),
+        neg("stale wins over expired", good, "STALE", cur_ver=1765000100, clock_trusted=True, now=1765000301),
+        neg("first table on a fresh device (cur_ver 0)", good, "OK", cur_ver=0),
+        neg("wrong type (validly signed)", envelope(with_changes(type="ota")), "SCHEMA"),
+        neg("wrong protocol version (validly signed)", envelope(with_changes(v=2)), "SCHEMA"),
+        neg("table_ver 0 (validly signed)", envelope(with_changes(table_ver=0)), "SCHEMA"),
+        neg("nine entries (validly signed)", envelope(with_changes(kids=nine)), "SCHEMA"),
+        neg("duplicate kid (validly signed)", envelope(with_changes(kids=[owner_a, owner_a_revoked])), "SCHEMA"),
+        neg("unknown role (validly signed)", envelope(entry_changes(role="admin")), "SCHEMA"),
+        neg("entry without role (validly signed)", envelope(with_changes(kids=[no_role])), "SCHEMA"),
+        neg("entry extra field (validly signed)", envelope(entry_changes(k_user="00")), "SCHEMA"),
+        neg("kid too long (validly signed)", envelope(entry_changes(kid="abcdefghi")), "SCHEMA"),
+        neg("user_id with separator (validly signed)", envelope(entry_changes(user_id="u|7f3a")), "SCHEMA"),
+        neg("sms_to not E.164 (validly signed)", envelope(entry_changes(sms_to="99112233")), "SCHEMA"),
+        neg("revoked not a boolean (validly signed)", envelope(entry_changes(revoked=1)), "SCHEMA"),
+        neg("expires_at before issued_at (validly signed)", envelope(with_changes(expires_at=1764999999)), "SCHEMA"),
+        neg("payload extra field (validly signed)", envelope(with_changes(cmd="LOCK")), "SCHEMA"),
+        neg("missing kids (validly signed)", envelope({k: v for k, v in base.items() if k != "kids"}), "SCHEMA"),
+        neg("kids not an array (validly signed)", envelope(with_changes(kids={"k": owner_a})), "SCHEMA"),
+        neg("cross-domain: a validly signed command on the admin topic", command_env, "SCHEMA"),
+        neg("float version (validly signed)", envelope(with_changes(table_ver=1765000000.5)), "FORMAT"),
+        neg("sig wrong length", {"payload": base, "sig": good["sig"][:-4]}, "FORMAT"),
+        neg("envelope extra key", {**good, "x": 1}, "FORMAT"),
+        neg("payload not an object", {"payload": [base], "sig": good["sig"]}, "FORMAT"),
+    ]
+
+    acks = [
+        kid_ack("APPLIED", 1765000200, 1765000200, 1765000201),
+        kid_ack("CURRENT", 1765000200, 1765000200, 0),
+        kid_ack("STALE", 1765000100, 1765000200, 1765000250),
+        kid_ack("REJECTED", 1765000300, 1765000200, 1765000999, "EXPIRED"),
+        kid_ack("REJECTED", 1765000300, 1765000200, 0, "UNREVOKE"),
+        kid_ack("REJECTED", 1765000300, 1765000200, 0, "KID_CHANGED"),
+        kid_ack("REJECTED", 1765000300, 1765000200, 0, "STORAGE"),
+        kid_ack("REJECTED", 1765000300, 0, 0, "WRONG_DEVICE"),
+    ]
+
+    return {
+        "note": (
+            "kid table sync (command-protocol §9): same envelope, canonical JSON and ECDSA P-256 key as mqtt-v1.json. "
+            "Device check order: FORMAT, BAD_SIGNATURE, SCHEMA, WRONG_DEVICE, STALE/CURRENT, EXPIRED. Test keys only."
+        ),
+        "server_pk_hex": p256_pk(SERVER_SK).hex(),
+        "other_pk_hex": p256_pk(OTHER_SK).hex(),
+        "max_entries": 8,
+        "max_envelope_bytes": 1024,
+        "vectors": vectors,
+        "negative_vectors": negative,
+        "as_command": {
+            "name": "cross-domain: a validly signed kid table on the cmd topic",
+            "envelope": good,
+            "context": {"device_id": DEVICE_ID, "last_ctr": 0, "clock_trusted": False, "now": 1765000000},
+            "expect": "SCHEMA",
+        },
+        "acks": acks,
+    }
+
+
 def write(name: str, data: dict) -> None:
     path = OUT / name
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
@@ -375,3 +550,4 @@ if __name__ == "__main__":
     )
     write("sms-v1.json", build_sms())
     write("mqtt-v1.json", build_mqtt())
+    write("kid-table-v1.json", build_kid_table())

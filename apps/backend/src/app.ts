@@ -7,12 +7,15 @@ import { createAlertNotifier } from "./adapters/alert-notifier.js";
 import { createCertificateIssuer } from "./adapters/certificate-issuer.js";
 import { NoCommandSigner } from "./adapters/command-signer.js";
 import { CommandService } from "./commands/command-service.js";
+import { KidSyncService } from "./commands/kid-sync-service.js";
+import { MemoryKidSyncAuditStore, MemoryKidSyncStore } from "./adapters/memory-kid-sync.js";
 import { AlertService } from "./alerts/alert-service.js";
 import { createSmsSender } from "./adapters/sms.js";
 import { OtpService } from "./auth/otp-service.js";
 import { SessionService } from "./auth/session-service.js";
 import { type AppConfig, isLoopbackHost } from "./config.js";
 import type { CommandSigner } from "./ports/commands.js";
+import type { KidSyncAuditStore, KidSyncStore } from "./ports/kid-sync.js";
 import type { AlertNotifier, CertificateIssuer } from "./ports/devices.js";
 import type { MqttTransport } from "./ports/mqtt.js";
 import type { Repositories } from "./ports/repositories.js";
@@ -51,6 +54,8 @@ export interface AppServices {
   commands: CommandService;
   /** The broker connection shared by the MQTT bridge and the command service; null with MQTT_BRIDGE=none. */
   mqtt: MqttTransport | null;
+  /** Kid table sync (command-protocol §9); null unless KID_SYNC=on. */
+  kidSync: KidSyncService | null;
 }
 
 export interface CreateServicesOptions {
@@ -86,6 +91,8 @@ export interface CreateServicesOptions {
   commandSigner?: CommandSigner;
   /** Broker connection for publishing commands (main.ts creates it when MQTT_BRIDGE=mqtt). Default: none. */
   mqttTransport?: MqttTransport | null;
+  /** Kid sync state and audit (KID_SYNC=on). Default: in-memory, refused in production. */
+  kidSyncStores?: { store: KidSyncStore; audit: KidSyncAuditStore };
 }
 
 function createLlm(config: AppConfig): LlmClient | undefined {
@@ -149,6 +156,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     throw new Error(`command signer "${signer.name}" is not production-ready; refusing to start`);
   }
   const mqtt = options.mqttTransport ?? null;
+  const kidSync = createKidSync(config, options, { repos, signer, mqtt, keys, clock, logger });
   const vehicles = new VehicleService(store, keys);
   const devices = new DeviceService({
     devices: repos.devices,
@@ -162,6 +170,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     clock,
     logger,
     policy: config.devices,
+    ...(kidSync === null ? {} : { kidSync }),
   });
   const alerts = new AlertService({ alerts: repos.alerts, devices: repos.devices, notifier, clock, logger });
   const telemetry = new TelemetryService({
@@ -240,7 +249,54 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       clock,
       logger,
       policy: config.commands,
+      ...(kidSync === null ? {} : { kidSync }),
     }),
     mqtt,
+    kidSync,
   };
+}
+
+/**
+ * KID_SYNC=on: the kid table sync, which needs a signer that can sign kid tables and a broker connection.
+ * Refuses to start without them rather than run with an unsynced (always DENIED UNKNOWN_KID) fleet silently,
+ * and refuses the in-memory state in production (a lost version history would only cost resends, but a
+ * multi-instance deployment needs one shared store).
+ */
+function createKidSync(
+  config: AppConfig,
+  options: CreateServicesOptions,
+  deps: {
+    repos: Repositories;
+    signer: CommandSigner;
+    mqtt: MqttTransport | null;
+    keys: ServerKeys;
+    clock: Clock;
+    logger: Logger;
+  },
+): KidSyncService | null {
+  const policy = config.commands.kidSync;
+  if (!policy.enabled) return null;
+  if (deps.mqtt === null) throw new Error("KID_SYNC=on needs a broker connection (MQTT_BRIDGE=mqtt)");
+  if (deps.signer.keyId === null || deps.signer.signKidTable === undefined) {
+    throw new Error(`KID_SYNC=on but the "${deps.signer.name}" signer cannot sign kid tables`);
+  }
+  if (config.env === "production" && options.kidSyncStores === undefined) {
+    throw new Error("KID_SYNC=on needs a persistent kid sync store in production (none is integrated yet)");
+  }
+  const stores = options.kidSyncStores ?? {
+    store: new MemoryKidSyncStore(),
+    audit: new MemoryKidSyncAuditStore(),
+  };
+  return new KidSyncService({
+    store: stores.store,
+    audit: stores.audit,
+    devices: deps.repos.devices,
+    signer: deps.signer,
+    transport: deps.mqtt,
+    limiter: deps.repos.rateLimiter,
+    keys: deps.keys,
+    clock: deps.clock,
+    logger: deps.logger,
+    policy,
+  });
 }

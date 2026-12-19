@@ -15,6 +15,7 @@ export {
   type DevicePolicy,
   type DeviceStoreName,
   type JobsConfig,
+  type KidSyncPolicy,
   type MqttBridgeConfig,
   type ShareLinkPolicy,
   type SmsProviderName,
@@ -31,9 +32,11 @@ export type * from "./ports/repositories.js";
 export type { SmsSender } from "./ports/sms-sender.js";
 export * from "./ports/devices.js";
 export * from "./ports/commands.js";
+export * from "./ports/kid-sync.js";
 export * from "./adapters/memory.js";
 export * from "./adapters/memory-devices.js";
 export * from "./adapters/memory-commands.js";
+export * from "./adapters/memory-kid-sync.js";
 export * from "./adapters/command-signer.js";
 export * from "./adapters/certificate-issuer.js";
 export * from "./adapters/alert-notifier.js";
@@ -62,6 +65,7 @@ export * from "./alerts/rules.js";
 export * from "./alerts/alert-service.js";
 export * from "./commands/schema.js";
 export * from "./commands/command-service.js";
+export * from "./commands/kid-sync-service.js";
 export * from "./telemetry/mqtt-bridge.js";
 export * from "./jobs/scheduler.js";
 export * from "./jobs/background.js";

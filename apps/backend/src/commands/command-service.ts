@@ -35,6 +35,7 @@ import {
   parseResultData,
   userKid,
 } from "./schema.js";
+import type { KidSyncHooks } from "./kid-sync-service.js";
 
 /** What the API returns for one command (COMMAND-API contract). Times are ISO 8601 strings. */
 export interface CommandView {
@@ -87,6 +88,8 @@ export interface CommandServiceDeps {
   clock: Clock;
   logger: Logger;
   policy: CommandPolicy;
+  /** Kid table sync (KID_SYNC=on): told when a device answers UNKNOWN_KID, so it gets its table again. */
+  kidSync?: Pick<KidSyncHooks, "unknownKid">;
 }
 
 const DEFAULT_PAGE = 20;
@@ -339,6 +342,7 @@ export class CommandService implements CommandReplyIngest {
     if (seen.mismatch) return "mismatch";
     if (updated === null) return "duplicate";
     await this.audit("completed", updated, null);
+    if (msg.reason === "UNKNOWN_KID") await this.deps.kidSync?.unknownKid(deviceId);
     return "completed";
   }
 

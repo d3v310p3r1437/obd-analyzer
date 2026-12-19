@@ -133,6 +133,19 @@ export interface CommandPolicy {
   user: RateRule[];
   /** Device replies (ack + result) accepted per device per minute. */
   repliesPerDevicePerMinute: number;
+  /** Kid table sync to the devices (command-protocol §9, proposal). */
+  kidSync: KidSyncPolicy;
+}
+
+/** KID_SYNC (default off). On needs a signer with a key (COMMAND_SIGNER) and a broker connection. */
+export interface KidSyncPolicy {
+  enabled: boolean;
+  /** A table the device has not confirmed is sent again when it is seen and this much time has passed. */
+  resendIntervalMs: number;
+  /** Payload `expires_at - issued_at` of a signed table (each resend is signed afresh). */
+  ttlMs: number;
+  /** Device acks (`admin_ack`) accepted per device per minute. */
+  acksPerDevicePerMinute: number;
 }
 
 export const AI_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -251,6 +264,7 @@ export const DEFAULT_COMMAND_POLICY: CommandPolicy = {
     { limit: 200, windowMs: DAY },
   ],
   repliesPerDevicePerMinute: 60,
+  kidSync: { enabled: false, resendIntervalMs: MINUTE, ttlMs: 5 * MINUTE, acksPerDevicePerMinute: 60 },
 };
 
 const seconds = (def: number, min: number, max: number) =>
@@ -333,6 +347,9 @@ const envSchema = z.object({
   COMMAND_RESULT_TIMEOUT_SECONDS: seconds(DEFAULT_COMMAND_POLICY.resultTimeoutMs, 30 * SECOND, 15 * MINUTE),
   COMMAND_RETENTION_DAYS: count(90, 1, 3650),
   COMMAND_EXPIRY_INTERVAL_SECONDS: seconds(15 * SECOND, 5 * SECOND, 5 * MINUTE),
+  KID_SYNC: z.enum(["off", "on"], "must be off or on").default("off"),
+  KID_SYNC_RESEND_SECONDS: seconds(MINUTE, 15 * SECOND, HOUR),
+  KID_SYNC_TTL_SECONDS: seconds(5 * MINUTE, 30 * SECOND, HOUR),
 });
 
 const POSTGRES_PROTOCOLS: readonly string[] = ["postgres:", "postgresql:"];
@@ -450,6 +467,11 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     }
   } else if (e.COMMAND_SIGNER_KEY_FILE !== undefined) {
     problems.push("COMMAND_SIGNER_KEY_FILE: only used with COMMAND_SIGNER=local-dev");
+  }
+
+  // --- kid table sync (command-protocol §9) ---
+  if (e.KID_SYNC === "on" && e.COMMAND_SIGNER === "none") {
+    problems.push("KID_SYNC: on needs a signing key (COMMAND_SIGNER); the tables are signed like commands");
   }
 
   // --- PostgreSQL / TimescaleDB (DATA_STORE, DEVICE_STORE) ---
@@ -579,6 +601,12 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       ttlMs: e.COMMAND_TTL_SECONDS * SECOND,
       resultTimeoutMs: e.COMMAND_RESULT_TIMEOUT_SECONDS * SECOND,
       retentionMs: e.COMMAND_RETENTION_DAYS * DAY,
+      kidSync: {
+        ...DEFAULT_COMMAND_POLICY.kidSync,
+        enabled: e.KID_SYNC === "on",
+        resendIntervalMs: e.KID_SYNC_RESEND_SECONDS * SECOND,
+        ttlMs: e.KID_SYNC_TTL_SECONDS * SECOND,
+      },
     },
   };
 }
