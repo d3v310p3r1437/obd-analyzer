@@ -186,12 +186,7 @@ describe("command signer", () => {
       type: "pkcs8",
       format: "pem",
     });
-    for (const pem of [
-      rsa.toString(),
-      p384.toString(),
-      "not a key",
-      KEY_PEM.replace(/\n[^\n]{20}/, "\n"),
-    ]) {
+    for (const pem of [rsa.toString(), p384.toString(), "not a key", KEY_PEM.replace(/\n[^\n]{20}/, "\n")]) {
       let message = "";
       try {
         LocalDevCommandSigner.fromPem(pem);
