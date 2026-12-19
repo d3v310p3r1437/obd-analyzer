@@ -24,17 +24,22 @@
  *   1. obda_mqtt_verify (signature against the pinned keys, schema, device, server counter,
  *      expiry). FORMAT, BAD_SIGNATURE and SCHEMA are dropped without a reply;
  *   2. REPLAY: the cmd_id is looked up in the cache of the last OBDA_PIPE_CMD_CACHE results and
- *      that result (status and reason, no data) is published again; not found -> DENIED/REPLAY;
+ *      that result (command, counter, status and reason, no data) is published again with
+ *      "replay":true; not found -> DENIED/REPLAY;
  *   3. a new counter is committed before anything else; a cmd_id already in the cache is never
  *      run twice (its result is published again);
  *   4. payload kid known and not revoked, then the ack, then rate limit, role, interlocks + plan,
  *      executor (params.garage_ack = true is the ENGINE_START garage acknowledgement);
  *   5. result on v1/dev/{device_id}/result, remembered in the cache.
- *   ack:    {"cmd_id":"<uuid>","ts":N,"v":1}
- *   result: {"cmd_id":"<uuid>"[,"data":{"key":int|bool,...}][,"reason":"CODE"],"status":"OK","ts":N,"v":1}
- *   Keys sorted, no spaces; status is one of the SMS status words; ts is the device's unix time,
- *   0 when its clock is not trusted. The shape follows the backend's P4-01 proposal (zod
- *   commandAckSchema / commandResultSchema); the spec has no ack/result format yet (SECURITY-REVIEW).
+ *   ack:    {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","ts":N,"v":1}
+ *   result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{"key":int|bool,...}][,"reason":"CODE"]
+ *            [,"replay":true],"status":"OK","ts":N,"v":1}
+ *   Canonical JSON (docs/specs/command-protocol.md section 8, golden bytes in
+ *   docs/specs/test-vectors/command-reply-v1.json): keys sorted, the data keys too, no spaces.
+ *   cmd and ctr are the signed command's own values (for a cached result: those of the command
+ *   it answered), so the backend can tie the reply to what it signed. status is one of the SMS
+ *   status words (RECEIVED in the ack); data only with OK and at least one field, reason only
+ *   without OK; ts is the device's unix time, 0 when its clock is not trusted (SECURITY-REVIEW).
  *
  * Fail-safe: no keys, an unreadable kid table or a counter that could not be stored means nothing
  * runs. After a cold boot (RTC memory lost) the interlock history starts as lost (ENGINE_START
@@ -67,7 +72,7 @@ extern "C" {
 #define OBDA_PIPE_CMD_CACHE 64u  /* spec section 4: the last 64 cmd_ids */
 #define OBDA_PIPE_DATA_MAX 40u   /* reply data chars, [0-9A-Za-z.,:+_-] */
 #define OBDA_PIPE_PHONE_MAX 16u  /* reply number for SMS, used only by the transport */
-#define OBDA_PIPE_STORE_VERSION 1u
+#define OBDA_PIPE_STORE_VERSION 2u /* 2: cmd in the cmd_id cache */
 #define OBDA_PIPE_SMS_REPLY_MAX OBDA_SMS_MAX_LEN
 #define OBDA_PIPE_JSON_MAX 640u  /* ack / result payload */
 #define OBDA_PIPE_FIELDS_MAX 8u  /* MQTT result data entries */
@@ -113,7 +118,8 @@ typedef struct {
 typedef struct {
     bool used;
     char cmd_id[OBDA_MQTT_CMD_ID_LEN + 1u];
-    uint32_t ctr;
+    uint32_t ctr;      /* the answered command's server counter */
+    uint8_t cmd;       /* obda_cmd_id_t of the answered command */
     uint8_t status;    /* obda_sms_status_t */
     uint8_t reason;    /* obda_pipe_reason_t */
     uint8_t il_reason; /* obda_il_reason_t, for OBDA_PIPE_R_INTERLOCK */

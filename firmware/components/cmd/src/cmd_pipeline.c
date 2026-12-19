@@ -216,7 +216,7 @@ static bool durable_ok(const obda_pipe_durable_t *d)
         const obda_pipe_cache_entry_t *e = &d->cache[i];
         size_t n;
         if (e->used && (!cstr_ok(e->cmd_id, sizeof e->cmd_id, &n) || n != OBDA_MQTT_CMD_ID_LEN ||
-                        e->status >= (uint8_t)OBDA_SMS_STATUS_COUNT || e->reason >= (uint8_t)OBDA_PIPE_R_COUNT ||
+                        obda_cmd_get((obda_cmd_id_t)e->cmd) == NULL || e->status >= (uint8_t)OBDA_SMS_STATUS_COUNT || e->reason >= (uint8_t)OBDA_PIPE_R_COUNT ||
                         e->il_reason >= (uint8_t)OBDA_IL_REASON_COUNT)) {
             return false;
         }
@@ -635,15 +635,16 @@ static int cache_find(const obda_pipe_t *p, const char *cmd_id)
     return -1;
 }
 
-static void cache_put(obda_pipe_t *p, const char *cmd_id, uint32_t ctr, obda_sms_status_t status,
-                      obda_pipe_reason_t reason, obda_il_reason_t il)
+static void cache_put(obda_pipe_t *p, const obda_mqtt_command_t *c, obda_sms_status_t status, obda_pipe_reason_t reason,
+                      obda_il_reason_t il)
 {
     obda_pipe_cache_entry_t *e = &p->durable.cache[p->durable.cache_next];
     memset(e, 0, sizeof *e);
     e->used = true;
-    memcpy(e->cmd_id, cmd_id, OBDA_MQTT_CMD_ID_LEN);
+    memcpy(e->cmd_id, c->cmd_id, OBDA_MQTT_CMD_ID_LEN);
     e->cmd_id[OBDA_MQTT_CMD_ID_LEN] = '\0';
-    e->ctr = ctr;
+    e->ctr = c->ctr;
+    e->cmd = (uint8_t)c->cmd->id;
     e->status = (uint8_t)status;
     e->reason = (uint8_t)reason;
     e->il_reason = (uint8_t)il;
@@ -705,27 +706,54 @@ static bool publish_text(obda_pipe_t *p, const char *leaf, size_t len)
     return p->cfg.reply.publish(p->cfg.reply.user, p->topic, p->text, len) == OBDA_OK;
 }
 
+/* What a reply answers: the signed command's name, cmd_id and server counter. */
+typedef struct {
+    const obda_cmd_def_t *cmd;
+    const char *cmd_id;
+    uint32_t ctr;
+    bool replay; /* resent from the cmd_id cache */
+} reply_ref_t;
+
+/* cmd_id is a validated uuid and cmd a whitelist name ([A-Z_]): nothing needs escaping. */
 static bool mqtt_ack(obda_pipe_t *p, const obda_mqtt_command_t *c, uint32_t ts)
 {
     size_t pos = 0u;
-    bool ok = put(p, &pos, "{\"cmd_id\":\"%s\",\"ts\":%lu,\"v\":1}", c->cmd_id, (unsigned long)ts);
+    bool ok = put(p, &pos, "{\"cmd\":\"%s\",\"cmd_id\":\"%s\",\"ctr\":%lu,\"status\":\"RECEIVED\",\"ts\":%lu,\"v\":1}",
+                  c->cmd->name, c->cmd_id, (unsigned long)c->ctr, (unsigned long)ts);
     return ok && publish_text(p, "ack", pos);
 }
 
+/* Indexes of the data fields in key order (canonical JSON). Keys are unique after fields_ok. */
+static void field_order(const run_res_t *res, uint8_t order[OBDA_PIPE_FIELDS_MAX])
+{
+    for (uint8_t i = 0u; i < res->field_count; i++) {
+        uint8_t j = i;
+        while (j > 0u && strcmp(res->fields[order[j - 1u]].key, res->fields[i].key) > 0) {
+            order[j] = order[j - 1u];
+            j--;
+        }
+        order[j] = i;
+    }
+}
+
 /*
- * cmd_id is a validated uuid, field keys are [a-z0-9_] and the reason is an upper-case code:
- * nothing needs escaping. Keys in sorted order (cmd_id, data, reason, status, ts, v).
+ * cmd_id is a validated uuid, cmd a whitelist name, field keys are [a-z0-9_] and the reason is an
+ * upper-case code: nothing needs escaping. Keys in sorted order (cmd, cmd_id, ctr, data, reason,
+ * replay, status, ts, v), the data keys too.
  */
-static bool mqtt_result(obda_pipe_t *p, const char *cmd_id, uint32_t ts, obda_sms_status_t status,
+static bool mqtt_result(obda_pipe_t *p, const reply_ref_t *ref, uint32_t ts, obda_sms_status_t status,
                         obda_pipe_reason_t reason, obda_il_reason_t il, const run_res_t *res)
 {
     const char *code = obda_pipe_reason_code(reason, il);
     size_t pos = 0u;
-    bool ok = put(p, &pos, "{\"cmd_id\":\"%s\"", cmd_id);
+    bool ok = put(p, &pos, "{\"cmd\":\"%s\",\"cmd_id\":\"%s\",\"ctr\":%lu", ref->cmd->name, ref->cmd_id,
+                  (unsigned long)ref->ctr);
     if (status == OBDA_SMS_STATUS_OK && res != NULL && res->field_count > 0u) {
+        uint8_t order[OBDA_PIPE_FIELDS_MAX];
+        field_order(res, order);
         ok = ok && put(p, &pos, ",\"data\":{");
         for (size_t i = 0u; i < res->field_count; i++) {
-            const obda_pipe_field_t *f = &res->fields[i];
+            const obda_pipe_field_t *f = &res->fields[order[i]];
             const char *sep = i == 0u ? "" : ",";
             if (f->is_bool) {
                 ok = ok && put(p, &pos, "%s\"%s\":%s", sep, f->key, f->value != 0 ? "true" : "false");
@@ -739,20 +767,27 @@ static bool mqtt_result(obda_pipe_t *p, const char *cmd_id, uint32_t ts, obda_sm
     if (status != OBDA_SMS_STATUS_OK && code[0] != '\0') {
         ok = ok && put(p, &pos, ",\"reason\":\"%s\"", code);
     }
+    if (ref->replay) {
+        ok = ok && put(p, &pos, ",\"replay\":true");
+    }
     ok = ok && put(p, &pos, ",\"status\":\"%s\",\"ts\":%lu,\"v\":1}", status_word(status), (unsigned long)ts);
     return ok && publish_text(p, "result", pos);
 }
 
-static obda_pipe_disposition_t mqtt_resend(obda_pipe_t *p, const obda_mqtt_command_t *c, int idx, uint32_t ts,
-                                           obda_pipe_outcome_t *out)
+static obda_pipe_disposition_t mqtt_resend(obda_pipe_t *p, int idx, uint32_t ts, obda_pipe_outcome_t *out)
 {
     const obda_pipe_cache_entry_t *e = &p->durable.cache[idx];
     obda_sms_status_t status = (obda_sms_status_t)e->status;
     obda_pipe_reason_t reason = (obda_pipe_reason_t)e->reason;
     obda_il_reason_t il = (obda_il_reason_t)e->il_reason;
     fill_outcome(out, status, reason, il);
-    /* Data (e.g. a location) is not kept in flash: a resent result carries status and reason only. */
-    bool sent = mqtt_result(p, c->cmd_id, ts, status, reason, il, NULL);
+    /* The command and counter it answered (a new counter with a cached cmd_id was never run), marked
+     * as a replay. Data (e.g. a location) is not kept in flash: status and reason only. */
+    reply_ref_t ref = {obda_cmd_get((obda_cmd_id_t)e->cmd), e->cmd_id, e->ctr, true};
+    if (ref.cmd == NULL) {
+        return finish(out, OBDA_PIPE_DROPPED); /* not possible after durable_ok */
+    }
+    bool sent = mqtt_result(p, &ref, ts, status, reason, il, NULL);
     if (out != NULL) {
         out->reply_sent = sent;
     }
@@ -763,8 +798,12 @@ static obda_pipe_disposition_t mqtt_reject(obda_pipe_t *p, const obda_mqtt_comma
                                            obda_sms_status_t status, obda_pipe_reason_t reason,
                                            obda_pipe_outcome_t *out)
 {
+    if (c->cmd == NULL) {
+        return finish(out, OBDA_PIPE_DROPPED);
+    }
     fill_outcome(out, status, reason, OBDA_IL_ALLOW);
-    bool sent = mqtt_result(p, c->cmd_id, ts, status, reason, OBDA_IL_ALLOW, NULL);
+    reply_ref_t ref = {c->cmd, c->cmd_id, c->ctr, false};
+    bool sent = mqtt_result(p, &ref, ts, status, reason, OBDA_IL_ALLOW, NULL);
     if (out != NULL) {
         out->reply_sent = sent;
     }
@@ -826,7 +865,7 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
     case OBDA_MQTT_REPLAY: {
         int idx = cache_find(pipe, c.cmd_id);
         if (idx >= 0) {
-            return mqtt_resend(pipe, &c, idx, ts, out); /* QoS1 redelivery */
+            return mqtt_resend(pipe, idx, ts, out); /* QoS1 redelivery */
         }
         return mqtt_reject(pipe, &c, ts, OBDA_SMS_STATUS_DENIED, OBDA_PIPE_R_REPLAY, out);
     }
@@ -848,7 +887,7 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
     int cached = cache_find(pipe, c.cmd_id);
     bool stored = save_durable(pipe, OBDA_PIPE_SAVE_MQTT) == OBDA_OK;
     if (cached >= 0) {
-        return mqtt_resend(pipe, &c, cached, ts, out); /* idempotent by cmd_id: never run twice */
+        return mqtt_resend(pipe, cached, ts, out); /* idempotent by cmd_id: never run twice */
     }
 
     obda_sms_status_t status;
@@ -882,12 +921,13 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
         }
     }
     fill_outcome(out, status, reason, il);
-    bool sent = mqtt_result(pipe, c.cmd_id, ts, status, reason, il, &res);
+    reply_ref_t ref = {c.cmd, c.cmd_id, c.ctr, false};
+    bool sent = mqtt_result(pipe, &ref, ts, status, reason, il, &res);
     if (out != NULL) {
         out->reply_sent = sent;
     }
     if (stored) {
-        cache_put(pipe, c.cmd_id, c.ctr, status, reason, il);
+        cache_put(pipe, &c, status, reason, il);
         (void)save_durable(pipe, OBDA_PIPE_SAVE_CACHE); /* failure: a redelivery gets DENIED/REPLAY instead */
     }
     return finish(out, disp);

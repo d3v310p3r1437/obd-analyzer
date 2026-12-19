@@ -1,0 +1,107 @@
+{
+  "note": "MQTT replies of the device (docs/specs/command-protocol.md section 8), golden bytes. `json` is exactly what the firmware publishes on v1/dev/{device_id}/{topic}: canonical JSON (keys sorted, data keys too, no spaces). firmware/test/host/test/test_cmd_pipeline.c asserts its output equals `json`; apps/backend/test/commands.test.ts feeds every `json` in this order through the MQTT bridge, with the command `cmd`/`cmd_id`/`ctr` stored for the device (location consent on), and expects `backend` (reply outcome, then the command's status, reason, result). Test data only.",
+  "device_id": "OBDA0000000001",
+  "replies": [
+    {
+      "name": "lock_ack",
+      "topic": "ack",
+      "json": "{\"cmd\":\"LOCK\",\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ctr\":1024,\"status\":\"RECEIVED\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "acked",
+        "status": "acked"
+      }
+    },
+    {
+      "name": "lock_result",
+      "topic": "result",
+      "json": "{\"cmd\":\"LOCK\",\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ctr\":1024,\"status\":\"OK\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "completed",
+        "status": "succeeded"
+      }
+    },
+    {
+      "name": "engine_start_ack",
+      "topic": "ack",
+      "json": "{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"status\":\"RECEIVED\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "acked",
+        "status": "acked"
+      }
+    },
+    {
+      "name": "engine_start_precond",
+      "topic": "result",
+      "json": "{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"reason\":\"GARAGE_ACK_MISSING\",\"status\":\"PRECOND\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "completed",
+        "status": "rejected",
+        "reason": "GARAGE_ACK_MISSING"
+      }
+    },
+    {
+      "name": "status_ack",
+      "topic": "ack",
+      "json": "{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"status\":\"RECEIVED\",\"ts\":1727600006,\"v\":1}",
+      "backend": {
+        "outcome": "acked",
+        "status": "acked"
+      }
+    },
+    {
+      "name": "status_result",
+      "topic": "result",
+      "json": "{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"data\":{\"engine\":false,\"locked\":true,\"vbat_mv\":12600},\"status\":\"OK\",\"ts\":1727600006,\"v\":1}",
+      "backend": {
+        "outcome": "completed",
+        "status": "succeeded",
+        "result": {
+          "batteryMv": 12600,
+          "engineRunning": false,
+          "locked": true
+        }
+      }
+    },
+    {
+      "name": "lock_result_replay",
+      "topic": "result",
+      "json": "{\"cmd\":\"LOCK\",\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ctr\":1024,\"replay\":true,\"status\":\"OK\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "duplicate",
+        "status": "succeeded"
+      }
+    },
+    {
+      "name": "locate_result",
+      "topic": "result",
+      "json": "{\"cmd\":\"LOCATE\",\"cmd_id\":\"99999999-9999-4999-8999-999999999999\",\"ctr\":1001,\"data\":{\"lat_e7\":479184000,\"lon_e7\":-1069177000},\"status\":\"OK\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "completed",
+        "status": "succeeded",
+        "result": {
+          "latE7": 479184000,
+          "lonE7": -1069177000
+        }
+      }
+    },
+    {
+      "name": "lock_replay_denied",
+      "topic": "result",
+      "json": "{\"cmd\":\"LOCK\",\"cmd_id\":\"3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\"ctr\":1024,\"reason\":\"REPLAY\",\"status\":\"DENIED\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "duplicate",
+        "status": "succeeded"
+      }
+    },
+    {
+      "name": "status_exec_failed",
+      "topic": "result",
+      "json": "{\"cmd\":\"STATUS\",\"cmd_id\":\"55555555-5555-4555-8555-555555555555\",\"ctr\":1027,\"reason\":\"EXEC_FAILED\",\"status\":\"ERROR\",\"ts\":0,\"v\":1}",
+      "backend": {
+        "outcome": "completed",
+        "status": "failed",
+        "reason": "EXEC_FAILED"
+      }
+    }
+  ]
+}
