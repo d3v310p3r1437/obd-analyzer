@@ -8,8 +8,9 @@
 export const LIVE_WRITES_ENABLED = process.env.EXPO_PUBLIC_OBDA_LIVE === "1";
 
 /**
- * Backend base URL for the AI diagnosis (P2-08), e.g. https://api.example.mn. Unset by default: the app
- * then answers from the on-device knowledge base only. Even when set, the backend is asked only with a
- * signed-in session token (mobile login does not exist yet; OWNER-ACTIONS §6).
+ * Backend base URL, e.g. https://api.example.mn (https only; plain http only to localhost/10.0.2.2).
+ * Unset by default: the AI diagnosis then answers from the on-device knowledge base only, and sign-in
+ * and the T2 device screens show "server not configured". Even when set, the backend is asked only
+ * with a signed-in session token (phone OTP sign-in, src/auth).
  */
 export const API_URL: string | undefined = process.env.EXPO_PUBLIC_API_URL;

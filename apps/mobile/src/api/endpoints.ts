@@ -1,0 +1,163 @@
+// Typed backend endpoints used by the app. Paths and bodies follow apps/backend/src/nest/controllers.ts.
+
+import { type ApiClient, pathSegment } from "./http";
+import {
+  type Alert,
+  type Device,
+  type LoginResult,
+  type OtpRequestResult,
+  type RemoteVehicle,
+  type Telemetry,
+  type TokenPair,
+  alertListSchema,
+  deviceListSchema,
+  deviceSchema,
+  latestTelemetrySchema,
+  loginResultSchema,
+  otpRequestResultSchema,
+  tokenPairSchema,
+  vehicleListSchema,
+  vehicleSchema,
+} from "./schemas";
+
+export interface CallOptions {
+  signal?: AbortSignal;
+}
+
+/** Public auth endpoints (no session needed) plus logout, which takes the session's own access token. */
+export interface AuthApi {
+  requestOtp(phoneE164: string, o?: CallOptions): Promise<OtpRequestResult>;
+  verifyOtp(
+    input: { phoneE164: string; code: string; deviceName?: string },
+    o?: CallOptions,
+  ): Promise<LoginResult>;
+  refresh(refreshToken: string, o?: CallOptions): Promise<TokenPair>;
+  logout(accessToken: string, o?: CallOptions): Promise<void>;
+}
+
+export interface ClaimInput {
+  deviceId: string;
+  claimCode: string;
+  vehicleId: string;
+  locationConsent: boolean;
+}
+
+/** Signed-in endpoints for T2 devices; the client adds the session's access token. */
+export interface TelematicsApi {
+  listVehicles(o?: CallOptions): Promise<RemoteVehicle[]>;
+  createVehicle(input: { name: string }, o?: CallOptions): Promise<RemoteVehicle>;
+  listDevices(o?: CallOptions): Promise<Device[]>;
+  getDevice(deviceId: string, o?: CallOptions): Promise<Device>;
+  claimDevice(input: ClaimInput, o?: CallOptions): Promise<Device>;
+  updateDevice(
+    deviceId: string,
+    change: { vehicleId?: string; locationConsent?: boolean },
+    o?: CallOptions,
+  ): Promise<Device>;
+  unbindDevice(deviceId: string, o?: CallOptions): Promise<void>;
+  latestTelemetry(deviceId: string, o?: CallOptions): Promise<Telemetry | null>;
+  listAlerts(deviceId: string, limit: number, o?: CallOptions): Promise<Alert[]>;
+}
+
+const sig = (o?: CallOptions) => (o?.signal ? { signal: o.signal } : {});
+
+export function createAuthApi(client: ApiClient): AuthApi {
+  return {
+    requestOtp: (phone, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/auth/otp/request",
+        body: { phone },
+        schema: otpRequestResultSchema,
+        ...sig(o),
+      }),
+    verifyOtp: (input, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/auth/otp/verify",
+        body: {
+          phone: input.phoneE164,
+          code: input.code,
+          ...(input.deviceName !== undefined ? { deviceName: input.deviceName } : {}),
+        },
+        schema: loginResultSchema,
+        ...sig(o),
+      }),
+    refresh: (refreshToken, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/auth/refresh",
+        body: { refreshToken },
+        schema: tokenPairSchema,
+        ...sig(o),
+      }),
+    logout: (accessToken, o) =>
+      client.requestNoContent({ method: "POST", path: "/v1/auth/logout", auth: accessToken, ...sig(o) }),
+  };
+}
+
+export function createTelematicsApi(client: ApiClient): TelematicsApi {
+  const device = (deviceId: string) => `/v1/devices/${pathSegment(deviceId)}`;
+  return {
+    listVehicles: (o) =>
+      client.request({
+        method: "GET",
+        path: "/v1/vehicles",
+        auth: true,
+        schema: vehicleListSchema,
+        ...sig(o),
+      }),
+    createVehicle: (input, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/vehicles",
+        auth: true,
+        body: { name: input.name },
+        schema: vehicleSchema,
+        ...sig(o),
+      }),
+    listDevices: (o) =>
+      client.request({ method: "GET", path: "/v1/devices", auth: true, schema: deviceListSchema, ...sig(o) }),
+    getDevice: (deviceId, o) =>
+      client.request({ method: "GET", path: device(deviceId), auth: true, schema: deviceSchema, ...sig(o) }),
+    claimDevice: (input, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/devices/claim",
+        auth: true,
+        body: input,
+        schema: deviceSchema,
+        ...sig(o),
+      }),
+    updateDevice: (deviceId, change, o) =>
+      client.request({
+        method: "PATCH",
+        path: device(deviceId),
+        auth: true,
+        body: change,
+        schema: deviceSchema,
+        ...sig(o),
+      }),
+    unbindDevice: (deviceId, o) =>
+      client.requestNoContent({ method: "DELETE", path: device(deviceId), auth: true, ...sig(o) }),
+    latestTelemetry: async (deviceId, o) =>
+      (
+        await client.request({
+          method: "GET",
+          path: `${device(deviceId)}/telemetry/latest`,
+          auth: true,
+          schema: latestTelemetrySchema,
+          ...sig(o),
+        })
+      ).point,
+    listAlerts: (deviceId, limit, o) =>
+      client.request({
+        method: "GET",
+        path: `${device(deviceId)}/alerts`,
+        query: { limit },
+        auth: true,
+        schema: alertListSchema,
+        ...sig(o),
+      }),
+  };
+}

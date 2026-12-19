@@ -1,5 +1,6 @@
+import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { Card, Label, Screen } from "../../components/ui";
+import { Button, Card, Label, Screen } from "../../components/ui";
 import { useGarage } from "../../store/garage";
 
 export default function GarageScreen() {
@@ -21,6 +22,13 @@ export default function GarageScreen() {
           </Card>
         ))
       )}
+      <Card>
+        <Label variant="heading">{t("devices.open")}</Label>
+        <Label variant="caption" muted>
+          {t("devices.openHint")}
+        </Label>
+        <Button title={t("devices.open")} onPress={() => router.push("/devices")} />
+      </Card>
     </Screen>
   );
 }

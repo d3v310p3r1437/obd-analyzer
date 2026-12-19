@@ -1,6 +1,8 @@
-import { Switch, View } from "react-native";
+import { router } from "expo-router";
+import { Alert, Switch, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { Card, Label, Screen, Segmented } from "../../components/ui";
+import { BACKEND_CONFIGURED, sessionStore, useSession } from "../../auth";
+import { Button, Card, Label, Screen, Segmented } from "../../components/ui";
 import type { Language } from "../../i18n/languages";
 import { useSettings, type ThemePreference } from "../../store/settings";
 import { useTheme } from "../../theme/useTheme";
@@ -14,10 +16,48 @@ export default function SettingsScreen() {
   const setLanguage = useSettings((s) => s.setLanguage);
   const setTheme = useSettings((s) => s.setTheme);
   const setEngineerMode = useSettings((s) => s.setEngineerMode);
+  const session = useSession((s) => s.status);
+  const phoneMasked = useSession((s) => s.phoneMasked);
+  const expired = useSession((s) => s.expired);
+
+  const confirmSignOut = () =>
+    Alert.alert(t("auth.signOutTitle"), t("auth.signOutText"), [
+      { text: t("auth.cancel"), style: "cancel" },
+      {
+        text: t("auth.signOut"),
+        style: "destructive",
+        onPress: () => void sessionStore.getState().signOut(),
+      },
+    ]);
 
   return (
     <Screen>
       <Label variant="title">{t("settings.title")}</Label>
+      <Card>
+        <Label variant="heading">{t("auth.account")}</Label>
+        {!BACKEND_CONFIGURED ? (
+          <>
+            <Label>{t("server.notConfigured")}</Label>
+            <Label variant="caption" muted>
+              {t("server.notConfiguredText")}
+            </Label>
+          </>
+        ) : session === "signed_in" ? (
+          <>
+            <Label>{t("auth.signedInAs", { phone: phoneMasked ?? "" })}</Label>
+            <Button title={t("auth.signOut")} onPress={confirmSignOut} />
+          </>
+        ) : (
+          <>
+            <Label muted>{expired ? t("auth.expired") : t("auth.signedOutHint")}</Label>
+            <Button
+              title={t("auth.signIn")}
+              disabled={session === "loading"}
+              onPress={() => router.push("/login")}
+            />
+          </>
+        )}
+      </Card>
       <Card>
         <Label variant="heading">{t("settings.language")}</Label>
         <Segmented<Language>
