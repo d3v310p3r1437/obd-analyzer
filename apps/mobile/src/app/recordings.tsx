@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { confirmAction } from "../platform/confirm";
@@ -55,17 +54,28 @@ function ReplayPanel() {
       </Label>
       <View style={{ flexDirection: "row", gap: theme.spacing.sm }}>
         <View style={{ flex: 1 }}>
-          <Button title={t("engineering.back10")} onPress={() => store.seek(clock.positionMs - SKIP_MS)} />
+          <Button
+            variant="outline"
+            icon="play-back"
+            title={t("engineering.back10")}
+            onPress={() => store.seek(clock.positionMs - SKIP_MS)}
+          />
         </View>
         <View style={{ flex: 1 }}>
           <Button
+            icon={clock.playing ? "pause" : "play"}
             title={clock.playing ? t("engineering.pausePlayback") : t("engineering.play")}
             disabled={duration === 0}
             onPress={() => (clock.playing ? store.pause() : store.play())}
           />
         </View>
         <View style={{ flex: 1 }}>
-          <Button title={t("engineering.forward10")} onPress={() => store.seek(clock.positionMs + SKIP_MS)} />
+          <Button
+            variant="outline"
+            icon="play-forward"
+            title={t("engineering.forward10")}
+            onPress={() => store.seek(clock.positionMs + SKIP_MS)}
+          />
         </View>
       </View>
       <Label variant="caption">{t("engineering.speed")}</Label>
@@ -75,7 +85,7 @@ function ReplayPanel() {
         options={REPLAY_SPEEDS.map((s) => ({ value: String(s), label: `${s}×` }))}
       />
       <SyncedCharts entries={entries} range={range} cursorT={cursorT} onCursor={setCursorT} />
-      <Button title={t("engineering.closeReplay")} onPress={() => store.closeReplay()} />
+      <Button variant="outline" title={t("engineering.closeReplay")} onPress={() => store.closeReplay()} />
     </Card>
   );
 }
@@ -111,6 +121,8 @@ function RecordingRow({ rec, vehicleName }: { rec: RecordingSummary; vehicleName
       <View style={{ flexDirection: "row", gap: theme.spacing.sm }}>
         <View style={{ flex: 1 }}>
           <Button
+            variant="secondary"
+            icon="play"
             title={t("engineering.replay")}
             disabled={rec.sampleCount === 0}
             onPress={() => void store.openReplay(rec.id)}
@@ -118,13 +130,21 @@ function RecordingRow({ rec, vehicleName }: { rec: RecordingSummary; vehicleName
         </View>
         <View style={{ flex: 1 }}>
           <Button
+            variant="outline"
+            icon="download-outline"
             title={t("engineering.exportCsv")}
             disabled={exporting || inProgress || rec.sampleCount === 0}
             onPress={() => void store.exportRecording(rec.id)}
           />
         </View>
         <View style={{ flex: 1 }}>
-          <Button title={t("engineering.delete")} disabled={inProgress} onPress={confirmDelete} />
+          <Button
+            variant="danger"
+            icon="trash-outline"
+            title={t("engineering.delete")}
+            disabled={inProgress}
+            onPress={confirmDelete}
+          />
         </View>
       </View>
     </Card>
@@ -145,19 +165,16 @@ export default function RecordingsScreen() {
 
   if (!engineerMode) {
     return (
-      <Screen>
-        <Label variant="title">{t("engineering.recordingsTitle")}</Label>
+      <Screen title={t("engineering.recordingsTitle")} back="close">
         <Card>
           <Label muted>{t("engineering.errors.disabled")}</Label>
         </Card>
-        <Button title={t("connect.done")} onPress={() => router.back()} />
       </Screen>
     );
   }
 
   return (
-    <Screen>
-      <Label variant="title">{t("engineering.recordingsTitle")}</Label>
+    <Screen title={t("engineering.recordingsTitle")} back="close">
       <ReplayPanel />
       {error && <Label muted>{t(`engineering.errors.${error}`)}</Label>}
       {listStatus === "loading" && <Label muted>{t("engineering.loading")}</Label>}
@@ -171,7 +188,6 @@ export default function RecordingsScreen() {
           vehicleName={vehicles.find((v) => v.id === rec.vehicleId)?.name ?? null}
         />
       ))}
-      <Button title={t("connect.done")} onPress={() => router.back()} />
     </Screen>
   );
 }

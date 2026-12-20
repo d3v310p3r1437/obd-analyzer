@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Pressable, Text, TextInput, View, type TextInputProps } from "react-native";
 import { ageOf } from "../telematics/time";
 import { useTheme } from "../theme/useTheme";
-import { Button, Card, Label } from "./ui";
+import { Button, Card, Label, Notice } from "./ui";
 
 /** Formats "5 минутын өмнө" ("хэзээ ч" for null). */
 export function useAgeText(): (at: number | null, now: number) => string {
@@ -32,10 +32,11 @@ export function useNow(intervalMs = 1000): number {
 export function NotConfiguredCard() {
   const { t } = useTranslation();
   return (
-    <Card>
-      <Label variant="heading">{t("server.notConfigured")}</Label>
-      <Label muted>{t("server.notConfiguredText")}</Label>
-    </Card>
+    <Notice tone="info" title={t("server.notConfigured")}>
+      {__DEV__
+        ? `${t("server.notConfiguredText")}\n${t("server.notConfiguredDev")}`
+        : t("server.notConfiguredText")}
+    </Notice>
   );
 }
 
@@ -44,25 +45,13 @@ export function SignInCard({ text }: { text: string }) {
   return (
     <Card>
       <Label>{text}</Label>
-      <Button title={t("auth.signIn")} onPress={() => router.push("/login")} />
+      <Button icon="log-in-outline" title={t("auth.signIn")} onPress={() => router.push("/login")} />
     </Card>
   );
 }
 
 export function ErrorCard({ children }: { children: ReactNode }) {
-  const theme = useTheme();
-  return (
-    <View
-      accessibilityRole="alert"
-      style={{
-        borderLeftWidth: 4,
-        borderLeftColor: theme.colors.severityCritical,
-        paddingLeft: theme.spacing.md,
-      }}
-    >
-      <Label>{children}</Label>
-    </View>
-  );
+  return <Notice tone="danger">{children}</Notice>;
 }
 
 export function Field(props: TextInputProps & { label: string }) {
@@ -84,8 +73,10 @@ export function Field(props: TextInputProps & { label: string }) {
             color: theme.colors.text,
             borderColor: theme.colors.border,
             borderWidth: 1,
-            borderRadius: theme.radius.sm,
-            padding: theme.spacing.sm,
+            borderRadius: theme.radius.md,
+            paddingHorizontal: theme.spacing.md,
+            paddingVertical: theme.spacing.sm,
+            minHeight: 48,
             backgroundColor: theme.colors.background,
           },
           style,
@@ -120,10 +111,12 @@ export function ChoiceRow({
         flexDirection: "row",
         alignItems: "center",
         gap: theme.spacing.sm,
-        padding: theme.spacing.sm,
-        borderRadius: theme.radius.sm,
+        padding: theme.spacing.md,
+        minHeight: 48,
+        borderRadius: theme.radius.md,
         borderWidth: 1,
         borderColor: selected ? theme.colors.primary : theme.colors.border,
+        backgroundColor: selected ? theme.colors.primarySoft : "transparent",
         opacity: disabled ? 0.5 : 1,
       }}
     >

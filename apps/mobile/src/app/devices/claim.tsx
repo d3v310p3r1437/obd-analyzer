@@ -1,4 +1,4 @@
-import { Stack, router } from "expo-router";
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, View } from "react-native";
@@ -31,19 +31,16 @@ export default function ClaimDeviceScreen() {
     if (BACKEND_CONFIGURED && session === "signed_in") void devicesStore.getState().loadList();
   }, [session]);
 
-  const header = <Stack.Screen options={{ headerShown: true, title: t("devices.claim.title") }} />;
   if (!BACKEND_CONFIGURED) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.claim.title")} back="back">
         <NotConfiguredCard />
       </Screen>
     );
   }
   if (session !== "signed_in") {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.claim.title")} back="back">
         <SignInCard text={t("devices.signInNeeded")} />
       </Screen>
     );
@@ -52,8 +49,7 @@ export default function ClaimDeviceScreen() {
   if (claim.status === "done" && claim.claimedId !== null) {
     const id = claim.claimedId;
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.claim.title")} back="back">
         <Card>
           <Label variant="heading">{t("devices.claim.done")}</Label>
           <Label muted>{id}</Label>
@@ -76,9 +72,7 @@ export default function ClaimDeviceScreen() {
   };
 
   return (
-    <Screen>
-      {header}
-      <Label variant="title">{t("devices.claim.title")}</Label>
+    <Screen title={t("devices.claim.title")} back="back">
       <Label muted>{t("devices.claim.intro")}</Label>
 
       <Card>
@@ -128,6 +122,8 @@ export default function ClaimDeviceScreen() {
           editable={!submitting && !action.busy}
         />
         <Button
+          variant="secondary"
+          icon="add"
           title={t("devices.claim.addVehicle")}
           disabled={submitting || action.busy || newVehicle.trim().length === 0}
           onPress={() => void addVehicle()}
@@ -175,7 +171,12 @@ export default function ClaimDeviceScreen() {
         />
       )}
 
-      <Button title={t("devices.claim.ble")} onPress={() => router.push("/devices/provision")} />
+      <Button
+        variant="outline"
+        icon="bluetooth"
+        title={t("devices.claim.ble")}
+        onPress={() => router.push("/devices/provision")}
+      />
     </Screen>
   );
 }

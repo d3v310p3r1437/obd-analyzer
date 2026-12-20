@@ -1,4 +1,4 @@
-import { Stack, router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, View } from "react-native";
@@ -23,19 +23,16 @@ export default function DevicesScreen() {
     }, [session]),
   );
 
-  const header = <Stack.Screen options={{ headerShown: true, title: t("devices.title") }} />;
   if (!BACKEND_CONFIGURED) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.title")} back="back">
         <NotConfiguredCard />
       </Screen>
     );
   }
   if (session !== "signed_in") {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.title")} back="back">
         {session === "loading" ? (
           <ActivityIndicator color={theme.colors.primary} />
         ) : (
@@ -47,9 +44,7 @@ export default function DevicesScreen() {
 
   const summaries = list.devices.map((d) => summarizeDevice(d, list.vehicles));
   return (
-    <Screen>
-      {header}
-      <Label variant="title">{t("devices.title")}</Label>
+    <Screen title={t("devices.title")} back="back">
       {list.status === "loading" && summaries.length === 0 && (
         <ActivityIndicator color={theme.colors.primary} />
       )}
@@ -75,8 +70,10 @@ export default function DevicesScreen() {
       ))}
 
       <View style={{ gap: theme.spacing.sm }}>
-        <Button title={t("devices.add")} onPress={() => router.push("/devices/claim")} />
+        <Button icon="add" title={t("devices.add")} onPress={() => router.push("/devices/claim")} />
         <Button
+          variant="outline"
+          icon="refresh"
           title={t("devices.refresh")}
           disabled={list.status === "loading"}
           onPress={() => void devicesStore.getState().loadList()}

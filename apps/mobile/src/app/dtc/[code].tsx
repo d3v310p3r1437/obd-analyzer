@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { Button, Card, Label, Screen } from "../../components/ui";
@@ -34,9 +34,7 @@ export default function DtcDetailScreen() {
   const lang = i18n.language;
 
   return (
-    <Screen>
-      <Stack.Screen options={{ headerShown: true, title: code }} />
-      <Label variant="title">{code}</Label>
+    <Screen title={code} back="back">
       {info && (
         <Button
           title={t("dtc.aiExplain")}

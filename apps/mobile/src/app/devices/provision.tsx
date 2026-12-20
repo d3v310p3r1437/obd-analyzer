@@ -1,4 +1,4 @@
-import { Stack, router } from "expo-router";
+import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Button, Card, Label, Screen } from "../../components/ui";
 
@@ -10,9 +10,7 @@ import { Button, Card, Label, Screen } from "../../components/ui";
 export default function ProvisionScreen() {
   const { t } = useTranslation();
   return (
-    <Screen>
-      <Stack.Screen options={{ headerShown: true, title: t("devices.provision.title") }} />
-      <Label variant="title">{t("devices.provision.title")}</Label>
+    <Screen title={t("devices.provision.title")} back="back">
       <Card>
         <Label variant="heading">{t("devices.provision.needsHardware")}</Label>
         <Label>{t("devices.provision.text")}</Label>

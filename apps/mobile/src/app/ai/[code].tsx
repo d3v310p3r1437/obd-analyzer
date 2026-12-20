@@ -1,10 +1,10 @@
 import { MAX_SYMPTOMS_CHARS } from "@obda/diag-ai";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Switch, TextInput, View } from "react-native";
+import { ActivityIndicator, TextInput, View } from "react-native";
 import { aiStore, APP_DISCLAIMER_KEY, buildDiagnosisView, useAi } from "../../ai";
-import { Button, Card, Label, Screen } from "../../components/ui";
+import { Button, Card, Label, Notice, Screen, Toggle } from "../../components/ui";
 import { useDtcs } from "../../dtc";
 import { useTheme } from "../../theme/useTheme";
 
@@ -57,25 +57,18 @@ export default function AiDiagnosisScreen() {
   };
 
   return (
-    <Screen>
-      <Stack.Screen options={{ headerShown: true, title: t("ai.title") }} />
-      <Label variant="title">
-        {t("ai.title")} · {code}
-      </Label>
-      <Label muted>{t("ai.intro")}</Label>
-      <Label variant="caption">{t(APP_DISCLAIMER_KEY)}</Label>
+    <Screen title={`${t("ai.title")} · ${code}`} subtitle={t("ai.intro")} back="back">
+      <Notice tone="warning">{t(APP_DISCLAIMER_KEY)}</Notice>
 
       <Card>
         {hasOtherCodes && (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.sm }}>
-            <Switch value={includeOtherCodes} onValueChange={setIncludeOtherCodes} disabled={loading} />
-            <View style={{ flex: 1 }}>
-              <Label>{t("ai.includeOther")}</Label>
-              <Label variant="caption" muted>
-                {otherCodes.join(", ")}
-              </Label>
-            </View>
-          </View>
+          <Toggle
+            label={t("ai.includeOther")}
+            hint={otherCodes.join(", ")}
+            value={includeOtherCodes}
+            onValueChange={setIncludeOtherCodes}
+            disabled={loading}
+          />
         )}
         <Label variant="heading">{t("ai.symptoms")}</Label>
         <TextInput
@@ -96,7 +89,7 @@ export default function AiDiagnosisScreen() {
           <View style={{ gap: theme.spacing.sm, alignItems: "center" }}>
             <ActivityIndicator color={theme.colors.primary} />
             <Label muted>{t("ai.loading")}</Label>
-            <Button title={t("ai.cancel")} onPress={() => aiStore.getState().cancel()} />
+            <Button variant="outline" title={t("ai.cancel")} onPress={() => aiStore.getState().cancel()} />
           </View>
         ) : (
           <Button title={view ? t("ai.rerun") : t("ai.run")} onPress={run} />
@@ -219,7 +212,7 @@ export default function AiDiagnosisScreen() {
             <Label variant="caption" muted>
               {view.disclaimer}
             </Label>
-            <Label variant="caption">{t(APP_DISCLAIMER_KEY)}</Label>
+            <Notice tone="warning">{t(APP_DISCLAIMER_KEY)}</Notice>
           </Card>
         </>
       )}

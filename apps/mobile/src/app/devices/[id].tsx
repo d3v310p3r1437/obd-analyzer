@@ -1,11 +1,22 @@
-import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { confirmAction } from "../../platform/confirm";
-import { ActivityIndicator, Switch, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { BACKEND_CONFIGURED, useSession } from "../../auth";
 import { ErrorCard, NotConfiguredCard, SignInCard, useAgeText, useNow } from "../../components/telematics-ui";
-import { Button, Card, Label, Screen } from "../../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  InfoRow,
+  Label,
+  Screen,
+  SectionTitle,
+  StatGrid,
+  StatTile,
+  Toggle,
+} from "../../components/ui";
 import { MapView } from "../../map/MapView";
 import { buildAlertRows, buildDeviceDetail, devicesStore, useDevices } from "../../telematics";
 import { useTheme } from "../../theme/useTheme";
@@ -35,19 +46,16 @@ export default function DeviceDetailScreen() {
   );
   const alerts = useMemo(() => buildAlertRows(current?.alerts ?? []), [current?.alerts]);
 
-  const header = <Stack.Screen options={{ headerShown: true, title: t("devices.title") }} />;
   if (!BACKEND_CONFIGURED) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.title")} back="back">
         <NotConfiguredCard />
       </Screen>
     );
   }
   if (session !== "signed_in") {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.title")} back="back">
         <SignInCard text={t("devices.signInNeeded")} />
       </Screen>
     );
@@ -55,8 +63,7 @@ export default function DeviceDetailScreen() {
   if (!id) return null;
   if (!view) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("devices.title")} back="back">
         {current?.status === "error" && current.error ? (
           <ErrorCard>{t(`devices.error.${current.error}`)}</ErrorCard>
         ) : (
@@ -100,25 +107,40 @@ export default function DeviceDetailScreen() {
 
   const tel = view.telemetry;
   return (
-    <Screen>
-      {header}
-      <Label variant="title">{view.vehicleName ?? t("devices.noVehicle")}</Label>
+    <Screen title={view.vehicleName ?? t("devices.noVehicle")} back="back">
       <Card>
-        <Label variant="caption" muted>
-          {view.id}
-        </Label>
-        <Label>
-          {t("devices.statusLabel")}: {t(view.statusKey)} · {t(`devices.connectivity.${view.connectivity}`)}
-        </Label>
+        <View style={{ flexDirection: "row", gap: theme.spacing.sm, flexWrap: "wrap" }}>
+          <Badge
+            tone={
+              view.connectivity === "recent"
+                ? "success"
+                : view.connectivity === "quiet"
+                  ? "warning"
+                  : "neutral"
+            }
+            icon={
+              view.connectivity === "recent"
+                ? "radio-outline"
+                : view.connectivity === "sleeping"
+                  ? "moon-outline"
+                  : "cloud-offline-outline"
+            }
+            text={t(`devices.connectivity.${view.connectivity}`)}
+          />
+          <Badge tone="neutral" text={t(view.statusKey)} />
+        </View>
         <Label variant="caption" muted>
           {t("devices.lastSeen", { age: age(view.lastSeenAt, now) })}
         </Label>
-        <Label variant="caption" muted>
-          {t("devices.firmware")}: {view.firmwareVersion} · {t("devices.hardware")}: {view.hardwareRev}
-        </Label>
+        <InfoRow label="ID" value={view.id} />
+        <InfoRow
+          label={t("devices.firmware")}
+          value={`${view.firmwareVersion} · ${t("devices.hardware")} ${view.hardwareRev}`}
+        />
       </Card>
 
       <Button
+        icon="key-outline"
         title={t("remote.open")}
         onPress={() => router.push({ pathname: "/devices/remote/[id]", params: { id } })}
       />
@@ -128,39 +150,53 @@ export default function DeviceDetailScreen() {
 
       {current?.partial && <ErrorCard>{t("devices.partial")}</ErrorCard>}
 
-      <Card>
-        <Label variant="heading">{t("devices.telemetry")}</Label>
-        {tel ? (
-          <>
-            <Label>
-              {t("devices.voltage")}: {t("devices.voltageValue", { volts: tel.volts })}
-            </Label>
-            <Label>
-              {t("devices.powerState")}: {t(tel.powerKey)}
-            </Label>
-            <Label>
-              {t("devices.ignitionLabel")}: {t(tel.ignition ? "devices.ignition.on" : "devices.ignition.off")}
-            </Label>
+      <SectionTitle>{t("devices.telemetry")}</SectionTitle>
+      {tel ? (
+        <>
+          <StatGrid>
+            <StatTile
+              icon="battery-half-outline"
+              tone={Number(tel.volts) < 12.2 ? "warning" : "success"}
+              label={t("devices.voltage")}
+              value={String(tel.volts)}
+              unit="V"
+            />
+            <StatTile icon="flash-outline" label={t("devices.powerState")} value={t(tel.powerKey)} />
+            <StatTile
+              icon="key-outline"
+              label={t("devices.ignitionLabel")}
+              value={t(tel.ignition ? "devices.ignition.on" : "devices.ignition.off")}
+            />
             {tel.speedKmh !== null && (
-              <Label>
-                {t("devices.speed")}: {t("devices.speedValue", { kmh: Math.round(tel.speedKmh) })}
-              </Label>
+              <StatTile
+                icon="speedometer-outline"
+                label={t("devices.speed")}
+                value={String(Math.round(tel.speedKmh))}
+                unit="km/h"
+              />
             )}
             {tel.coolantC !== null && (
-              <Label>
-                {t("devices.coolant")}: {t("devices.coolantValue", { celsius: Math.round(tel.coolantC) })}
-              </Label>
+              <StatTile
+                icon="thermometer-outline"
+                label={t("devices.coolant")}
+                value={String(Math.round(tel.coolantC))}
+                unit="°C"
+              />
             )}
-            <Label variant="caption" muted>
-              {t("devices.measuredAt", {
-                time: `${new Date(tel.at).toLocaleString()} (${age(tel.at, now)})`,
-              })}
-            </Label>
-          </>
-        ) : (
-          <Label muted>{t("devices.noTelemetry")}</Label>
-        )}
+          </StatGrid>
+          <Label variant="caption" muted>
+            {t("devices.measuredAt", {
+              time: `${new Date(tel.at).toLocaleString()} (${age(tel.at, now)})`,
+            })}
+          </Label>
+        </>
+      ) : (
+        <Label muted>{t("devices.noTelemetry")}</Label>
+      )}
+      <Card>
         <Button
+          variant="secondary"
+          icon="map-outline"
           title={t("history.open")}
           onPress={() => router.push({ pathname: "/devices/history/[id]", params: { id } })}
         />
@@ -173,27 +209,13 @@ export default function DeviceDetailScreen() {
         ) : (
           view.positionMissing && <Label muted>{t(`devices.positionMissing.${view.positionMissing}`)}</Label>
         )}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: theme.spacing.md,
-          }}
-        >
-          <View style={{ flex: 1 }}>
-            <Label>{t("devices.consent")}</Label>
-            <Label variant="caption" muted>
-              {t("devices.consentHint")}
-            </Label>
-          </View>
-          <Switch
-            accessibilityLabel={t("devices.consent")}
-            value={view.locationConsent}
-            disabled={action.busy}
-            onValueChange={confirmConsent}
-          />
-        </View>
+        <Toggle
+          label={t("devices.consent")}
+          hint={t("devices.consentHint")}
+          value={view.locationConsent}
+          disabled={action.busy}
+          onValueChange={confirmConsent}
+        />
       </Card>
 
       <Card>
@@ -206,12 +228,25 @@ export default function DeviceDetailScreen() {
               borderLeftWidth: 4,
               borderLeftColor: theme.colors[a.colorToken],
               paddingLeft: theme.spacing.md,
-              gap: 2,
+              paddingVertical: theme.spacing.xs,
+              gap: 4,
             }}
           >
-            <Label>
-              {t(a.titleKey)} · {t(a.severityKey)}
-            </Label>
+            <View
+              style={{ flexDirection: "row", gap: theme.spacing.sm, alignItems: "center", flexWrap: "wrap" }}
+            >
+              <Label variant="label">{t(a.titleKey)}</Label>
+              <Badge
+                tone={
+                  a.colorToken === "severityCritical"
+                    ? "danger"
+                    : a.colorToken === "severityMedium"
+                      ? "warning"
+                      : "info"
+                }
+                text={t(a.severityKey)}
+              />
+            </View>
             {a.details.map((d) => (
               <Label key={d.key} variant="caption" muted>
                 {t(d.key, {
@@ -230,7 +265,13 @@ export default function DeviceDetailScreen() {
       </Card>
 
       {action.error && <ErrorCard>{t(`devices.error.${action.error}`)}</ErrorCard>}
-      <Button title={t("devices.unbind")} disabled={action.busy} onPress={confirmUnbind} />
+      <Button
+        variant="danger"
+        icon="unlink-outline"
+        title={t("devices.unbind")}
+        disabled={action.busy}
+        onPress={confirmUnbind}
+      />
     </Screen>
   );
 }

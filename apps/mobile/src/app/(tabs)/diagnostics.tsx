@@ -1,13 +1,40 @@
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
+import { View } from "react-native";
 import { DtcList } from "../../components/DtcList";
 import { ReportCard } from "../../components/ReportCard";
-import { Button, Card, Label, Screen } from "../../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Icon,
+  InfoRow,
+  Label,
+  ListRow,
+  Notice,
+  Screen,
+  SectionTitle,
+} from "../../components/ui";
 import { connectionStore, useConnection } from "../../connection";
 import { useGarage } from "../../store/garage";
+import { useTheme } from "../../theme/useTheme";
+
+function HybridRow({ divider = false }: { divider?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <ListRow
+      divider={divider}
+      icon="battery-charging-outline"
+      title={t("hybrid.title")}
+      subtitle={t("hybrid.rowHint")}
+      onPress={() => router.push("/hybrid-battery")}
+    />
+  );
+}
 
 export default function DiagnosticsScreen() {
   const { t } = useTranslation();
+  const theme = useTheme();
   const phase = useConnection((s) => s.phase);
   const adapter = useConnection((s) => s.adapter);
   const protocol = useConnection((s) => s.protocol);
@@ -19,93 +46,89 @@ export default function DiagnosticsScreen() {
 
   if (phase !== "connected") {
     return (
-      <Screen>
-        <Label variant="title">{t("diagnostics.title")}</Label>
+      <Screen title={t("diagnostics.title")}>
         <Card>
+          <View style={{ flexDirection: "row", gap: theme.spacing.md, alignItems: "center" }}>
+            <Icon name="bluetooth-outline" size={28} color={theme.colors.textMuted} />
+            <Label variant="heading" style={{ flex: 1 }}>
+              {t("diagnostics.notConnectedTitle")}
+            </Label>
+          </View>
           <Label muted>{t("diagnostics.notConnected")}</Label>
-          <Button title={t("diagnostics.connect")} onPress={() => router.push("/connect")} />
+          <Button title={t("diagnostics.connect")} icon="bluetooth" onPress={() => router.push("/connect")} />
         </Card>
-        <Card>
-          <Label variant="heading">{t("hybrid.title")}</Label>
-          <Label variant="caption" muted>
-            {t("hybrid.intro")}
-          </Label>
-          <Button title={t("hybrid.open")} onPress={() => router.push("/hybrid-battery")} />
+        <SectionTitle>{t("diagnostics.toolsSection")}</SectionTitle>
+        <Card padded={false}>
+          <HybridRow />
         </Card>
       </Screen>
     );
   }
 
   return (
-    <Screen>
-      <Label variant="title">{t("diagnostics.title")}</Label>
+    <Screen title={t("diagnostics.title")} subtitle={vehicle?.name ?? t("diagnostics.subtitleConnected")}>
       <Card>
-        <Label variant="heading">{t("diagnostics.adapter")}</Label>
-        <Label>
-          {adapter?.chip} {adapter?.version}
-          {adapter?.stn ? ` (${adapter.stn})` : ""}
-        </Label>
-        {transportKind === "simulator" && <Label variant="caption">{t("simulator.badge")}</Label>}
-        {transportKind === "network" && (
-          <Label variant="caption" muted>
-            {t("simulator.networkWarning")}
-          </Label>
-        )}
-        {adapter?.suspectedClone && transportKind !== "simulator" && (
-          <Label variant="caption" muted>
-            {t("diagnostics.cloneWarning")}
-          </Label>
+        <View style={{ flexDirection: "row", gap: theme.spacing.sm, flexWrap: "wrap" }}>
+          <Badge tone="success" icon="link" text={t("diagnostics.connected")} />
+          {transportKind === "simulator" && (
+            <Badge tone="neutral" icon="flask-outline" text={t("simulator.badge")} />
+          )}
+        </View>
+        <InfoRow
+          label={t("diagnostics.adapter")}
+          value={`${adapter?.chip ?? ""} ${adapter?.version ?? ""}${adapter?.stn ? ` (${adapter.stn})` : ""}`}
+        />
+        {protocol && <InfoRow label={t("diagnostics.protocol")} value={protocol.name} />}
+        {vehicle && <InfoRow label={t("diagnostics.vin")} value={vehicle.vinMasked ?? t("garage.noVin")} />}
+        {ecus.length > 0 && (
+          <InfoRow
+            label={t("diagnostics.ecus")}
+            value={
+              <View style={{ gap: 2 }}>
+                {ecus.map((e) => (
+                  <Label key={e.ecu}>
+                    {e.ecu} · {t(`ecuRole.${e.typicalRole ?? "other"}`)}
+                  </Label>
+                ))}
+                <Label variant="caption" muted>
+                  {t("diagnostics.roleUnverified")}
+                </Label>
+              </View>
+            }
+          />
         )}
       </Card>
-      {warning && (
-        <Card>
-          <Label muted>{t(`connect.warnings.${warning}`)}</Label>
-        </Card>
+      {transportKind === "network" && <Notice tone="warning">{t("simulator.networkWarning")}</Notice>}
+      {adapter?.suspectedClone && transportKind !== "simulator" && (
+        <Notice tone="warning">{t("diagnostics.cloneWarning")}</Notice>
       )}
-      {protocol && (
-        <Card>
-          <Label variant="heading">{t("diagnostics.protocol")}</Label>
-          <Label>{protocol.name}</Label>
-        </Card>
-      )}
-      {vehicle && (
-        <Card>
-          <Label variant="heading">{t("diagnostics.vin")}</Label>
-          <Label>{vehicle.vinMasked ?? t("garage.noVin")}</Label>
-        </Card>
-      )}
-      {ecus.length > 0 && (
-        <Card>
-          <Label variant="heading">{t("diagnostics.ecus")}</Label>
-          {ecus.map((e) => (
-            <Label key={e.ecu}>
-              {e.ecu} — {t(`ecuRole.${e.typicalRole ?? "other"}`)}{" "}
-              <Label variant="caption" muted>
-                {t("diagnostics.roleUnverified")}
-              </Label>
-            </Label>
-          ))}
-        </Card>
-      )}
-      {!warning && <DtcList />}
-      {!warning && <ReportCard />}
+      {warning && <Notice tone="warning">{t(`connect.warnings.${warning}`)}</Notice>}
+
       {!warning && (
-        <Card>
-          <Label variant="heading">{t("prepurchase.title")}</Label>
-          <Label variant="caption" muted>
-            {t("prepurchase.intro")}
-          </Label>
-          <Button title={t("prepurchase.open")} onPress={() => router.push("/prepurchase")} />
+        <>
+          <SectionTitle>{t("diagnostics.codesSection")}</SectionTitle>
+          <DtcList />
+          <SectionTitle>{t("diagnostics.toolsSection")}</SectionTitle>
+          <ReportCard />
+          <Card padded={false}>
+            <ListRow
+              icon="search-outline"
+              title={t("prepurchase.title")}
+              subtitle={t("prepurchase.rowHint")}
+              onPress={() => router.push("/prepurchase")}
+            />
+            <HybridRow divider />
+          </Card>
+        </>
+      )}
+      {warning && (
+        <Card padded={false}>
+          <HybridRow />
         </Card>
       )}
-      <Card>
-        <Label variant="heading">{t("hybrid.title")}</Label>
-        <Label variant="caption" muted>
-          {t("hybrid.intro")}
-        </Label>
-        <Button title={t("hybrid.open")} onPress={() => router.push("/hybrid-battery")} />
-      </Card>
       <Button
+        variant="outline"
+        icon="log-out-outline"
         title={t("diagnostics.disconnect")}
         onPress={() => void connectionStore.getState().disconnect()}
       />

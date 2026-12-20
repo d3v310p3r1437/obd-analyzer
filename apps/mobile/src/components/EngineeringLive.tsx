@@ -8,7 +8,7 @@ import { seriesLabel } from "../engineering/pid-info";
 import type { Series } from "../live/live-store";
 import { useTheme } from "../theme/useTheme";
 import { SyncedCharts, type ChartEntry } from "./SyncedCharts";
-import { Button, Card, Label } from "./ui";
+import { Button, Card, Label, ListRow, SectionTitle } from "./ui";
 
 /** 8 PIDs, some with several numeric fields (e.g. O2 sensor voltage + trim). */
 export const MAX_ENGINEER_CHARTS = 16;
@@ -27,15 +27,23 @@ export function chartEntries(series: Record<string, Series>, language: string): 
 /** Buttons to the engineer-mode screens; shown whether or not an adapter is connected. */
 export function EngineeringLinks() {
   const { t } = useTranslation();
-  const theme = useTheme();
   return (
-    <Card>
-      <Label variant="heading">{t("engineering.title")}</Label>
-      <View style={{ gap: theme.spacing.sm }}>
-        <Button title={t("engineering.recordings")} onPress={() => router.push("/recordings")} />
-        <Button title={t("engineering.shareQr")} onPress={() => router.push("/share-qr")} />
-      </View>
-    </Card>
+    <>
+      <SectionTitle>{t("engineering.title")}</SectionTitle>
+      <Card padded={false}>
+        <ListRow
+          icon="albums-outline"
+          title={t("engineering.recordings")}
+          onPress={() => router.push("/recordings")}
+        />
+        <ListRow
+          divider
+          icon="qr-code-outline"
+          title={t("engineering.shareQr")}
+          onPress={() => router.push("/share-qr")}
+        />
+      </Card>
+    </>
   );
 }
 
@@ -57,6 +65,8 @@ export function EngineeringLive({ series }: { series: Record<string, Series> }) 
       <View style={{ flexDirection: "row", gap: theme.spacing.sm }}>
         <View style={{ flex: 1 }}>
           <Button
+            variant="outline"
+            icon={frozen ? "play" : "pause"}
             title={frozen ? t("engineering.resume") : t("engineering.pause")}
             onPress={() => {
               setFrozen(frozen ? null : series);
@@ -66,6 +76,7 @@ export function EngineeringLive({ series }: { series: Record<string, Series> }) 
         </View>
         <View style={{ flex: 1 }}>
           <Button
+            variant="outline"
             title={t("engineering.clearCursor")}
             disabled={cursorT === null}
             onPress={() => setCursorT(null)}
@@ -79,6 +90,8 @@ export function EngineeringLive({ series }: { series: Record<string, Series> }) 
       )}
       <SyncedCharts entries={entries} range={range} cursorT={cursorT} onCursor={setCursorT} />
       <Button
+        variant="secondary"
+        icon="download-outline"
         title={exportStatus === "exporting" ? t("engineering.exporting") : t("engineering.exportCsv")}
         disabled={exportStatus === "exporting" || entries.length === 0}
         onPress={() => void engineeringStore.getState().exportLive()}

@@ -2,8 +2,8 @@ import { PREPURCHASE_AREAS, type PrePurchaseReport } from "@obda/core";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Switch, View } from "react-native";
-import { Button, Card, Label, Screen } from "../components/ui";
+import { ActivityIndicator, View } from "react-native";
+import { Button, Card, Label, Notice, Screen, Toggle } from "../components/ui";
 import { useConnection } from "../connection";
 import { hybridFindingText } from "../hybrid/format";
 import { prePurchaseStore, usePrePurchase } from "../prepurchase";
@@ -35,21 +35,15 @@ export default function PrePurchaseScreen() {
   const connected = phase === "connected" && warning === null;
 
   return (
-    <Screen>
-      <Label variant="title">{t("prepurchase.title")}</Label>
-      <Label>{t("prepurchase.intro")}</Label>
-      <Card>
-        <Label variant="caption" muted>
-          {t("prepurchase.disclaimer")}
-        </Label>
-      </Card>
+    <Screen title={t("prepurchase.title")} subtitle={t("prepurchase.intro")} back="back">
+      <Notice tone="info">{t("prepurchase.disclaimer")}</Notice>
 
       {status !== "done" && (
         <Card>
           <Label variant="heading">{t("prepurchase.whatIsChecked")}</Label>
           {PREPURCHASE_AREAS.map((area) => (
-            <View key={area}>
-              <Label>• {t(`prepurchase.areas.${area}`)}</Label>
+            <View key={area} style={{ gap: 2 }}>
+              <Label variant="label">{t(`prepurchase.areas.${area}`)}</Label>
               <Label variant="caption" muted>
                 {t(`prepurchase.areaHelp.${area}`)}
               </Label>
@@ -59,10 +53,18 @@ export default function PrePurchaseScreen() {
       )}
 
       {!connected && (
-        <Card>
-          <Label muted>{t("prepurchase.errors.not_connected")}</Label>
-          <Button title={t("diagnostics.connect")} onPress={() => router.push("/connect")} />
-        </Card>
+        <Notice
+          tone="warning"
+          action={
+            <Button
+              icon="bluetooth"
+              title={t("diagnostics.connect")}
+              onPress={() => router.push("/connect")}
+            />
+          }
+        >
+          {t("prepurchase.errors.not_connected")}
+        </Notice>
       )}
 
       {connected && status === "running" && (
@@ -74,46 +76,42 @@ export default function PrePurchaseScreen() {
               {t(`prepurchase.steps.${step}`)}
             </Label>
           )}
-          <Button title={t("prepurchase.cancel")} onPress={() => prePurchaseStore.getState().cancel()} />
+          <Button
+            variant="outline"
+            title={t("prepurchase.cancel")}
+            onPress={() => prePurchaseStore.getState().cancel()}
+          />
         </Card>
       )}
 
       {connected && status !== "running" && (
         <>
-          {status !== "done" && (
-            <Label variant="caption" muted>
-              {t("prepurchase.parkedNote")}
-            </Label>
-          )}
+          {status !== "done" && <Notice tone="info">{t("prepurchase.parkedNote")}</Notice>}
           <Button
+            variant={status === "done" ? "secondary" : "primary"}
+            icon={status === "done" ? "refresh" : "play"}
             title={t(status === "done" ? "prepurchase.again" : "prepurchase.start")}
             onPress={() => void prePurchaseStore.getState().run()}
           />
         </>
       )}
 
-      {error && (
-        <Card>
-          <Label>{t(`prepurchase.errors.${error}`)}</Label>
-        </Card>
-      )}
+      {error && <Notice tone="danger">{t(`prepurchase.errors.${error}`)}</Notice>}
 
       {status === "done" && result && <Result result={result} t={tr} />}
 
       {status === "done" && result && (
         <Card>
           <Label variant="heading">{t("prepurchase.report")}</Label>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.md }}>
-            <View style={{ flex: 1 }}>
-              <Label variant="caption">{t("report.includeFullVin")}</Label>
-            </View>
-            <Switch
-              value={includeFullVin}
-              onValueChange={setIncludeFullVin}
-              disabled={reportStatus === "generating"}
-            />
-          </View>
+          <Toggle
+            label={t("report.includeFullVin")}
+            value={includeFullVin}
+            onValueChange={setIncludeFullVin}
+            disabled={reportStatus === "generating"}
+          />
           <Button
+            variant="secondary"
+            icon="download-outline"
             title={t(reportStatus === "generating" ? "prepurchase.reportGenerating" : "prepurchase.report")}
             disabled={reportStatus === "generating"}
             onPress={() => void prePurchaseStore.getState().generateReport({ includeFullVin })}
@@ -130,8 +128,6 @@ export default function PrePurchaseScreen() {
           )}
         </Card>
       )}
-
-      <Button title={t("connect.done")} onPress={() => router.back()} />
     </Screen>
   );
 }

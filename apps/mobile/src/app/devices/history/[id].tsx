@@ -1,4 +1,4 @@
-import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Linking, Platform, View } from "react-native";
@@ -53,19 +53,16 @@ export default function DeviceHistoryScreen() {
     [mine, history.points, consent],
   );
 
-  const header = <Stack.Screen options={{ headerShown: true, title: t("history.title") }} />;
   if (!BACKEND_CONFIGURED) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("history.title")} back="back">
         <NotConfiguredCard />
       </Screen>
     );
   }
   if (session !== "signed_in") {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("history.title")} back="back">
         <SignInCard text={t("devices.signInNeeded")} />
       </Screen>
     );
@@ -73,18 +70,21 @@ export default function DeviceHistoryScreen() {
   if (!id) return null;
   if (!mine || history.status === "loading" || history.status === "idle" || view === null) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("history.title")} back="back">
         <ActivityIndicator color={theme.colors.primary} />
       </Screen>
     );
   }
   if (history.status === "error") {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("history.title")} back="back">
         <ErrorCard>{t(`devices.error.${history.error ?? "failed"}`)}</ErrorCard>
-        <Button title={t("history.retry")} onPress={() => void historyStore.getState().load(id)} />
+        <Button
+          variant="secondary"
+          icon="refresh"
+          title={t("history.retry")}
+          onPress={() => void historyStore.getState().load(id)}
+        />
       </Screen>
     );
   }
@@ -93,9 +93,7 @@ export default function DeviceHistoryScreen() {
   const fmt = (v: number | null) => (v === null ? "—" : t("devices.voltageValue", { volts: v.toFixed(2) }));
 
   return (
-    <Screen>
-      {header}
-      <Label variant="title">{t("history.title")}</Label>
+    <Screen title={t("history.title")} back="back">
       {since !== null && (
         <Label variant="caption" muted>
           {t("history.since", { time: since })}
@@ -128,7 +126,11 @@ export default function DeviceHistoryScreen() {
           <TripRow key={trip.startAt} trip={trip} />
         ))}
         {view.trips.length > tripsShown && (
-          <Button title={t("history.moreTrips")} onPress={() => setTripsShown((n) => n + TRIPS_PAGE)} />
+          <Button
+            variant="outline"
+            title={t("history.moreTrips")}
+            onPress={() => setTripsShown((n) => n + TRIPS_PAGE)}
+          />
         )}
         {consent && (
           <Label variant="caption" muted>
@@ -140,6 +142,7 @@ export default function DeviceHistoryScreen() {
       {history.error && <ErrorCard>{t(`devices.error.${history.error}`)}</ErrorCard>}
       {history.canLoadOlder && (
         <Button
+          variant="outline"
           title={history.loadingOlder ? t("history.loading") : t("history.loadOlder")}
           disabled={history.loadingOlder}
           onPress={() => void historyStore.getState().loadOlder()}
@@ -170,6 +173,8 @@ function TripRow({ trip }: { trip: Trip }) {
       <RouteSketch path={trip.path} />
       {links && (
         <Button
+          variant="secondary"
+          icon="open-outline"
           title={t("history.openEnd")}
           onPress={() => void Linking.openURL(links.native).catch(() => undefined)}
         />
