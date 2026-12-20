@@ -1,4 +1,5 @@
 import type { CommandReplyIngest, CommandReplyOutcome } from "../commands/command-service.js";
+import type { KidAckOutcome, KidSyncIngest } from "../commands/kid-sync-service.js";
 import type { MqttMessage, MqttSubscription, MqttTransport } from "../ports/mqtt.js";
 import type { Clock } from "../shared/clock.js";
 import type { Logger } from "../shared/logger.js";
@@ -12,10 +13,18 @@ import type { IngestRejection, TelemetryIngest } from "./telemetry-service.js";
 export const BRIDGE_TOPIC_RE = /^v1\/dev\/([A-Za-z0-9_-]{1,64})\/(telemetry|event)$/;
 /** Device → server command replies (command-protocol §4), routed to the command service (P4-01). */
 export const COMMAND_REPLY_TOPIC_RE = /^v1\/dev\/([A-Za-z0-9_-]{1,64})\/(ack|result)$/;
+/** Device → server kid table acks (command-protocol §9), routed to the kid sync service (KID_SYNC=on). */
+export const KID_ACK_TOPIC_RE = /^v1\/dev\/([A-Za-z0-9_-]{1,64})\/admin_ack$/;
 
 /** What happened to one message; counted per outcome, never logged per message. */
 export type BridgeOutcome =
-  "accepted" | IngestRejection | `cmd_${CommandReplyOutcome}` | "bad_topic" | "overloaded" | "error";
+  | "accepted"
+  | IngestRejection
+  | `cmd_${CommandReplyOutcome}`
+  | `kid_${KidAckOutcome}`
+  | "bad_topic"
+  | "overloaded"
+  | "error";
 
 export interface MqttBridgeOptions {
   /** EMQX shared subscription group (`$share/{group}/...`): several backend instances split the load. */
@@ -31,6 +40,11 @@ export interface MqttBridgeDeps {
   ingest: TelemetryIngest;
   /** Command replies (P4-01). Without it, `ack`/`result` are not subscribed and count as `bad_topic`. */
   commands?: CommandReplyIngest;
+  /**
+   * Kid table sync (KID_SYNC=on). Without it, `admin_ack` is not subscribed (`bad_topic`). With it, every
+   * accepted telemetry/event message also tells it that the device is online (resend of an unconfirmed table).
+   */
+  kidSync?: KidSyncIngest;
   clock: Clock;
   logger: Logger;
   options?: MqttBridgeOptions;
@@ -70,6 +84,9 @@ export class MqttBridge {
         { filter: `$share/${group}/v1/dev/+/ack`, qos: 1 },
         { filter: `$share/${group}/v1/dev/+/result`, qos: 1 },
       );
+    }
+    if (this.deps.kidSync !== undefined) {
+      subscriptions.push({ filter: `$share/${group}/v1/dev/+/admin_ack`, qos: 1 });
     }
     return subscriptions;
   }
@@ -150,11 +167,18 @@ export class MqttBridge {
             : await commands.ingestResult(replyDevice, message.payload);
         return `cmd_${outcome}`;
       }
+      const kidSync = this.deps.kidSync;
+      const kidAckDevice = kidSync === undefined ? undefined : KID_ACK_TOPIC_RE.exec(message.topic)?.[1];
+      if (kidSync !== undefined && kidAckDevice !== undefined) {
+        return `kid_${await kidSync.ingestAck(kidAckDevice, message.payload)}`;
+      }
       if (deviceId === undefined || kind === undefined) return "bad_topic";
       const result =
         kind === "telemetry"
           ? await this.deps.ingest.ingestTelemetry(deviceId, message.payload)
           : await this.deps.ingest.ingestEvent(deviceId, message.payload);
+      // Only a registered, active, claimed device gets this far; the sync throttles and never throws.
+      if (result.accepted && kidSync !== undefined) await kidSync.deviceSeen(deviceId);
       return result.accepted ? "accepted" : result.reason;
     } catch (err) {
       const now = this.deps.clock.now();

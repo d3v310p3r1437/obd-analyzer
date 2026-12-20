@@ -21,10 +21,13 @@
 #define TOPIC_CMD "v1/dev/OBDA0000000001/cmd"
 #define TOPIC_ACK "v1/dev/OBDA0000000001/ack"
 #define TOPIC_RESULT "v1/dev/OBDA0000000001/result"
+#define TOPIC_ADMIN "v1/dev/OBDA0000000001/admin"
+#define TOPIC_ADMIN_ACK "v1/dev/OBDA0000000001/admin_ack"
 
 static vec_file_t g_sms;
 static vec_file_t g_mqtt;
 static vec_file_t g_reply;
+static vec_file_t g_kids;
 static uint8_t g_k_dev[32];
 static uint8_t g_k_user[32];
 static uint8_t g_sk[32];
@@ -245,6 +248,7 @@ void setUp(void)
     vec_load(&g_sms, "sms-v1.json");
     vec_load(&g_mqtt, "mqtt-v1.json");
     vec_load(&g_reply, "command-reply-v1.json");
+    vec_load(&g_kids, "kid-table-v1.json");
     TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_sms, 0u, "K_dev_hex", g_k_dev, sizeof g_k_dev));
     TEST_ASSERT_EQUAL_UINT(32u, vec_hex(&g_sms, 0u, "K_user_hex", g_k_user, sizeof g_k_user));
     vec_cstr(&g_sms, 0u, "device_id", g_device_id, sizeof g_device_id);
@@ -294,6 +298,7 @@ void tearDown(void)
     vec_free(&g_sms);
     vec_free(&g_mqtt);
     vec_free(&g_reply);
+    vec_free(&g_kids);
 }
 
 /* ---- helpers ---- */
@@ -399,6 +404,69 @@ static void expect_golden(unsigned idx, const char *name)
 static obda_pipe_disposition_t mqtt_in(size_t len, obda_pipe_outcome_t *out)
 {
     return obda_pipe_handle_mqtt(&g_pipe, TOPIC_CMD, strlen(TOPIC_CMD), (const uint8_t *)g_text, len, out);
+}
+
+/* kid-table-v1.json "vectors"[i]: the exact envelope bytes as the server sends them. */
+static size_t admin_vector(unsigned i)
+{
+    uint32_t list = vec_get(&g_kids, 0u, "vectors");
+    uint32_t c = g_kids.doc.nodes[list].first_child;
+    for (unsigned k = 0u; k < i; k++) {
+        c = g_kids.doc.nodes[c].next;
+    }
+    vec_cstr(&g_kids, c, "envelope", g_text, sizeof g_text);
+    return strlen(g_text);
+}
+
+enum { KV_CLAIM, KV_UNBIND, KV_TRANSFER, KV_ROLES, KV_EMPTY, KV_EIGHT };
+
+/* A kid table (kids = the JSON array's contents) signed with the vectors' test server key. */
+static size_t admin_signed(const char *device_id, uint32_t table_ver, const char *kids)
+{
+    char payload[1024];
+    uint8_t sig[64];
+    char sig_text[90];
+    snprintf(payload, sizeof payload,
+             "{\"device_id\":\"%s\",\"expires_at\":1765000900,\"issued_at\":1765000600,\"kids\":[%s],"
+             "\"table_ver\":%lu,\"type\":\"kid_table\",\"v\":1}",
+             device_id, kids, (unsigned long)table_ver);
+    TEST_ASSERT_EQUAL_INT(1, test_p256_sign(g_sk, (const uint8_t *)payload, strlen(payload), sig));
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_b64url_encode(sig, sizeof sig, sig_text, sizeof sig_text, NULL));
+    int n = snprintf(g_text, sizeof g_text, "{\"payload\":%s,\"sig\":\"%s\"}", payload, sig_text);
+    TEST_ASSERT_TRUE(n > 0 && (size_t)n < sizeof g_text);
+    return (size_t)n;
+}
+
+static obda_pipe_disposition_t admin_in(size_t len, obda_pipe_outcome_t *out)
+{
+    return obda_pipe_handle_mqtt(&g_pipe, TOPIC_ADMIN, strlen(TOPIC_ADMIN), (const uint8_t *)g_text, len, out);
+}
+
+/* Publish idx is an admin ack with exactly these bytes. */
+static void expect_admin_ack(unsigned idx, const char *json)
+{
+    TEST_ASSERT_TRUE(idx < g_pub_out);
+    TEST_ASSERT_EQUAL_STRING(TOPIC_ADMIN_ACK, g_pub_topic[idx]);
+    TEST_ASSERT_EQUAL_STRING(json, g_pub_payload[idx]);
+}
+
+static const obda_pipe_kid_t *table_kid(const char *kid)
+{
+    for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        if (g_pipe.durable.kids[i].used && strcmp(g_pipe.durable.kids[i].kid, kid) == 0) {
+            return &g_pipe.durable.kids[i];
+        }
+    }
+    return NULL;
+}
+
+static size_t table_size(void)
+{
+    size_t n = 0u;
+    for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        n += g_pipe.durable.kids[i].used ? 1u : 0u;
+    }
+    return n;
 }
 
 /* ---- SMS ---- */
@@ -1019,6 +1087,250 @@ static void test_mqtt_largest_result_fits_and_is_sorted(void)
 
 /* ---- remote-start watchdog ---- */
 
+/* ---- kid table sync (admin topic) ---- */
+
+static void test_admin_sync_end_to_end(void)
+{
+    obda_pipe_outcome_t out;
+    unsigned saves = g_mem.durable_saves;
+    /* Claim on a device whose table was provisioned before the sync (version 0): the kept kid
+     * keeps its SMS counter, the table its version, in two commits (table first). */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_CLAIM), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_OK, out.admin_result);
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_TRUE(out.reply_sent);
+    expect_admin_ack(0u, "{\"cur_ver\":1765000000,\"status\":\"APPLIED\",\"table_ver\":1765000000,\"ts\":0,"
+                         "\"type\":\"kid_table\",\"v\":1}");
+    TEST_ASSERT_EQUAL_UINT(saves + 2u, g_mem.durable_saves);
+    TEST_ASSERT_EQUAL_UINT32(OBDA_PIPE_SAVE_KVER, g_mem.last_parts);
+    TEST_ASSERT_EQUAL_UINT32(1765000000u, g_mem.durable.kid_table_ver);
+    TEST_ASSERT_EQUAL_UINT(1u, table_size());
+    const obda_pipe_kid_t *k = table_kid("7f3a1");
+    TEST_ASSERT_NOT_NULL(k);
+    TEST_ASSERT_EQUAL_UINT32(141u, k->last_ctr);
+    TEST_ASSERT_EQUAL_UINT(OBDA_ROLE_OWNER, k->role);
+    TEST_ASSERT_FALSE(k->revoked);
+    TEST_ASSERT_EQUAL_STRING("", k->sms_to); /* the table names no SMS reply number */
+    TEST_ASSERT_EQUAL_MEMORY(g_pipe.durable.kids, g_mem.durable.kids, sizeof g_mem.durable.kids);
+
+    /* A resend (lost ack): nothing changes, acked again. */
+    saves = g_mem.durable_saves;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_CLAIM), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_CURRENT, out.admin_ack);
+    expect_admin_ack(1u, "{\"cur_ver\":1765000000,\"status\":\"CURRENT\",\"table_ver\":1765000000,\"ts\":0,"
+                         "\"type\":\"kid_table\",\"v\":1}");
+    TEST_ASSERT_EQUAL_UINT(saves, g_mem.durable_saves);
+
+    /* The owner's command runs. */
+    reset_outputs();
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("LOCK", "a0000000-0000-4000-8000-000000000001", 1001u, "7f3a1", "{}"), &out));
+
+    /* Unbind: the kid is revoked at once. */
+    reset_outputs();
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_UNBIND), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          mqtt_in(mqtt_signed("LOCK", "a0000000-0000-4000-8000-000000000002", 1002u, "7f3a1", "{}"), &out));
+    EXPECT_REASON("REVOKED", out);
+
+    /* Transfer: the new owner's kid starts at counter 0, the old one stays revoked with its counter. */
+    reset_outputs();
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_TRANSFER), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT(2u, table_size());
+    TEST_ASSERT_EQUAL_UINT32(0u, table_kid("9c2b7")->last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(2u, table_kid("9c2b7")->epoch);
+    TEST_ASSERT_FALSE(table_kid("9c2b7")->revoked);
+    TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);
+    TEST_ASSERT_EQUAL_UINT32(141u, table_kid("7f3a1")->last_ctr);
+    advance(120000u); /* past the LOCK cooldown of the first owner's command */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("LOCK", "a0000000-0000-4000-8000-000000000003", 1003u, "9c2b7", "{}"), &out));
+
+    /* A replayed older table changes nothing. */
+    reset_outputs();
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_CLAIM), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_STALE, out.admin_result);
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_STALE, out.admin_ack);
+    expect_admin_ack(0u, "{\"cur_ver\":1765000200,\"status\":\"STALE\",\"table_ver\":1765000000,\"ts\":0,"
+                         "\"type\":\"kid_table\",\"v\":1}");
+    TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);
+
+    /* Roles and an SMS number; kids that are not listed are gone. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_ROLES), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT(3u, table_size());
+    TEST_ASSERT_NULL(table_kid("7f3a1"));
+    TEST_ASSERT_NULL(table_kid("9c2b7"));
+    TEST_ASSERT_EQUAL_STRING("+97699112233", table_kid("a1")->sms_to);
+    TEST_ASSERT_EQUAL_UINT(OBDA_ROLE_DRIVER, table_kid("b2")->role);
+    TEST_ASSERT_EQUAL_UINT(OBDA_ROLE_VIEWER, table_kid("c3")->role);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          mqtt_in(mqtt_signed("LOCK", "a0000000-0000-4000-8000-000000000004", 1004u, "9c2b7", "{}"), &out));
+    EXPECT_REASON("UNKNOWN_KID", out);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          mqtt_in(mqtt_signed("LOCK", "a0000000-0000-4000-8000-000000000005", 1005u, "c3", "{}"), &out));
+    EXPECT_REASON("ROLE", out);
+
+    /* The version survives a reboot. */
+    reboot(false);
+    TEST_ASSERT_EQUAL_UINT32(1765000300u, g_pipe.durable.kid_table_ver);
+    reset_outputs();
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_ROLES), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_CURRENT, out.admin_ack);
+
+    /* The empty table, then the eight-row limit. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_EMPTY), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT(0u, table_size());
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_EIGHT), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT(8u, table_size());
+    TEST_ASSERT_EQUAL_UINT32(1765000500u, g_mem.durable.kid_table_ver);
+    /* A table never runs anything (outputs were last reset before the reboot's resend). */
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+}
+
+static void test_admin_kept_kid_keeps_its_limits(void)
+{
+    obda_pipe_outcome_t out;
+    /* setUp's kid sits in slot 0 with a bad-MAC run and a rate-window entry. */
+    g_pipe.vol.lockout[0].fails = 2u;
+    g_pipe.vol.rate[0].count = 1u;
+    g_pipe.vol.rate[0].at_ms[0] = g_now;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_UNBIND), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    /* The transfer table lists the new kid first: 7f3a1 moves to slot 1 with its state. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_TRANSFER), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_STRING("9c2b7", g_pipe.durable.kids[0].kid);
+    TEST_ASSERT_EQUAL_STRING("7f3a1", g_pipe.durable.kids[1].kid);
+    TEST_ASSERT_EQUAL_UINT(0u, g_pipe.vol.lockout[0].fails);
+    TEST_ASSERT_EQUAL_UINT(0u, g_pipe.vol.rate[0].count);
+    TEST_ASSERT_EQUAL_UINT(2u, g_pipe.vol.lockout[1].fails);
+    TEST_ASSERT_EQUAL_UINT(1u, g_pipe.vol.rate[1].count);
+    TEST_ASSERT_EQUAL_MEMORY(&g_pipe.vol, &g_mem.vol, sizeof g_mem.vol); /* saved to RTC memory */
+}
+
+static void test_admin_revocation_is_final_and_kids_never_change(void)
+{
+    obda_pipe_outcome_t out;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_UNBIND), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    unsigned saves = g_mem.durable_saves;
+    static const struct {
+        const char *kids;
+        const char *reason;
+    } cases[] = {
+        {"{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}", "UNREVOKE"},
+        {"{\"epoch\":2,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}", "KID_CHANGED"},
+        {"{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"owner\",\"user_id\":\"u_other\"}", "KID_CHANGED"},
+        /* A valid new row does not make an invalid one pass. */
+        {"{\"epoch\":5,\"kid\":\"n1\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_new\"},"
+         "{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}",
+         "UNREVOKE"},
+    };
+    for (size_t i = 0u; i < sizeof cases / sizeof cases[0]; i++) {
+        reset_outputs();
+        TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_signed(g_device_id, 1765000300u, cases[i].kids), &out));
+        TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_REJECTED, out.admin_ack);
+        TEST_ASSERT_EQUAL_STRING(cases[i].reason, obda_admin_reason_name(out.admin_reason));
+        char json[256];
+        snprintf(json, sizeof json,
+                 "{\"cur_ver\":1765000100,\"reason\":\"%s\",\"status\":\"REJECTED\",\"table_ver\":1765000300,\"ts\":0,"
+                 "\"type\":\"kid_table\",\"v\":1}",
+                 cases[i].reason);
+        expect_admin_ack(0u, json);
+        TEST_ASSERT_EQUAL_UINT(saves, g_mem.durable_saves);
+        TEST_ASSERT_EQUAL_UINT(1u, table_size());
+        TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);
+        TEST_ASSERT_EQUAL_UINT32(1765000100u, g_pipe.durable.kid_table_ver);
+    }
+    /* A role change of a kept kid is allowed. */
+    TEST_ASSERT_EQUAL_INT(
+        OBDA_PIPE_ADMIN,
+        admin_in(admin_signed(g_device_id, 1765000300u,
+                              "{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_7f3a\"}"),
+                 &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT(OBDA_ROLE_VIEWER, table_kid("7f3a1")->role);
+}
+
+static void test_admin_storage_failures(void)
+{
+    obda_pipe_outcome_t out;
+    /* The table cannot be stored: RAM keeps the old table and version. */
+    g_mem.fail_save = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_UNBIND), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_REJECTED, out.admin_ack);
+    expect_admin_ack(0u, "{\"cur_ver\":0,\"reason\":\"STORAGE\",\"status\":\"REJECTED\",\"table_ver\":1765000100,"
+                         "\"ts\":0,\"type\":\"kid_table\",\"v\":1}");
+    TEST_ASSERT_FALSE(table_kid("7f3a1")->revoked);
+    TEST_ASSERT_EQUAL_UINT32(0u, g_pipe.durable.kid_table_ver);
+    g_mem.fail_save = false;
+
+    /* The table is stored, its version is not (power loss in between): only that version applies again. */
+    reset_outputs();
+    g_mem.fail_parts = OBDA_PIPE_SAVE_KVER;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_UNBIND), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_REJECTED, out.admin_ack);
+    TEST_ASSERT_EQUAL_STRING("STORAGE", obda_admin_reason_name(out.admin_reason));
+    TEST_ASSERT_TRUE(g_mem.durable.kids[0].revoked); /* on flash */
+    TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);   /* RAM as flash */
+    TEST_ASSERT_EQUAL_UINT32(0u, g_mem.durable.kid_table_ver);
+    TEST_ASSERT_EQUAL_UINT32(0u, g_pipe.durable.kid_table_ver);
+    g_mem.fail_parts = 0u;
+    reboot(false);
+    TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_UNBIND), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT32(1765000100u, g_mem.durable.kid_table_ver);
+}
+
+static void test_admin_rejections_and_drops(void)
+{
+    obda_pipe_outcome_t out;
+    /* Validly signed for another device: answered, nothing changes. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_signed("OBDA0000000002", 1765000300u, ""), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_WRONG_DEVICE, out.admin_result);
+    expect_admin_ack(0u, "{\"cur_ver\":0,\"reason\":\"WRONG_DEVICE\",\"status\":\"REJECTED\",\"table_ver\":1765000300,"
+                         "\"ts\":0,\"type\":\"kid_table\",\"v\":1}");
+    TEST_ASSERT_EQUAL_UINT(1u, table_size());
+    /* Expired with a trusted clock (the ack carries the device time). */
+    reset_outputs();
+    g_wall_trusted = true;
+    g_wall = 1765000901u;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_signed(g_device_id, 1765000300u, ""), &out));
+    expect_admin_ack(0u, "{\"cur_ver\":0,\"reason\":\"EXPIRED\",\"status\":\"REJECTED\",\"table_ver\":1765000300,"
+                         "\"ts\":1765000901,\"type\":\"kid_table\",\"v\":1}");
+    TEST_ASSERT_EQUAL_UINT(1u, table_size());
+    g_wall_trusted = false;
+
+    /* Not verified: no ack, nothing changes. */
+    reset_outputs();
+    size_t len = admin_signed(g_device_id, 1765000300u, "");
+    g_text[len - 10u] = g_text[len - 10u] == 'A' ? 'B' : 'A'; /* a signature character */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, admin_in(len, &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_BAD_SIGNATURE, out.admin_result);
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_NONE, out.admin_ack);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, admin_in(3u, &out));
+    /* A signed command on the admin topic, a signed table on the cmd topic. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, admin_in(mqtt_vector(0u), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_SCHEMA, out.admin_result);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, mqtt_in(admin_vector(KV_CLAIM), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_MQTT_SCHEMA, out.mqtt_result);
+    /* Another device's admin topic. */
+    len = admin_vector(KV_CLAIM);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, obda_pipe_handle_mqtt(&g_pipe, "v1/dev/OBDA0000000002/admin", 27u,
+                                                                   (const uint8_t *)g_text, len, &out));
+    TEST_ASSERT_EQUAL_UINT(0u, g_pub_out);
+    TEST_ASSERT_EQUAL_UINT(1u, table_size());
+    TEST_ASSERT_EQUAL_UINT32(0u, g_pipe.durable.kid_table_ver);
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+}
+
 static void test_tick_stops_an_overdue_remote_start(void)
 {
     bool ran = true;
@@ -1221,6 +1533,11 @@ int main(void)
     RUN_TEST(test_mqtt_locate_with_negative_coordinates);
     RUN_TEST(test_mqtt_counter_and_cache_are_saved_separately);
     RUN_TEST(test_mqtt_largest_result_fits_and_is_sorted);
+    RUN_TEST(test_admin_sync_end_to_end);
+    RUN_TEST(test_admin_kept_kid_keeps_its_limits);
+    RUN_TEST(test_admin_revocation_is_final_and_kids_never_change);
+    RUN_TEST(test_admin_storage_failures);
+    RUN_TEST(test_admin_rejections_and_drops);
     RUN_TEST(test_tick_stops_an_overdue_remote_start);
     RUN_TEST(test_tick_ends_the_session_when_driven);
     RUN_TEST(test_other_topics_and_bad_input_are_dropped);

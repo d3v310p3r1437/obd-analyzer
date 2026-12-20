@@ -1,4 +1,10 @@
-import type { CommandCode, CommandEnvelope, CommandPayload } from "@obda/protocol";
+import type {
+  CommandCode,
+  CommandEnvelope,
+  CommandPayload,
+  KidTableEnvelope,
+  KidTablePayload,
+} from "@obda/protocol";
 
 /**
  * Ports of the remote command service (P4-01, docs/specs/command-protocol.md §4 and "Санал: REST API
@@ -172,4 +178,9 @@ export interface CommandSigner {
    */
   readonly keyId: string | null;
   sign(payload: CommandPayload): Promise<CommandEnvelope>;
+  /**
+   * Signs a kid table (command-protocol §9, proposal) with the same key: the envelope of `signKidTable` of
+   * @obda/protocol. Optional: a signer without it cannot serve KID_SYNC=on (the server refuses to start).
+   */
+  signKidTable?(payload: KidTablePayload): Promise<KidTableEnvelope>;
 }

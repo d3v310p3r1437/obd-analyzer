@@ -44,7 +44,7 @@ static obda_err_t load_durable(void *user, obda_pipe_durable_t *out)
 static obda_err_t save_durable(void *user, const obda_pipe_durable_t *state, uint32_t parts)
 {
     obda_store_mem_t *mem = user;
-    if (mem->fail_save) {
+    if (mem->fail_save || (parts & mem->fail_parts) != 0u) {
         return OBDA_ERR_INVALID_ARG;
     }
     /* Only the named parts reach "flash", like the NVS store's separate blobs. */
@@ -62,6 +62,9 @@ static obda_err_t save_durable(void *user, const obda_pipe_durable_t *state, uin
     if ((parts & OBDA_PIPE_SAVE_CACHE) != 0u) {
         memcpy(mem->durable.cache, state->cache, sizeof mem->durable.cache);
         mem->durable.cache_next = state->cache_next;
+    }
+    if ((parts & OBDA_PIPE_SAVE_KVER) != 0u) {
+        mem->durable.kid_table_ver = state->kid_table_ver;
     }
     mem->durable.version = state->version;
     mem->durable_saves++;
