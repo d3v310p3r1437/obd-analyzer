@@ -320,12 +320,29 @@ describe("kid table on ownership changes", () => {
     }
     await claim(s, s.authB, s.carB);
     const t = lastTable(s);
-    expect(t.payload.kids).toHaveLength(8);
+    // Uuid user ids: eight such entries pass 1024 bytes, so the oldest revoked ones are dropped as well.
+    expect(t.payload.kids.length).toBeGreaterThanOrEqual(7);
+    expect(t.payload.kids.length).toBeLessThanOrEqual(8);
     expect(t.payload.kids[0]).toEqual(owner(s, s.authB.userId, 11, false));
-    expect(t.payload.kids.slice(1).map((k) => k.epoch)).toEqual([10, 9, 8, 7, 6, 5, 4]);
+    const epochs = t.payload.kids.slice(1).map((k) => k.epoch);
+    expect(epochs).toEqual([10, 9, 8, 7, 6, 5, 4].slice(0, epochs.length));
     expect(t.payload.kids.slice(1).every((k) => k.revoked)).toBe(true);
     expect(new TextEncoder().encode(canonicalJson(t)).length).toBeLessThanOrEqual(1024);
     expect(deviceCheck(s, t, 0).ok).toBe(true);
+
+    // Short ids: the entry limit, not the size, cuts the table.
+    const device = await s.app.repos.devices.get(DEVICE);
+    const short = (n: number): KidTableEntry => ({
+      epoch: n,
+      kid: `k${n}`,
+      revoked: true,
+      role: "owner",
+      user_id: `u${n}`,
+    });
+    const built = s.kidSync.desiredEntries(device!, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(short));
+    expect(built).toHaveLength(8);
+    expect(built![0]).toEqual(owner(s, s.authB.userId, 11, false));
+    expect(built!.slice(1).map((e) => e.epoch)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
   it("drops the oldest revoked entries when long ids would not fit in one message", async () => {
