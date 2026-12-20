@@ -1,7 +1,14 @@
 import type { DtcLookup } from "@obda/dtc-kb";
 import { type Diagnosis, diagnosisRequestSchema } from "@obda/diag-ai";
-import { stepUpCommandPurpose } from "@obda/protocol";
+import { stepUpCommandPurpose, stepUpSharePurpose } from "@obda/protocol";
 import { z } from "zod";
+import {
+  type DeviceAccessView,
+  type InviteView,
+  type SharedDeviceView,
+  acceptInviteSchema,
+  createInviteSchema,
+} from "../access/access-service.js";
 import { kbLookupParamsSchema } from "../ai/ai-service.js";
 import { type AlertView, alertListQuerySchema } from "../alerts/alert-service.js";
 import type { AppServices } from "../app.js";
@@ -347,6 +354,46 @@ export class Api {
   /** K_user for the caller on this device; needs `X-Obda-Step-Up` made for `smskey:<deviceId>`. */
   async issueSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyGrantView> {
     return this.s.smsKeys.issue(auth, deviceId, stepUpProof);
+  }
+
+  // --- sharing a device (docs/specs/access-control.md) ------------------------------------------------------
+
+  /**
+   * Owner: a single-use invite for one role. With STEP_UP_REQUIRED=1 it needs `X-Obda-Step-Up` made for
+   * `share:<deviceId>`: a stolen session alone cannot hand out the car.
+   */
+  async createAccessInvite(
+    auth: AuthContext,
+    deviceId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<InviteView & { token: string }> {
+    const input = parseInput(createInviteSchema, body);
+    if (this.s.stepUp.requiredForCommands) {
+      await this.s.stepUp.require(auth, stepUpProof, stepUpSharePurpose(deviceId));
+    }
+    return this.s.access.createInvite(auth, deviceId, input);
+  }
+
+  async listDeviceAccess(auth: AuthContext, deviceId: string): Promise<DeviceAccessView> {
+    return this.s.access.listForDevice(auth.userId, deviceId);
+  }
+
+  async cancelAccessInvite(auth: AuthContext, deviceId: string, inviteId: string): Promise<void> {
+    await this.s.access.cancelInvite(auth, deviceId, inviteId);
+  }
+
+  /** The owner revokes a share, or the person it was shared with leaves it. */
+  async endAccessGrant(auth: AuthContext, deviceId: string, grantId: string): Promise<void> {
+    await this.s.access.endGrant(auth, deviceId, grantId);
+  }
+
+  async acceptAccessInvite(auth: AuthContext, body: unknown): Promise<SharedDeviceView> {
+    return this.s.access.accept(auth, parseInput(acceptInviteSchema, body));
+  }
+
+  async listSharedDevices(auth: AuthContext): Promise<SharedDeviceView[]> {
+    return this.s.access.listShared(auth.userId);
   }
 
   async getCommand(auth: AuthContext, deviceId: string, commandId: string): Promise<CommandView> {

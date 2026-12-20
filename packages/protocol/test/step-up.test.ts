@@ -10,6 +10,7 @@ import {
   stepUpMessage,
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
+  stepUpSharePurpose,
   stepUpSmsKeyPurpose,
   verifyStepUp,
   type StepUpFields,
@@ -86,8 +87,11 @@ describe("step-up signatures", () => {
     expect(() => stepUpMessage({ ...fields, challengeId: "x" })).toThrow(RangeError);
   });
 
-  it("knows the two purposes", () => {
+  it("knows the three purposes", () => {
     expect(isStepUpPurpose(stepUpSmsKeyPurpose("OBDA0000000001"))).toBe(true);
+    expect(stepUpSharePurpose("OBDA0000000001")).toBe("share:OBDA0000000001");
+    expect(isStepUpPurpose(stepUpSharePurpose("OBDA0000000001"))).toBe(true);
+    expect(isStepUpPurpose("share:OBDA|1")).toBe(false);
     expect(isStepUpPurpose(stepUpCommandPurpose("OBDA0000000001", "ENGINE_START"))).toBe(true);
     expect(isStepUpPurpose("smskey:OBDA|1")).toBe(false);
     expect(isStepUpPurpose("cmd:OBDA0000000001:unlock")).toBe(false);

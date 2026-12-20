@@ -15,6 +15,7 @@
 | `docs/SECURITY.md` | Аюулгүй байдлын хатуу дүрэм — firmware, команд, түлхүүртэй холбоотой бүх ажлын өмнө |
 | `docs/OWNER-ACTIONS.md` | Эзэмшигчээс хүлээгдэж буй шийдвэр/хяналт — шинэ зүйл гарвал энд нэм |
 | `docs/specs/command-protocol.md` | Алсын командын протокол (MQTT + SMS) |
+| `docs/specs/access-control.md` | Хэрэглэгчийн үүрэг, эрх, машин хуваалцах |
 | `docs/specs/vehicle-profile.md` | Машины профайлын schema |
 | `docs/specs/dtc-kb.md` | DTC мэдлэгийн сангийн агуулгын заавар |
 

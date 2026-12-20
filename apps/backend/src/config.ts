@@ -52,6 +52,48 @@ export interface ShareLinkPolicy {
   maxActivePerReport: number;
 }
 
+/**
+ * Sharing a device with other people (access/access-service.ts, docs/specs/access-control.md). Every value
+ * here is a default the owner may change (docs/OWNER-ACTIONS.md "Хэрэглэгчийн эрх"); the comments name the
+ * decision of the roles research each one answers.
+ */
+export interface AccessPolicy {
+  /** Decision 1: which role model is on. Only "family" (one owner shares their car) is built. */
+  model: "family";
+  /**
+   * Decision 9: shares per device (active grants + open invites). At most 6: the owner and 6 shares fill one
+   * kid table message (1024 bytes); the device's 8 rows leave room for recently revoked keys.
+   */
+  maxSharesPerDevice: number;
+  /** Decision 9: how long an invite can be accepted. Single use. */
+  inviteTtlMs: number;
+  /** Decision 9: a guest share always ends; this long unless the owner picks another length. */
+  guestDefaultTtlMs: number;
+  /** Decision 9: the longest guest share. */
+  guestMaxTtlMs: number;
+  /** Decision 9: the longest optional end date of a driver or viewer share (they may also have none). */
+  grantMaxTtlMs: number;
+  /**
+   * Decision 3: remote engine start/stop for someone other than the owner only when the owner turns it on
+   * for that person and car. Guests never. `false` turns it off for every share.
+   */
+  engineForShares: boolean;
+  /** Decision 5: who ends a share at its end date. "server": the server revokes and syncs the kid table. */
+  expiryEnforcement: "server";
+  /** Decision 6: mechanics see a car only through a time-limited report share link (reports), no key. */
+  mechanicAccess: "report_share_link";
+  /** Decision 7: platform staff (super admin, support) have no access to a user's car or data. */
+  staffAccess: "none";
+  /** Decision 8: no custom roles yet; the fixed roles of access/roles.ts. */
+  customRoles: false;
+  /** Decision 10: SMS fallback keys (K_user) only for the owner, not for shares. */
+  smsKeysForShares: false;
+  /** Invites created per owner and device per hour. */
+  maxInvitesPerHour: number;
+  /** Invite accepts tried per user per hour (each wrong token counts). */
+  maxAcceptsPerHour: number;
+}
+
 export type SmsProviderName = "console" | "outbox";
 
 export type CertificateIssuerName = "none";
@@ -214,6 +256,7 @@ export interface AppConfig {
   ai: AiConfig;
   devices: DevicePolicy;
   commands: CommandPolicy;
+  access: AccessPolicy;
 }
 
 const SECOND = 1000;
@@ -239,6 +282,23 @@ export const DEFAULT_SHARE_LINK_POLICY: ShareLinkPolicy = {
   defaultTtlMs: 7 * DAY,
   maxTtlMs: 30 * DAY,
   maxActivePerReport: 10,
+};
+
+export const DEFAULT_ACCESS_POLICY: AccessPolicy = {
+  model: "family",
+  maxSharesPerDevice: 5,
+  inviteTtlMs: DAY,
+  guestDefaultTtlMs: DAY,
+  guestMaxTtlMs: 7 * DAY,
+  grantMaxTtlMs: 365 * DAY,
+  engineForShares: true,
+  expiryEnforcement: "server",
+  mechanicAccess: "report_share_link",
+  staffAccess: "none",
+  customRoles: false,
+  smsKeysForShares: false,
+  maxInvitesPerHour: 10,
+  maxAcceptsPerHour: 10,
 };
 
 export const DEFAULT_DEVICE_POLICY: DevicePolicy = {
@@ -338,6 +398,12 @@ const envSchema = z.object({
   SMS_KEY_MAX_ISSUES_PER_HOUR: count(5, 1, 50),
   SHARE_LINK_DEFAULT_TTL_SECONDS: seconds(DEFAULT_SHARE_LINK_POLICY.defaultTtlMs, HOUR, 30 * DAY),
   SHARE_LINK_MAX_TTL_SECONDS: seconds(DEFAULT_SHARE_LINK_POLICY.maxTtlMs, HOUR, 90 * DAY),
+  // The owner and 6 shares are the most that fit in one kid table message (1024 bytes, command-protocol §9).
+  ACCESS_MAX_SHARES_PER_DEVICE: count(DEFAULT_ACCESS_POLICY.maxSharesPerDevice, 0, 6),
+  ACCESS_INVITE_TTL_SECONDS: seconds(DEFAULT_ACCESS_POLICY.inviteTtlMs, 10 * MINUTE, 7 * DAY),
+  ACCESS_GUEST_DEFAULT_TTL_SECONDS: seconds(DEFAULT_ACCESS_POLICY.guestDefaultTtlMs, HOUR, 30 * DAY),
+  ACCESS_GUEST_MAX_TTL_SECONDS: seconds(DEFAULT_ACCESS_POLICY.guestMaxTtlMs, HOUR, 30 * DAY),
+  ACCESS_ENGINE_FOR_SHARES: z.enum(["0", "1"], "must be 0 or 1").default("1"),
   AI_PROVIDER: z.enum(["none", "anthropic"], "must be none or anthropic").default("none"),
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MODEL: z
@@ -484,6 +550,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
 
   if (e.SHARE_LINK_DEFAULT_TTL_SECONDS > e.SHARE_LINK_MAX_TTL_SECONDS) {
     problems.push("SHARE_LINK_DEFAULT_TTL_SECONDS: must not exceed SHARE_LINK_MAX_TTL_SECONDS");
+  }
+  if (e.ACCESS_GUEST_DEFAULT_TTL_SECONDS > e.ACCESS_GUEST_MAX_TTL_SECONDS) {
+    problems.push("ACCESS_GUEST_DEFAULT_TTL_SECONDS: must not exceed ACCESS_GUEST_MAX_TTL_SECONDS");
   }
   if (e.ACCESS_TOKEN_TTL_SECONDS >= e.REFRESH_TOKEN_TTL_SECONDS) {
     problems.push("ACCESS_TOKEN_TTL_SECONDS: must be shorter than REFRESH_TOKEN_TTL_SECONDS");
@@ -642,6 +711,14 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       timeoutMs: e.AI_TIMEOUT_SECONDS * SECOND,
       maxRequestsPerUserPerHour: e.AI_MAX_REQUESTS_PER_USER_PER_HOUR,
       kbDataDir: e.KB_DATA_DIR ?? null,
+    },
+    access: {
+      ...DEFAULT_ACCESS_POLICY,
+      maxSharesPerDevice: e.ACCESS_MAX_SHARES_PER_DEVICE,
+      inviteTtlMs: e.ACCESS_INVITE_TTL_SECONDS * SECOND,
+      guestDefaultTtlMs: e.ACCESS_GUEST_DEFAULT_TTL_SECONDS * SECOND,
+      guestMaxTtlMs: e.ACCESS_GUEST_MAX_TTL_SECONDS * SECOND,
+      engineForShares: e.ACCESS_ENGINE_FOR_SHARES === "1",
     },
     devices: {
       ...DEFAULT_DEVICE_POLICY,
