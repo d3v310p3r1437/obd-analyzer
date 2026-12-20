@@ -29,6 +29,33 @@ pnpm --filter @obda/mobile typecheck
 pnpm --filter @obda/mobile bundle:check        # Metro-оор Android bundle үүсгэж шалгах
 ```
 
+## Вэб ба PWA
+
+Нэг кодоос iOS, Android, вэб гарна. Вэб build нь суулгаж болох PWA (manifest, offline app shell):
+
+```bash
+pnpm --filter @obda/mobile web                 # вэб dev server
+pnpm --filter @obda/mobile build:web           # статик файл: apps/mobile/dist-web/ (CI мөн build хийнэ)
+```
+
+Платформын ялгаатай хэсэг нь `*.web.ts(x)` файлд (Metro вэб дээр автоматаар сонгоно):
+
+| Боломж | Утас | Вэб |
+|---|---|---|
+| OBD адаптер (BLE) | react-native-ble-plx | Web Bluetooth (`ble/plx-link.web.ts`): **зөвхөн Chrome/Edge** (Android, Windows, macOS, Linux). iPhone/iPad-ийн бүх хөтөч, Firefox дэмжихгүй — тэнд оношлогоо хийхгүй, харин нэвтрэх, төхөөрөмж (T2), алсын удирдлага ажиллана |
+| Бичлэг (live data) | SQLite | IndexedDB (`live/idb-recordings.ts`) |
+| График, QR | react-native-skia | inline SVG (`*.web.tsx`) |
+| Тайлан PDF | expo-print → share | хөтчийн хэвлэх цонх ("PDF болгон хадгалах") |
+| CSV | share sheet | файл татах |
+| Нэвтрэлтийн token | Keychain/Keystore | sessionStorage (таб хаахад устана) |
+| Алсын командын баталгаа | биометр/PIN | WebAuthn (Windows Hello, Touch ID, Android дэлгэцийн түгжээ) |
+| SMS нөөц суваг | SMS composer | **байхгүй** (хөтөч SMS илгээж чадахгүй; K_user хөтөчид хадгалахгүй) |
+| Тохиргоо | санах ойд | localStorage |
+
+Hosting: статик файл; бүх зам `index.html` руу (SPA fallback), HTTPS заавал (Web Bluetooth, WebAuthn, service worker).
+API-тай нэг origin дээр (жишээ нь `https://app.example.mn` + `/v1` reverse proxy) байрлуулбал CORS хэрэггүй.
+Симулятор: хөтчөөс `ws://localhost:35080` (https хуудаснаас зөвхөн localhost руу холбогдоно).
+
 BLE (react-native-ble-plx) нь Expo Go-д байхгүй тул **dev build** шаардлагатай:
 `npx expo run:android` (Android Studio) эсвэл `npx eas-cli@latest build --profile development`.
 

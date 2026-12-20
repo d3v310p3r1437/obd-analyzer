@@ -2,7 +2,8 @@ import { isLikelyObdAdapter } from "@obda/core";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Pressable, Switch, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Switch, TextInput, View } from "react-native";
+import { isWebBluetoothSupported } from "../ble/web-bluetooth";
 import { Button, Card, Label, Screen } from "../components/ui";
 import { connectionStore, useConnection } from "../connection";
 import { useSettings } from "../store/settings";
@@ -35,6 +36,8 @@ export default function ConnectScreen() {
   useEffect(() => () => stopScan(), [stopScan]);
 
   const busy = phase === "connecting" || phase === "identifying";
+  // Web: only Chromium browsers implement Web Bluetooth (not Safari/iOS, not Firefox).
+  const bleSupported = Platform.OS !== "web" || isWebBluetoothSupported();
 
   return (
     <Screen>
@@ -71,13 +74,21 @@ export default function ConnectScreen() {
         </Card>
       ) : (
         <>
-          <Button
-            title={phase === "scanning" ? t("connect.stopScan") : t("connect.scan")}
-            onPress={() => (phase === "scanning" ? stopScan() : void startScan())}
-          />
-          {phase === "scanning" && devices.length === 0 && <Label muted>{t("connect.scanning")}</Label>}
-          {phase !== "scanning" && devices.length === 0 && !error && (
-            <Label muted>{t("connect.noDevices")}</Label>
+          {bleSupported ? (
+            <>
+              <Button
+                title={phase === "scanning" ? t("connect.stopScan") : t("connect.scan")}
+                onPress={() => (phase === "scanning" ? stopScan() : void startScan())}
+              />
+              {phase === "scanning" && devices.length === 0 && <Label muted>{t("connect.scanning")}</Label>}
+              {phase !== "scanning" && devices.length === 0 && !error && (
+                <Label muted>{t("connect.noDevices")}</Label>
+              )}
+            </>
+          ) : (
+            <Card>
+              <Label>{t("connect.webUnsupported")}</Label>
+            </Card>
           )}
           {showSimulator && (
             <Card>

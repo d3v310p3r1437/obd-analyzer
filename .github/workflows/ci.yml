@@ -70,6 +70,14 @@ jobs:
         run: pnpm --filter @obda/mobile bundle:check
         env:
           CI: "1"
+      - name: Web/PWA build
+        run: |
+          pnpm --filter @obda/mobile build:web
+          test -f apps/mobile/dist-web/index.html
+          test -f apps/mobile/dist-web/manifest.webmanifest
+          test -f apps/mobile/dist-web/sw.js
+        env:
+          CI: "1"
 
   simulator:
     runs-on: ubuntu-latest

@@ -112,6 +112,7 @@
     "title": "Connect adapter",
     "ignition": "Ignition is on (key in ON position)",
     "ignitionHint": "With the ignition off the app only talks to the adapter, so the car modules are not woken up and the battery is not drained.",
+    "webUnsupported": "This browser cannot connect to an OBD adapter over Bluetooth. Use Chrome or Edge on an Android phone or a computer. On iPhone or iPad, install the OBD Assistant app.",
     "scan": "Scan",
     "stopScan": "Stop",
     "scanning": "Looking for adapters…",

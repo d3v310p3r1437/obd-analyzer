@@ -11,9 +11,12 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
-    "bundle:check": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform android --output-dir .expo-export --clear"
+    "bundle:check": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform android --output-dir .expo-export --clear",
+    "web": "pnpm --filter @obda/dtc-kb build:kb && expo start --web",
+    "build:web": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform web --output-dir dist-web --clear"
   },
   "dependencies": {
+    "@expo/metro-runtime": "~57.0.16",
     "@obda/core": "workspace:*",
     "@obda/diag-ai": "workspace:*",
     "@obda/dtc-kb": "workspace:*",
@@ -37,16 +40,19 @@
     "i18next": "^26.4.2",
     "qrcode-generator": "^2.0.4",
     "react": "19.2.3",
+    "react-dom": "19.2.3",
     "react-i18next": "^17.0.15",
     "react-native": "0.86.3",
     "react-native-ble-plx": "^3.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.2",
+    "react-native-web": "~0.21.4",
     "zod": "^4.6.5",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "fake-indexeddb": "^6.2.9",
     "typescript": "~6.0.3"
   }
 }

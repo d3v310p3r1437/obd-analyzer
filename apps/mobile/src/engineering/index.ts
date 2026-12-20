@@ -1,10 +1,9 @@
-import { File, Paths } from "expo-file-system";
-import { isAvailableAsync, shareAsync } from "expo-sharing";
 import { useStore } from "zustand";
 import { connectionStore } from "../connection";
 import { dtcStore } from "../dtc";
 import { i18n } from "../i18n";
 import { liveStore, recordingLibrary } from "../live";
+import { shareCsv } from "../platform/files";
 import { garageStore } from "../store/garage";
 import { settingsStore } from "../store/settings";
 import { createEngineeringStore, type EngineeringState } from "./engineering-store";
@@ -47,17 +46,7 @@ export const engineeringStore = createEngineeringStore({
   library: recordingLibrary,
   unitOf: pidUnit,
   describe: (pid, field) => ({ name: pidName(pid, i18n.language), unit: pidUnit(pid, field) }),
-  async shareCsv(fileName, csv) {
-    if (!(await isAvailableAsync())) throw new Error("sharing is not available");
-    const file = new File(Paths.cache, fileName);
-    file.create({ overwrite: true });
-    file.write(csv);
-    await shareAsync(file.uri, {
-      mimeType: "text/csv",
-      UTI: "public.comma-separated-values-text",
-      dialogTitle: i18n.t("engineering.exportCsv"),
-    });
-  },
+  shareCsv: (fileName, csv) => shareCsv(fileName, csv, i18n.t("engineering.exportCsv")),
   getLiveSeries: () => liveStore.getState().series,
   getActiveRecordingId: () => liveStore.getState().recordingId,
   getShareInput: shareInput,
