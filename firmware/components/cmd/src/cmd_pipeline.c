@@ -417,6 +417,13 @@ typedef struct {
     obda_pipe_field_t fields[OBDA_PIPE_FIELDS_MAX];
 } run_res_t;
 
+/* Monotonic time after the vehicle port returned; never earlier than `before`. */
+static uint64_t after_vehicle_ms(obda_pipe_t *p, uint64_t before)
+{
+    uint64_t now = p->cfg.platform.mono_ms(p->cfg.platform.user);
+    return now < before ? before : now;
+}
+
 static void run_command(obda_pipe_t *p, const run_req_t *rq, run_res_t *res)
 {
     memset(res, 0, sizeof *res);
@@ -440,8 +447,12 @@ static void run_command(obda_pipe_t *p, const run_req_t *rq, run_res_t *res)
     obda_il_vehicle_t vehicle;
     memset(&vehicle, 0, sizeof vehicle); /* zero = unknown = denied */
     p->cfg.platform.vehicle(p->cfg.platform.user, &vehicle);
+    /* The vehicle port may read the car first (obda_vstate.h): judge its readings at the time
+     * the decision is made, not when the message arrived (a later stamp would count as "from
+     * the future", i.e. unknown). */
+    uint64_t now_ms = after_vehicle_ms(p, rq->now_ms);
     obda_il_request_t ilreq = {rq->cmd, rq->garage_ack, false};
-    obda_il_input_t in = {&ilreq, &vehicle, p->cfg.config, p->cfg.profile, &p->vol.history, rq->now_ms};
+    obda_il_input_t in = {&ilreq, &vehicle, p->cfg.config, p->cfg.profile, &p->vol.history, now_ms};
     obda_cmd_plan_t plan;
     obda_il_reason_t il = obda_cmd_gate(&in, &plan);
     if (il != OBDA_IL_ALLOW) {
@@ -457,7 +468,7 @@ static void run_command(obda_pipe_t *p, const run_req_t *rq, run_res_t *res)
     p->cfg.executor.execute(p->cfg.executor.user, &ex, &er);
     res->executed = true;
     /* Recorded whatever the outcome: an attempted crank counts as a start. */
-    (void)obda_il_history_record(&p->vol.history, p->cfg.config, rq->cmd, false, rq->now_ms);
+    (void)obda_il_history_record(&p->vol.history, p->cfg.config, rq->cmd, false, now_ms);
     save_volatile(p);
 
     switch (er.status) {
@@ -947,6 +958,7 @@ obda_il_rs_action_t obda_pipe_tick(obda_pipe_t *pipe, bool *executed)
     obda_il_vehicle_t vehicle;
     memset(&vehicle, 0, sizeof vehicle); /* zero = unknown: never stops */
     pipe->cfg.platform.vehicle(pipe->cfg.platform.user, &vehicle);
+    now_ms = after_vehicle_ms(pipe, now_ms);
     obda_il_rs_action_t action = obda_il_remote_tick(&pipe->vol.history, &vehicle, pipe->cfg.config, now_ms);
     if (action == OBDA_IL_RS_STOP_NOW) {
         const obda_cmd_def_t *stop = obda_cmd_get(OBDA_CMD_ENGINE_STOP);
@@ -966,4 +978,13 @@ obda_il_rs_action_t obda_pipe_tick(obda_pipe_t *pipe, bool *executed)
     }
     save_volatile(pipe);
     return action;
+}
+
+/* ---- profile ---- */
+
+void obda_pipe_set_profile(obda_pipe_t *pipe, const obda_profile_t *profile)
+{
+    if (pipe != NULL) {
+        pipe->cfg.profile = profile;
+    }
 }

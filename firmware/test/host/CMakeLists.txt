@@ -124,3 +124,19 @@ target_link_libraries(test_profiles_gen PRIVATE obda_profiles_gen obda_test_supp
 target_compile_options(test_profiles_gen PRIVATE ${OBDA_WARNINGS})
 add_test(NAME profiles_gen COMMAND test_profiles_gen)
 set_tests_properties(profiles_gen PROPERTIES TIMEOUT 30)
+
+# Vehicle-state service (components/vehicle): the pure-C parts (state, CAN reader, identification and
+# profile selection); vehicle_service_idf.c is ESP-IDF glue and builds only with idf.py.
+add_library(obda_vehicle STATIC
+  "${COMPONENTS_DIR}/vehicle/src/vstate.c"
+  "${COMPONENTS_DIR}/vehicle/src/vread.c"
+  "${COMPONENTS_DIR}/vehicle/src/vident.c"
+)
+target_include_directories(obda_vehicle PUBLIC "${COMPONENTS_DIR}/vehicle/include")
+target_link_libraries(obda_vehicle PUBLIC obda_profiles_gen obda_components)
+target_compile_options(obda_vehicle PRIVATE ${OBDA_WARNINGS})
+add_executable(test_vehicle "test/test_vehicle.c")
+target_link_libraries(test_vehicle PRIVATE obda_vehicle obda_profiles_gen obda_test_support obda_components unity)
+target_compile_options(test_vehicle PRIVATE ${OBDA_WARNINGS})
+add_test(NAME vehicle COMMAND test_vehicle)
+set_tests_properties(vehicle PROPERTIES TIMEOUT 30)

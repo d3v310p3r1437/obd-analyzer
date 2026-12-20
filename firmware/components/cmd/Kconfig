@@ -6,10 +6,12 @@ menu "OBDA remote commands (P4-02)"
         help
             Loads the factory keys and the kid table from NVS and starts the command pipeline
             (verification, replay protection, limits, interlocks) with its 1 s remote-start
-            watchdog. Off by default: there are no factory keys, no vehicle-state feed and no
-            vehicle profile on the device yet, so every command would be refused or answered
-            UNSUPPORTED. Even when on, the modem is not started here (provisioning, P3-06), and
-            nothing reaches the CAN bus unless OBDA_CMD_CAN_EXECUTOR is on as well.
+            watchdog, and the vehicle-state service (components/vehicle: power/GNSS feed, STATUS
+            and LOCATE data, profile selection). Off by default: there are no factory keys yet,
+            and the ADC/GNSS drivers that feed the vehicle state come with the PCB (P3-08), so
+            every body/engine command would be refused or answered UNSUPPORTED. Even when on,
+            the modem is not started here (provisioning, P3-06), and nothing reaches the CAN bus
+            unless OBDA_CMD_CAN_EXECUTOR is on as well.
             SECURITY-REVIEW before enabling in any build that leaves the bench.
 
     config OBDA_CMD_CAN_EXECUTOR
@@ -22,7 +24,9 @@ menu "OBDA remote commands (P4-02)"
             plan runs, at most 10 requests per second). Off by default (CLAUDE.md rule 1: writes
             to a real car need an explicit opt-in); when off, every command is answered
             UNSUPPORTED and nothing reaches the bus. Needs a verified vehicle profile on the
-            device as well. Bench checks first (docs/OWNER-ACTIONS.md, P4-02 executor).
+            device as well. The same option allows the vehicle-state service's read-only
+            requests with the ignition on (profile signals, Mode 09 VIN/CALID for the profile
+            selection), sharing the 10 requests/s limit. Bench checks first (docs/OWNER-ACTIONS.md, P4-02 executor).
             SECURITY-REVIEW before enabling in any build that leaves the bench.
 
 endmenu

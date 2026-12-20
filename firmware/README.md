@@ -24,6 +24,10 @@ firmware/
                         төлөвлөгөө (зөвхөн verified профайлын алхам), kid-ийн хурдны хязгаар — SECURITY-REVIEW
     crypto              mbedTLS: HMAC/HKDF, тогтмол хугацааны харьцуулалт, ECDSA P-256 шалгалт
     ota                 хувилбар parse, downgrade хориглох (SECURITY §5)
+    vehicle             машины төлөвийн service: тэжээл/GNSS/профайлын signal → interlock snapshot, STATUS/LOCATE
+                        өгөгдөл, Mode 09 VIN/CALID-аар профайл сонгох — SECURITY-REVIEW
+  profiles/             генерацласан профайлын хүснэгт (packages/vehicle-profiles build:profiles:c), ESP-IDF component;
+                        test/ = зөвхөн host тестийн fixture
   test/host/            Unity + CTest host тест
 ```
 
@@ -77,6 +81,18 @@ Host тест mbedTLS 3.6.2-ийг (ESP-IDF v5.4.1-тэй ижил) хувилб
   bus руу юу ч илгээхгүй, ack ч хийхгүй); OBD polling-той хуваалцах mutex. `CONFIG_OBDA_CMD_CAN_EXECUTOR`
   (анхдагч **унтраалттай**, pipeline асаалттай үед л) — унтраалттай бол бүх команд UNSUPPORTED. Хугацаа, пин,
   bit rate нь `unverified` (bench). Plan модемын task дотор блоклож гүйцэтгэгдэнэ.
+- Машины төлөв (`components/vehicle`, SECURITY-REVIEW): command service-ийн hook (`obda_cmd_service_set_vehicle_hooks`)
+  -оор interlock-ийн snapshot, STATUS/LOCATE-ийн өгөгдөл, профайлыг өгнө. Эх үүсвэр: тэжээлийн дээж
+  (`obda_vehicle_service_power_sample` — батарей, DRIVING = гал асаалттай, >13.2 V = мотор ажиллаж байна), GNSS RMC
+  (`obda_vehicle_service_gnss_rmc` — байршил, хурд), verified профайлын signal (1-бит = нэрлэсэн төлөв, `u8` км/ц).
+  Утга бүр өөрийн цагтай; уншаагүй/хуучирсан/алдаатай = тодорхойгүй; эх үүсвэрүүд зөрвөл YES (аюулгүй тал). CAN руу
+  зөвхөн унших service, verified ECU, зөвхөн гал асаалттай үед (дүрэм 4, wake хэрэглэхгүй), мотор ажиллаж/хөдөлж байвал
+  зөвхөн стандарт OBD, executor-тэй хуваалцсан ≤10 хүсэлт/сек. Профайлыг гал асаалт бүрт Mode 09 VIN WMI + CALID-аар
+  сонгоно (зөвхөн WMI таарвал эсвэл хоёр профайл тэнцвэл сонгохгүй — `OBDA_VEHICLE_PROFILE_REQUIRE_CALID`), deep sleep-д
+  RTC-д хадгалж дараагийн асаалтад дахин шалгана; бүтэн VIN хадгалахгүй, логлохгүй. Профайлгүй үед зөвхөн
+  STATUS/LOCATE. ADC/GNSS UART драйвер PCB-тэй хамт (P3-08) — тэр хүртэл бүх утга тодорхойгүй. `CONFIG_OBDA_CMD_PIPELINE`
+  ба CAN уншилтад `CONFIG_OBDA_CMD_CAN_EXECUTOR` (хоёулаа анхдагч **унтраалттай**). Утгууд `unverified` (bench,
+  `docs/OWNER-ACTIONS.md`).
 - SMS илгээх (`obda_modem_link_send_sms`): pipeline-ийн хариу SMS-ийг зөвхөн kid-д бүртгэсэн дугаар (`sms_to`) руу,
   хэзээ ч илгээгч рүү биш. Текст горимд `AT+CMGS="<дугаар>"` → `>` → текст + Ctrl-Z; GSM-7 (extension хүснэгтгүй,
   `@`-гүй), ≤160 тэмдэгт; 2 мессежийн дараалал, бусад AT командын хооронд (MQTT publish-тэй мөргөлдөхгүй);

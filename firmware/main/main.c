@@ -4,8 +4,9 @@
  * The skeleton only boots and reports its version. It deliberately starts no CAN or K-Line
  * traffic (CLAUDE.md rule 4: never wake ECUs while the ignition is off) and opens no network
  * connection. With CONFIG_OBDA_CMD_PIPELINE (default off) it starts the command pipeline
- * (obda_cmd_service.h): NVS keys and counters, verification, interlocks; it still starts no modem
- * and no CAN executor, so nothing reaches the bus.
+ * (obda_cmd_service.h): NVS keys and counters, verification, interlocks, and the vehicle-state
+ * service (obda_vehicle_service.h); it still starts no modem, and nothing reaches the bus unless
+ * CONFIG_OBDA_CMD_CAN_EXECUTOR is on as well.
  */
 #include <stdio.h>
 
@@ -16,6 +17,7 @@
 #include "sdkconfig.h"
 #if CONFIG_OBDA_CMD_PIPELINE
 #include "obda_cmd_service.h"
+#include "obda_vehicle_service.h"
 #endif
 
 static const char *TAG = "obda";
@@ -39,6 +41,11 @@ void app_main(void)
     obda_err_t err = obda_cmd_service_start();
     if (err != OBDA_OK) {
         ESP_LOGW(TAG, "remote commands disabled (%d)", (int)err);
+    }
+    /* After the command service: installs its vehicle hooks (state, STATUS/LOCATE, profile). */
+    err = obda_vehicle_service_start();
+    if (err != OBDA_OK) {
+        ESP_LOGW(TAG, "vehicle state service: %d", (int)err);
     }
 #endif
 }
