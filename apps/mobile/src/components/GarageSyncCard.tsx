@@ -2,7 +2,7 @@
 // "sync now" and, when another account is signed in, the choice to use this phone's garage with it.
 
 import { useTranslation } from "react-i18next";
-import { Alert } from "react-native";
+import { confirmAction } from "../platform/confirm";
 import { BACKEND_CONFIGURED, useSession } from "../auth";
 import { garageSync, useGarageSync } from "../garage-sync";
 import { useGarage } from "../store/garage";
@@ -36,10 +36,13 @@ export function GarageSyncCard() {
 
   if (status === "other_account") {
     const confirm = () =>
-      Alert.alert(t("garage.sync.otherAccountTitle"), t("garage.sync.otherAccountConfirm"), [
-        { text: t("devices.cancel"), style: "cancel" },
-        { text: t("garage.sync.useHere"), onPress: () => void garageSync.getState().useWithThisAccount() },
-      ]);
+      confirmAction({
+        title: t("garage.sync.otherAccountTitle"),
+        message: t("garage.sync.otherAccountConfirm"),
+        cancelLabel: t("devices.cancel"),
+        confirmLabel: t("garage.sync.useHere"),
+        onConfirm: () => void garageSync.getState().useWithThisAccount(),
+      });
     return (
       <Card>
         <Label variant="heading">{t("garage.sync.otherAccountTitle")}</Label>
