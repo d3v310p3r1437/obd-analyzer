@@ -1,13 +1,10 @@
 import { DiagnosticSession } from "@obda/core";
-import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import { useStore } from "zustand";
 import { connectionStore } from "../connection";
+import { database } from "../store/database";
 import { createLiveStore, type LiveState, type Recorder } from "./live-store";
 import { createSqliteLibrary, type RecordingLibrary } from "./sqlite-library";
 import { createSqliteRecorder } from "./sqlite-recorder";
-
-let db: Promise<SQLiteDatabase> | null = null;
-const database = () => (db ??= openDatabaseAsync("obda.db"));
 
 /** Opens the database on first use so app start-up does not wait for SQLite. */
 const recorder: Recorder = {

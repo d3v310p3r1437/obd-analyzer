@@ -8,11 +8,14 @@ import {
   type Device,
   type LoginResult,
   type OtpRequestResult,
+  type PullResult,
+  type PushResult,
   type RemoteVehicle,
   type SmsKeyGrant,
   type SmsKeyStatus,
   type StepUpChallenge,
   type Telemetry,
+  type TelemetryPage,
   type TokenPair,
   alertListSchema,
   commandListSchema,
@@ -22,9 +25,12 @@ import {
   latestTelemetrySchema,
   loginResultSchema,
   otpRequestResultSchema,
+  pullResultSchema,
+  pushResponseSchema,
   smsKeyGrantSchema,
   smsKeyStatusSchema,
   stepUpChallengeSchema,
+  telemetryPageSchema,
   tokenPairSchema,
   vehicleListSchema,
   vehicleSchema,
@@ -66,7 +72,16 @@ export interface TelematicsApi {
   ): Promise<Device>;
   unbindDevice(deviceId: string, o?: CallOptions): Promise<void>;
   latestTelemetry(deviceId: string, o?: CallOptions): Promise<Telemetry | null>;
+  /** One page of `[from, to)` (epoch ms), ascending; pass `nextCursor` back for the next page. */
+  telemetryRange(deviceId: string, range: TelemetryRangeQuery, o?: CallOptions): Promise<TelemetryPage>;
   listAlerts(deviceId: string, limit: number, o?: CallOptions): Promise<Alert[]>;
+}
+
+export interface TelemetryRangeQuery {
+  from: number;
+  to: number;
+  limit: number;
+  cursor?: string;
 }
 
 const sig = (o?: CallOptions) => (o?.signal ? { signal: o.signal } : {});
@@ -161,6 +176,15 @@ export function createTelematicsApi(client: ApiClient): TelematicsApi {
           ...sig(o),
         })
       ).point,
+    telemetryRange: (deviceId, range, o) =>
+      client.request({
+        method: "GET",
+        path: `${device(deviceId)}/telemetry`,
+        query: { from: range.from, to: range.to, limit: range.limit, cursor: range.cursor },
+        auth: true,
+        schema: telemetryPageSchema,
+        ...sig(o),
+      }),
     listAlerts: (deviceId, limit, o) =>
       client.request({
         method: "GET",
@@ -273,5 +297,47 @@ export function createSmsKeyApi(client: ApiClient): SmsKeyApi {
         schema: smsKeyGrantSchema,
         ...sig(o),
       }),
+  };
+}
+
+/** One change in `POST /v1/sync/push` (apps/backend/src/sync/sync-service.ts). Vehicles only from the app today. */
+export interface PushChangeBody {
+  kind: "vehicle";
+  id: string;
+  /** The server version this copy is based on; null for a vehicle made on this phone. */
+  baseVersion: number | null;
+  deleted: boolean;
+  /** Vehicle fields: an absent field keeps the server's value, null clears it. Absent when deleted. */
+  data?: { name?: string | null; vin?: string | null };
+}
+
+/** Offline-first sync of the signed-in user's garage (`/v1/sync/pull`, `/v1/sync/push`). */
+export interface SyncApi {
+  pull(cursor: string, limit: number, o?: CallOptions): Promise<PullResult>;
+  push(changes: PushChangeBody[], o?: CallOptions): Promise<PushResult[]>;
+}
+
+export function createSyncApi(client: ApiClient): SyncApi {
+  return {
+    pull: (cursor, limit, o) =>
+      client.request({
+        method: "GET",
+        path: "/v1/sync/pull",
+        query: { cursor, limit },
+        auth: true,
+        schema: pullResultSchema,
+        ...sig(o),
+      }),
+    push: async (changes, o) =>
+      (
+        await client.request({
+          method: "POST",
+          path: "/v1/sync/push",
+          auth: true,
+          body: { changes },
+          schema: pushResponseSchema,
+          ...sig(o),
+        })
+      ).results,
   };
 }

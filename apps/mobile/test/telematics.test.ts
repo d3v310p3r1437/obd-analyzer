@@ -265,6 +265,9 @@ function fakeApi(over: Partial<TelematicsApi> = {}) {
     latestTelemetry: vi.fn<TelematicsApi["latestTelemetry"]>(
       over.latestTelemetry ?? (() => Promise.resolve(TELEMETRY)),
     ),
+    telemetryRange: vi.fn<TelematicsApi["telemetryRange"]>(
+      over.telemetryRange ?? (() => Promise.resolve({ points: [TELEMETRY], nextCursor: null })),
+    ),
     listAlerts: vi.fn<TelematicsApi["listAlerts"]>(
       over.listAlerts ?? (() => Promise.resolve<Alert[]>([alert()])),
     ),

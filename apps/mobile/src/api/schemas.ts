@@ -174,3 +174,64 @@ export const smsKeyGrantSchema = z.object({
   issuedAt: epochMs,
 });
 export type SmsKeyGrant = z.infer<typeof smsKeyGrantSchema>;
+
+// --- telemetry history (P3-07) -------------------------------------------------------------------------------
+
+/** `GET /v1/devices/:id/telemetry?from&to&limit&cursor`: ascending by time, cursor-paged. */
+export const telemetryPageSchema = z.object({
+  points: z.array(telemetrySchema).max(1000),
+  nextCursor: z
+    .string()
+    .regex(/^\d{1,16}\.\d{1,16}$/)
+    .nullable(),
+});
+export type TelemetryPage = z.infer<typeof telemetryPageSchema>;
+
+// --- garage sync (P2-07 `/v1/sync`) ----------------------------------------------------------------------------
+
+const version = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+/**
+ * One synced record. `kind` stays an open code (reports and service notes are synced too; the app reads
+ * vehicles only today) and `data` is checked per kind by the reader.
+ */
+export const syncRecordSchema = z.object({
+  kind: z.string().regex(/^[A-Za-z]{1,32}$/),
+  id: uuid,
+  version,
+  createdAt: epochMs,
+  updatedAt: epochMs,
+  deleted: z.boolean(),
+  data: z.unknown(),
+});
+export type SyncRecord = z.infer<typeof syncRecordSchema>;
+
+/** Vehicle data in sync records: never the full VIN or its hash. */
+export const syncVehicleDataSchema = z.object({
+  name: z.string().max(200).nullable(),
+  vinMasked: z.string().max(32).nullable(),
+  make: z.string().max(80).nullable().optional(),
+  model: z.string().max(120).nullable().optional(),
+  year: z.number().int().nullable().optional(),
+});
+export type SyncVehicleData = z.infer<typeof syncVehicleDataSchema>;
+
+export const pullResultSchema = z.object({
+  changes: z.array(syncRecordSchema).max(1000),
+  cursor: z.string().regex(/^(0|[1-9]\d{0,15})$/),
+  hasMore: z.boolean(),
+});
+export type PullResult = z.infer<typeof pullResultSchema>;
+
+export const pushResultSchema = z.object({
+  kind: z.string().regex(/^[A-Za-z]{1,32}$/),
+  id: uuid,
+  /** applied | unchanged | conflict | rejected today. */
+  status: shortCode,
+  version: version.optional(),
+  reason: shortCode.optional(),
+  current: syncRecordSchema.nullable().optional(),
+});
+export type PushResult = z.infer<typeof pushResultSchema>;
+export const pushResponseSchema = z.object({ results: z.array(pushResultSchema).max(100) });
