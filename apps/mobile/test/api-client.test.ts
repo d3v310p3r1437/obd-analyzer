@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createAuthApi, createTelematicsApi } from "../src/api/endpoints";
+import { createAuthApi, createSyncApi, createTelematicsApi } from "../src/api/endpoints";
 import {
   ApiError,
   buildQuery,
@@ -371,5 +371,55 @@ describe("endpoints", () => {
       `DELETE /v1/devices/${DEVICE.id}`,
     ]);
     expect(calls.every((c) => c.headers.Authorization === `Bearer ${AT}`)).toBe(true);
+  });
+
+  it("telemetry range pages pass from/to/limit and the cursor", async () => {
+    const { fetch, calls } = recorder(
+      json(200, { points: [TELEMETRY], nextCursor: "1799999700000.7" }),
+      json(200, { points: [], nextCursor: null }),
+      json(200, { points: [], nextCursor: "not a cursor" }),
+    );
+    const api = createTelematicsApi(createApiClient({ apiUrl: BASE, fetch, tokens: tokens(AT) }));
+    await expect(api.telemetryRange(DEVICE.id, { from: 1, to: 2, limit: 500 })).resolves.toEqual({
+      points: [TELEMETRY],
+      nextCursor: "1799999700000.7",
+    });
+    await api.telemetryRange(DEVICE.id, { from: 1, to: 2, limit: 500, cursor: "1799999700000.7" });
+    expect((await failure(api.telemetryRange(DEVICE.id, { from: 1, to: 2, limit: 500 }))).code).toBe(
+      "invalid_response",
+    );
+    expect(calls[0]?.url).toBe(`${BASE}/v1/devices/${DEVICE.id}/telemetry?from=1&to=2&limit=500`);
+    expect(calls[1]?.url).toBe(
+      `${BASE}/v1/devices/${DEVICE.id}/telemetry?from=1&to=2&limit=500&cursor=1799999700000.7`,
+    );
+  });
+
+  it("sync endpoints pull with a cursor and push changes", async () => {
+    const id = "22222222-2222-4222-8222-222222222222";
+    const record = {
+      kind: "vehicle",
+      id,
+      version: 3,
+      createdAt: 1,
+      updatedAt: 2,
+      deleted: false,
+      data: { name: "Приус", vinMasked: null },
+    };
+    const { fetch, calls } = recorder(
+      json(200, { changes: [record], cursor: "17", hasMore: false }),
+      json(200, { results: [{ kind: "vehicle", id, status: "applied", version: 4 }] }),
+    );
+    const api = createSyncApi(createApiClient({ apiUrl: BASE, fetch, tokens: tokens(AT) }));
+    await expect(api.pull("0", 200)).resolves.toEqual({ changes: [record], cursor: "17", hasMore: false });
+    await expect(
+      api.push([{ kind: "vehicle", id, baseVersion: 3, deleted: false, data: { name: "A" } }]),
+    ).resolves.toEqual([{ kind: "vehicle", id, status: "applied", version: 4 }]);
+    expect(calls.map((c) => `${c.method} ${c.url.slice(BASE.length)}`)).toEqual([
+      "GET /v1/sync/pull?cursor=0&limit=200",
+      "POST /v1/sync/push",
+    ]);
+    expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({
+      changes: [{ kind: "vehicle", id, baseVersion: 3, deleted: false, data: { name: "A" } }],
+    });
   });
 });

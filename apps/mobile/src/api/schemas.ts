@@ -32,6 +32,8 @@ export type TokenPair = z.infer<typeof tokenPairSchema>;
 export const loginResultSchema = tokenPairSchema.extend({
   userId: id,
   isNewUser: z.boolean(),
+  /** True when the server enrolled this session's step-up key (absent on older servers = false). */
+  stepUpEnrolled: z.boolean().optional(),
 });
 export type LoginResult = z.infer<typeof loginResultSchema>;
 
@@ -143,3 +145,93 @@ export const commandListSchema = z.object({
   nextCursor: z.string().max(256).nullable(),
 });
 export type CommandList = z.infer<typeof commandListSchema>;
+
+// --- server-checked step-up and SMS keys (proposal, docs/specs/device-provisioning.md §9) -------------------
+
+export const stepUpChallengeSchema = z.object({
+  challengeId: z.string().regex(/^[0-9a-f-]{36}$/),
+  nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  expiresAt: epochMs,
+});
+export type StepUpChallenge = z.infer<typeof stepUpChallengeSchema>;
+
+const kidSchema = z.string().regex(/^[0-9a-z]{1,8}$/);
+
+export const smsKeyStatusSchema = z.object({
+  enabled: z.boolean(),
+  kid: kidSchema,
+  epoch: z.number().int().min(1).max(0xffff_ffff),
+});
+export type SmsKeyStatus = z.infer<typeof smsKeyStatusSchema>;
+
+export const smsKeyGrantSchema = z.object({
+  deviceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  kid: kidSchema,
+  epoch: z.number().int().min(1).max(0xffff_ffff),
+  /** K_user, 32 bytes in base64url. Secret: goes straight into the secure store, never into state or logs. */
+  key: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  ctrFloor: z.number().int().min(0).max(0xffff_ffff),
+  issuedAt: epochMs,
+});
+export type SmsKeyGrant = z.infer<typeof smsKeyGrantSchema>;
+
+// --- telemetry history (P3-07) -------------------------------------------------------------------------------
+
+/** `GET /v1/devices/:id/telemetry?from&to&limit&cursor`: ascending by time, cursor-paged. */
+export const telemetryPageSchema = z.object({
+  points: z.array(telemetrySchema).max(1000),
+  nextCursor: z
+    .string()
+    .regex(/^\d{1,16}\.\d{1,16}$/)
+    .nullable(),
+});
+export type TelemetryPage = z.infer<typeof telemetryPageSchema>;
+
+// --- garage sync (P2-07 `/v1/sync`) ----------------------------------------------------------------------------
+
+const version = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+/**
+ * One synced record. `kind` stays an open code (reports and service notes are synced too; the app reads
+ * vehicles only today) and `data` is checked per kind by the reader.
+ */
+export const syncRecordSchema = z.object({
+  kind: z.string().regex(/^[A-Za-z]{1,32}$/),
+  id: uuid,
+  version,
+  createdAt: epochMs,
+  updatedAt: epochMs,
+  deleted: z.boolean(),
+  data: z.unknown(),
+});
+export type SyncRecord = z.infer<typeof syncRecordSchema>;
+
+/** Vehicle data in sync records: never the full VIN or its hash. */
+export const syncVehicleDataSchema = z.object({
+  name: z.string().max(200).nullable(),
+  vinMasked: z.string().max(32).nullable(),
+  make: z.string().max(80).nullable().optional(),
+  model: z.string().max(120).nullable().optional(),
+  year: z.number().int().nullable().optional(),
+});
+export type SyncVehicleData = z.infer<typeof syncVehicleDataSchema>;
+
+export const pullResultSchema = z.object({
+  changes: z.array(syncRecordSchema).max(1000),
+  cursor: z.string().regex(/^(0|[1-9]\d{0,15})$/),
+  hasMore: z.boolean(),
+});
+export type PullResult = z.infer<typeof pullResultSchema>;
+
+export const pushResultSchema = z.object({
+  kind: z.string().regex(/^[A-Za-z]{1,32}$/),
+  id: uuid,
+  /** applied | unchanged | conflict | rejected today. */
+  status: shortCode,
+  version: version.optional(),
+  reason: shortCode.optional(),
+  current: syncRecordSchema.nullable().optional(),
+});
+export type PushResult = z.infer<typeof pushResultSchema>;
+export const pushResponseSchema = z.object({ results: z.array(pushResultSchema).max(100) });

@@ -42,4 +42,22 @@ describe("garage store", () => {
     expect(store.getState().vehicles.map((v) => v.name)).toEqual(["JDM (VIN байхгүй)"]);
     expect(store.getState().selectedId).toBe(store.getState().vehicles[0]?.id);
   });
+
+  it("names vehicles, keeps the VIN share choice, and replaces the list for sync", () => {
+    const store = createGarageStore();
+    const id = store.getState().addVehicle({ vin: "1D4GP00R55B123456", name: "  " });
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(store.getState().vehicles[0]).toMatchObject({ name: null, shareVin: null });
+    store.getState().renameVehicle(id, `  ${"x".repeat(100)}  `);
+    expect(store.getState().vehicles[0]?.name).toBe("x".repeat(80));
+    store.getState().renameVehicle(id, "");
+    expect(store.getState().vehicles[0]?.name).toBeNull();
+    store.getState().setShareVin(id, true);
+    expect(store.getState().vehicles[0]?.shareVin).toBe(true);
+    const other = { id: "o", name: "O", vin: null, vinMasked: null, shareVin: null };
+    store.getState().replaceVehicles([other]);
+    expect(store.getState().selectedId).toBe("o");
+    store.getState().replaceVehicles([]);
+    expect(store.getState().selectedId).toBeNull();
+  });
 });

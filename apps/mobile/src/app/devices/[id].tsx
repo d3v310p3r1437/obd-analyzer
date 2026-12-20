@@ -159,6 +159,10 @@ export default function DeviceDetailScreen() {
         ) : (
           <Label muted>{t("devices.noTelemetry")}</Label>
         )}
+        <Button
+          title={t("history.open")}
+          onPress={() => router.push({ pathname: "/devices/history/[id]", params: { id } })}
+        />
       </Card>
 
       <Card>

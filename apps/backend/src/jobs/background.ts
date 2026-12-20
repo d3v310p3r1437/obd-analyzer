@@ -10,7 +10,7 @@ export function createScheduler(config: JobsConfig, services: Pick<AppServices, 
 
 /** The periodic jobs of the telematics backend (P3-06), the command service (P4-01) and login retention. */
 export function deviceJobs(
-  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "otp" | "logger">,
+  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "logger">,
   config: JobsConfig,
   bridge: MqttBridge | null,
 ): Job[] {
@@ -32,6 +32,7 @@ export function deviceJobs(
         await services.telemetry.purgeExpired();
         await services.commands.purgeExpired();
         await services.otp.purgeStale();
+        await services.stepUp.purgeExpired();
       },
     },
     {

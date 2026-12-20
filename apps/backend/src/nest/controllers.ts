@@ -19,7 +19,9 @@ import type { CommandPage, CommandView } from "../commands/command-service.js";
 import type { DeviceView } from "../devices/device-service.js";
 import type { SessionView, TokenPair } from "../auth/session-service.js";
 import type { Api, LoginResult, MeView } from "../http/api.js";
-import { type HttpRequestLike, authOf } from "../http/http-core.js";
+import { type HttpRequestLike, authOf, headerValue } from "../http/http-core.js";
+import { STEP_UP_HEADER, type StepUpChallengeView } from "../auth/step-up-service.js";
+import type { SmsKeyGrantView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
 import type { DataExport } from "../privacy/privacy-service.js";
 import type {
   ReportSummaryView,
@@ -79,7 +81,17 @@ export class AuthController {
   sessions(@Req() req: HttpRequestLike): Promise<SessionView[]> {
     return this.api.listSessions(authOf(req));
   }
+
+  /** Server-checked step-up: `{ purpose }` → a single-use challenge to sign after biometric/PIN. */
+  @Post("step-up/challenge")
+  @HttpCode(200)
+  stepUpChallenge(@Req() req: HttpRequestLike, @Body() body: unknown): Promise<StepUpChallengeView> {
+    return this.api.stepUpChallenge(authOf(req), body);
+  }
 }
+
+/** The step-up proof header (`<challengeId>.<signature>`), if the request has one. */
+const stepUpProofOf = (req: HttpRequestLike) => headerValue(req.headers[STEP_UP_HEADER]);
 
 @Controller("v1/me")
 export class MeController {
@@ -308,7 +320,20 @@ export class DevicesController {
     @Param("id") id: string,
     @Body() body: unknown,
   ): Promise<CommandView> {
-    return this.api.createCommand(authOf(req), id, body);
+    return this.api.createCommand(authOf(req), id, body, stepUpProofOf(req));
+  }
+
+  /** SMS fallback: the caller's current kid on the device and whether the server can deliver keys. */
+  @Get(":id/sms-key")
+  smsKeyStatus(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<SmsKeyStatusView> {
+    return this.api.smsKeyStatus(authOf(req), id);
+  }
+
+  /** SMS fallback: K_user for the caller; needs the `X-Obda-Step-Up` header made for `smskey:<id>`. */
+  @Post(":id/sms-key")
+  @HttpCode(200)
+  issueSmsKey(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<SmsKeyGrantView> {
+    return this.api.issueSmsKey(authOf(req), id, stepUpProofOf(req));
   }
 
   @Get(":id/commands")

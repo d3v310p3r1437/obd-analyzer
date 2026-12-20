@@ -18,7 +18,46 @@
     "title": "My vehicles",
     "empty": "No vehicles yet. Connecting an adapter adds the car automatically by its VIN.",
     "noVin": "No VIN",
-    "unnamed": "Unnamed vehicle"
+    "unnamed": "Unnamed vehicle",
+    "details": "Details",
+    "sync": {
+      "signedOut": "Your vehicles are kept on this phone. Sign in to back them up and see them on your other phones.",
+      "syncing": "Syncing…",
+      "never": "Not synced yet",
+      "last": "Synced {{age}}",
+      "pending": "{{n}} change(s) waiting to sync",
+      "failed": "Sync failed; it will try again.",
+      "now": "Sync now",
+      "dismiss": "OK",
+      "otherAccountTitle": "This garage belongs to another account",
+      "otherAccountText": "The vehicles on this phone were synced with a different account, so nothing is synced now.",
+      "otherAccountConfirm": "Vehicles synced with the other account will be removed from this phone (they stay in that account). Vehicles only on this phone will be added to the account you are signed in with now.",
+      "useHere": "Use with this account",
+      "notice": {
+        "name_conflict": "“{{name}}” was renamed on another device too; that name was kept.",
+        "deleted_remotely": "“{{name}}” was removed on another device, so it was removed here too.",
+        "duplicate_vin": "Another vehicle in your account already has the VIN of “{{name}}”; VIN sharing was turned off for it.",
+        "vin_changed_remotely": "The VIN of “{{name}}” was changed on another device; VIN sharing was turned off here.",
+        "rejected": "The server did not accept the changes to “{{name}}”."
+      }
+    },
+    "vehicle": {
+      "title": "Vehicle",
+      "missing": "This vehicle is no longer in the garage.",
+      "name": "Name",
+      "save": "Save name",
+      "shareVin": "Store the VIN on the server",
+      "shareVinHint": "Off by default. When on, the VIN is sent to the server, which keeps only a protected (hashed) and masked copy, so your other phones can match this car.",
+      "shareVinNoVin": "This phone has no VIN for this vehicle.",
+      "clearServerVin": "Remove the VIN from the server",
+      "localOnly": "only on this phone",
+      "pending": "waiting to sync",
+      "synced": "synced",
+      "remove": "Remove vehicle",
+      "removeTitle": "Remove this vehicle?",
+      "removeText": "It is removed from this phone and, once synced, from your account. Reports and recordings stay.",
+      "removeConfirm": "Remove"
+    }
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -726,6 +765,27 @@
       "back": "Back"
     }
   },
+  "history": {
+    "open": "History and trips",
+    "title": "History",
+    "since": "Since {{time}}",
+    "voltage": "Battery voltage",
+    "voltageRange": "Lowest {{min}} · highest {{max}}",
+    "noData": "The device sent nothing in this period.",
+    "truncated": "Too many samples in one day; some of them are not shown.",
+    "trips": "Trips",
+    "tripsMissing": {
+      "no_consent": "Routes are shown only when location collection is on for this device.",
+      "no_trips": "No trips with a position in this period."
+    },
+    "tripSummary": "{{km}} km · {{minutes}} min · top {{speed}} km/h",
+    "sketchA11y": "Route sketch without a map",
+    "openEnd": "Open the end point in maps",
+    "moreTrips": "Show more trips",
+    "loadOlder": "Load the day before",
+    "loading": "Loading…",
+    "retry": "Try again"
+  },
   "map": {
     "invalid": "Invalid position.",
     "a11y": "Position: {{coords}}",
@@ -877,7 +937,14 @@
       "step_up_unavailable": "The phone's confirmation is not available.",
       "step_up_cancelled": "Confirmation cancelled.",
       "step_up_failed": "Confirmation failed.",
-      "step_up_lockout": "Too many failed attempts: unlock your phone and try again."
+      "step_up_lockout": "Too many failed attempts: unlock your phone and try again.",
+      "step_up_server_required": "The server requires an extra confirmation: sign out and sign in again on this phone to send it.",
+      "step_up_server_invalid": "The confirmation expired or was already used: confirm again.",
+      "server_step_up_not_enrolled": "This sign-in has no server confirmation key: sign out and sign in again.",
+      "server_step_up_network": "Could not reach the server to confirm.",
+      "server_step_up_rate_limited": "Too many confirmations: wait a moment.",
+      "server_step_up_no_session": "Please sign in again.",
+      "server_step_up_failed": "The server did not accept the confirmation."
     },
     "retry": "Send again",
     "retryAfter": "Try again in {{seconds}} seconds.",
@@ -898,7 +965,6 @@
       "title": "SMS fallback",
       "intro": "Without internet the phone prepares a signed SMS and opens your SMS app; you send it yourself. The answer comes back as an SMS.",
       "notConfigured": "SMS key not set up.",
-      "notConfiguredText": "This device's SMS key is not on the phone yet (setup comes later).",
       "configured": "SMS key set up.",
       "phone": "Device SIM number: {{phone}}",
       "phoneMissing": "No device SIM number entered.",
@@ -948,8 +1014,27 @@
         "sms_unavailable": "This phone cannot send SMS.",
         "compose_failed": "Could not open the SMS app.",
         "store_failed": "Could not save the number.",
-        "key_missing": "SMS key not found."
-      }
+        "key_missing": "SMS key not found.",
+        "key_unavailable": "The server cannot hand out an SMS key for this device.",
+        "key_not_found": "Device not found or not yours.",
+        "key_rate_limited": "Too many requests: wait a moment.",
+        "key_network": "Could not reach the server.",
+        "key_setup_failed": "Could not get the SMS key.",
+        "server_step_up_not_enrolled": "This sign-in has no server confirmation key: sign out and sign in again.",
+        "server_step_up_network": "Could not reach the server to confirm.",
+        "server_step_up_rate_limited": "Too many confirmations: wait a moment.",
+        "server_step_up_no_session": "Please sign in again.",
+        "server_step_up_failed": "The server did not accept the confirmation."
+      },
+      "keyState": {
+        "unknown": "Could not reach the server to check the SMS key.",
+        "disabled": "The server is not set up to hand out SMS keys.",
+        "missing": "This phone has no SMS key yet.",
+        "ready": "SMS key ready.",
+        "rotated": "The device's ownership changed, so the old SMS key was deleted: get a new one."
+      },
+      "setupKey": "Get SMS key",
+      "setupKeyPrompt": "Get SMS key: confirm"
     }
   }
 }

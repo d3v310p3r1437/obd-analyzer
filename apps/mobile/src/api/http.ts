@@ -95,7 +95,12 @@ export interface RequestSpec {
   auth?: boolean | string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Server-checked step-up proof (`<challengeId>.<signature>`), sent as `X-Obda-Step-Up`. */
+  stepUpProof?: string;
 }
+
+/** Shape of a step-up proof; anything else is never put into a header. */
+export const STEP_UP_PROOF_RE = /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{86}$/;
 
 export interface ApiClient {
   /** The validated base URL; null when the build has none (every call then fails with not_configured). */
@@ -169,6 +174,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     if (spec.signal?.aborted) throw new ApiError("aborted");
     const headers: Record<string, string> = { Accept: "application/json" };
     if (token !== null) headers.Authorization = `Bearer ${token}`;
+    if (spec.stepUpProof !== undefined) {
+      if (!STEP_UP_PROOF_RE.test(spec.stepUpProof)) throw new ApiError("bad_request");
+      headers["X-Obda-Step-Up"] = spec.stepUpProof;
+    }
     let body: string | undefined;
     if (spec.body !== undefined) {
       headers["Content-Type"] = "application/json";

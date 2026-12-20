@@ -212,3 +212,36 @@ ICCID, утасны дугаарыг `obda-info`-д оруулахгүй (дүр
    үйлдлээр нээгдэх ёстой, эсвэл claim бүрт серверээс MQTT-ээр шинэ PoP verifier илгээх.
 2. Физик үйлдэл: товч (PCB-д нэмэх) эсвэл гал асаалтын дараалал.
 3. Эзэмшигчтэй үед APN-ийг BLE-ээр өөрчлөхийг зөвшөөрөх эсэх (буруу APN = төхөөрөмж cloud-аас тасрах; SMS нөөц суваг үлдэнэ).
+
+## 9. Санал: серверээр шалгах step-up ба SMS түлхүүр (K_user) олгох (P4-05, SECURITY-REVIEW)
+
+Хэрэгжүүлсэн (PR #32), анхдагчаар унтраалттай. Хүний хяналт, батлалт хүлээнэ.
+
+**Step-up түлхүүр.** Апп OTP-ээр нэвтрэх бүрт CSPRNG-ээс шинэ P-256 түлхүүрийн хос үүсгэж нийтийн түлхүүрийг
+`POST /v1/auth/otp/verify`-д `stepUpPublicKey` (65 байт uncompressed, base64url) болгон илгээнэ. Сервер үүнийг зөвхөн
+тэр OTP-тэй хамт, тухайн session-д бүртгэнэ (хулгайлсан token-оор түлхүүр бүртгүүлэх боломжгүй). Нууц түлхүүр утасны
+secure store-д (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`) л хадгалагдана.
+
+**Challenge.** `POST /v1/auth/step-up/challenge { purpose }` → `{ challengeId, nonce, expiresAt }` (≤ 60 сек, нэг удаагийн,
+session + purpose-д холбогдсон). `purpose` = `cmd:<device_id>:<COMMAND>` эсвэл `smskey:<device_id>`. Апп биометр/PIN-ээр
+баталсны дараа `OBDA-STEPUP-v1|<challengeId>|<nonce>|<sessionId>|<purpose>`-ийг ECDSA P-256/SHA-256 (RFC 6979, low-S,
+`r||s` 64 байт)-аар гарын үсэг зурж `X-Obda-Step-Up: <challengeId>.<base64url sig>` толгойгоор илгээнэ. Сервер
+challenge-ийг атомараар авч устгана (буруу гарын үсэгтэй ч дахин ашиглагдахгүй), session, хэрэглэгч, purpose, хугацааг
+шалгана. Алдаа бүр ижил `403 step_up_invalid`; толгой байхгүй бол `403 step_up_required`; түлхүүргүй session
+`409 step_up_not_enrolled` (дахин нэвтрэх).
+
+**Командууд.** `STEP_UP_REQUIRED=1` үед UNLOCK, ENGINE_START, ENGINE_STOP-д `cmd:<device>:<COMMAND>` баталгаа заавал.
+Анхдагч `0` — апп-ын `confirm: true`-д өмнөх шигээ итгэнэ.
+
+**SMS түлхүүр.** `GET /v1/devices/:id/sms-key` → `{ enabled, kid, epoch }` (түлхүүргүй). `POST /v1/devices/:id/sms-key`
+(`smskey:<device>` step-up заавал) → `{ deviceId, kid, epoch, key, ctrFloor, issuedAt }`; `key` = K_user =
+HKDF(K_dev, user_id, epoch) (command-protocol §2), `kid` нь MQTT командын kid-тэй ижил (нэг kid хүснэгтийн мөр).
+Зөвхөн одоогийн эзэмшигч, идэвхтэй төхөөрөмж, цагт 5 удаа. Сервер түлхүүрийг хадгалахгүй, логлохгүй. `ctrFloor` =
+серверийн unix секунд: апп тэр kid-ийн counter-ийг үүнээс доош эхлүүлэхгүй, тиймээс дахин суулгасан/шинэ утас
+төхөөрөмжийн өмнө харсан counter-ийг давтахгүй. Эзэмшигч солигдох эсвэл салгахад epoch +1 → шинэ kid ба түлхүүр; апп
+`status`-ийн kid өөрчлөгдвөл хуучин түлхүүрээ устгана. K_dev-ийн vault: `SMS_KEY_VAULT=none` (анхдагч, `503
+sms_keys_not_configured`) эсвэл `local-dev` (JSON файл, production-д татгалзана); бодит KMS — OWNER-ACTIONS §5.
+
+**Нээлттэй асуулт.** (1) Production-д K_dev-ийн KMS (HSM-д HKDF хийх эсэх). (2) Төхөөрөмжийн kid хүснэгтийг шинэ kid-ээр
+шинэчлэх `admin` мессеж (command-protocol, өөр ажил). (3) `STEP_UP_REQUIRED`-ийг хэзээ асаах (хуучин апп-ууд дахин
+нэвтрэх шаардлагатай).

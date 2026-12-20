@@ -237,9 +237,21 @@ export default function RemoteControlScreen() {
             <>
               <Label>{t("remote.sms.notConfigured")}</Label>
               <Label variant="caption" muted>
-                {t("remote.sms.notConfiguredText")}
+                {t(`remote.sms.keyState.${sms.keyState}`)}
               </Label>
             </>
+          )}
+          {(sms.keyState === "missing" || sms.keyState === "rotated") && (
+            <Button
+              title={t("remote.sms.setupKey")}
+              disabled={sms.busy || remote.stepUp !== "ready"}
+              onPress={() =>
+                void remoteStore.getState().setupSmsKey({
+                  message: t("remote.sms.setupKeyPrompt"),
+                  cancelLabel: t("remote.stepUpCancel"),
+                })
+              }
+            />
           )}
           {!sms.available && <Label muted>{t("remote.sms.unavailable")}</Label>}
           <Label>

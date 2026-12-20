@@ -86,6 +86,10 @@ export type CommandError =
   | "unsupported"
   | "rate_limited"
   | "service_unavailable"
+  /** STEP_UP_REQUIRED server: this session has no server-checked step-up key; sign in again. */
+  | "step_up_server_required"
+  /** The server refused the step-up proof (expired or used); confirm again. */
+  | "step_up_server_invalid"
   | "failed";
 
 export function commandErrorOf(err: unknown): { error: CommandError; retryAfterSeconds?: number } {
@@ -109,6 +113,10 @@ export function commandErrorOf(err: unknown): { error: CommandError; retryAfterS
       return { error: sc === "device_inactive" ? "device_inactive" : "failed" };
     case "unavailable":
       return { error: "service_unavailable" };
+    case "forbidden":
+      if (sc === "step_up_required") return { error: "step_up_server_required" };
+      if (sc === "step_up_invalid") return { error: "step_up_server_invalid" };
+      return { error: "failed" };
     case "bad_request":
       if (sc === "confirm_required") return { error: "confirm_required" };
       if (sc !== undefined && sc.includes("unsupported")) return { error: "unsupported" };
