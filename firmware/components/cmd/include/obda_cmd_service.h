@@ -17,7 +17,9 @@
  *   - replies: MQTT through obda_modem_port_publish (a small outbox, one publish in flight);
  *     SMS through obda_modem_port_send_sms, only to the kid's registered number (sms_to).
  * The modem itself is not started here: that needs provisioning (APN, broker, TLS files; P3-06).
- * Whoever starts it routes its callbacks to the three obda_cmd_service_on_* functions.
+ * Whoever starts it routes its callbacks to the three obda_cmd_service_on_* functions and subscribes
+ * to v1/dev/{device_id}/cmd and v1/dev/{device_id}/admin (kid table sync, command-protocol.md
+ * section 9); acks go out on admin_ack through the same outbox.
  */
 #pragma once
 

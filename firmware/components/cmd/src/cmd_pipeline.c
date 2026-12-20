@@ -13,6 +13,13 @@
 
 #include "cmd_validate.h"
 
+_Static_assert(OBDA_ADMIN_MAX_KIDS == OBDA_PIPE_MAX_KIDS, "admin table rows = kid table slots");
+_Static_assert(OBDA_ADMIN_PHONE_MAX == OBDA_PIPE_PHONE_MAX, "sms_to fits the kid table");
+_Static_assert(OBDA_ADMIN_ROLE_VIEWER == OBDA_ROLE_VIEWER && OBDA_ADMIN_ROLE_DRIVER == OBDA_ROLE_DRIVER &&
+                   OBDA_ADMIN_ROLE_OWNER == OBDA_ROLE_OWNER,
+               "admin roles are the pipeline roles");
+_Static_assert(OBDA_ADMIN_ACK_MAX <= OBDA_PIPE_JSON_MAX, "the ack fits the reply buffer");
+
 /* ---- small helpers ---- */
 
 static void wipe(void *p, size_t n)
@@ -810,6 +817,154 @@ static obda_pipe_disposition_t mqtt_reject(obda_pipe_t *p, const obda_mqtt_comma
     return finish(out, OBDA_PIPE_REJECTED);
 }
 
+static bool topic_is(obda_pipe_t *p, const char *leaf, const char *topic, size_t topic_len)
+{
+    return topic_for(p, leaf) && topic_len == strlen(p->topic) && memcmp(topic, p->topic, topic_len) == 0;
+}
+
+/* ---- kid table sync (admin topic, section 9) ---- */
+
+static bool admin_ack(obda_pipe_t *p, obda_admin_ack_t ack, obda_admin_reason_t reason, uint32_t table_ver,
+                      uint32_t ts, obda_pipe_outcome_t *out)
+{
+    size_t len = 0u;
+    bool sent = obda_admin_ack_json(ack, reason, table_ver, p->durable.kid_table_ver, ts, p->text, sizeof p->text,
+                                    &len) == OBDA_OK &&
+                publish_text(p, "admin_ack", len);
+    if (out != NULL) {
+        out->admin_ack = ack;
+        out->admin_reason = reason;
+        out->reply_sent = sent;
+    }
+    return sent;
+}
+
+/* Step 3: a revocation is final, and a kid always names the same user_id and epoch. */
+static obda_admin_reason_t admin_precheck(const obda_pipe_t *p, const obda_admin_table_t *t)
+{
+    for (size_t i = 0u; i < t->kid_count; i++) {
+        const obda_admin_kid_t *n = &t->kids[i];
+        int slot = kid_slot(p, n->kid, strlen(n->kid));
+        if (slot < 0) {
+            continue;
+        }
+        const obda_pipe_kid_t *o = &p->durable.kids[slot];
+        if (strcmp(o->user_id, n->user_id) != 0 || o->epoch != n->epoch) {
+            return OBDA_ADMIN_R_KID_CHANGED;
+        }
+        if (o->revoked && !n->revoked) {
+            return OBDA_ADMIN_R_UNREVOKE;
+        }
+    }
+    return OBDA_ADMIN_R_NONE;
+}
+
+/* Step 4: the new rows in the message's order, carrying what a kept kid had. */
+static void admin_build(obda_pipe_t *p, const obda_admin_table_t *t)
+{
+    memset(p->admin_kids, 0, sizeof p->admin_kids);
+    for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        obda_rate_window_init(&p->admin_rate[i]);
+        obda_auth_lockout_init(&p->admin_lockout[i]);
+    }
+    for (size_t i = 0u; i < t->kid_count; i++) {
+        const obda_admin_kid_t *n = &t->kids[i];
+        obda_pipe_kid_t *k = &p->admin_kids[i];
+        k->used = true;
+        memcpy(k->kid, n->kid, sizeof k->kid);
+        memcpy(k->user_id, n->user_id, sizeof k->user_id);
+        k->epoch = n->epoch;
+        k->revoked = n->revoked;
+        k->role = n->role;
+        memcpy(k->sms_to, n->sms_to, sizeof k->sms_to);
+        int slot = kid_slot(p, n->kid, strlen(n->kid));
+        if (slot >= 0) {
+            k->last_ctr = p->durable.kids[slot].last_ctr;
+            k->lock_pending = p->durable.kids[slot].lock_pending;
+            p->admin_rate[i] = p->vol.rate[slot];
+            p->admin_lockout[i] = p->vol.lockout[slot];
+        }
+    }
+}
+
+/* Swaps durable.kids and admin_kids row by row (no second table on the modem task's stack). */
+static void kids_swap(obda_pipe_t *p)
+{
+    for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        obda_pipe_kid_t tmp = p->durable.kids[i];
+        p->durable.kids[i] = p->admin_kids[i];
+        p->admin_kids[i] = tmp;
+    }
+}
+
+static obda_pipe_disposition_t admin_in(obda_pipe_t *p, const uint8_t *payload, size_t len, obda_pipe_outcome_t *out)
+{
+    uint32_t wall = 0u;
+    bool trusted = p->cfg.platform.wall_s(p->cfg.platform.user, &wall);
+    uint32_t ts = trusted ? wall : 0u;
+    obda_admin_verify_ctx_t ctx = {(const uint8_t(*)[OBDA_CRYPTO_P256_PK_LEN])p->keys.server_pks,
+                                   p->keys.server_pk_count,
+                                   p->keys.device_id,
+                                   p->durable.kid_table_ver,
+                                   trusted,
+                                   wall};
+    obda_admin_table_t *t = &p->admin_table;
+    obda_admin_result_t vr = obda_admin_verify((const char *)payload, len, &ctx, &p->ws.admin, t);
+    if (out != NULL) {
+        out->admin_result = vr;
+    }
+    switch (vr) {
+    case OBDA_ADMIN_OK:
+        break;
+    case OBDA_ADMIN_CURRENT:
+        (void)admin_ack(p, OBDA_ADMIN_ACK_CURRENT, OBDA_ADMIN_R_NONE, t->table_ver, ts, out);
+        return finish(out, OBDA_PIPE_ADMIN);
+    case OBDA_ADMIN_STALE:
+        (void)admin_ack(p, OBDA_ADMIN_ACK_STALE, OBDA_ADMIN_R_NONE, t->table_ver, ts, out);
+        return finish(out, OBDA_PIPE_ADMIN);
+    case OBDA_ADMIN_WRONG_DEVICE:
+        (void)admin_ack(p, OBDA_ADMIN_ACK_REJECTED, OBDA_ADMIN_R_WRONG_DEVICE, t->table_ver, ts, out);
+        return finish(out, OBDA_PIPE_ADMIN);
+    case OBDA_ADMIN_EXPIRED:
+        (void)admin_ack(p, OBDA_ADMIN_ACK_REJECTED, OBDA_ADMIN_R_EXPIRED, t->table_ver, ts, out);
+        return finish(out, OBDA_PIPE_ADMIN);
+    case OBDA_ADMIN_FORMAT:
+    case OBDA_ADMIN_BAD_SIGNATURE:
+    case OBDA_ADMIN_SCHEMA:
+    case OBDA_ADMIN_INTERNAL:
+    default:
+        return finish(out, OBDA_PIPE_DROPPED); /* not a verified table: no ack */
+    }
+
+    obda_admin_reason_t refused = admin_precheck(p, t);
+    if (refused != OBDA_ADMIN_R_NONE) {
+        (void)admin_ack(p, OBDA_ADMIN_ACK_REJECTED, refused, t->table_ver, ts, out);
+        return finish(out, OBDA_PIPE_ADMIN);
+    }
+
+    /* Two commits: the table, then its version. RAM always ends up as flash has it. */
+    admin_build(p, t);
+    kids_swap(p); /* durable.kids = new rows, admin_kids = the old ones */
+    if (save_durable(p, OBDA_PIPE_SAVE_KIDS) != OBDA_OK) {
+        kids_swap(p);
+        (void)admin_ack(p, OBDA_ADMIN_ACK_REJECTED, OBDA_ADMIN_R_STORAGE, t->table_ver, ts, out);
+        return finish(out, OBDA_PIPE_ADMIN);
+    }
+    memcpy(p->vol.rate, p->admin_rate, sizeof p->vol.rate);
+    memcpy(p->vol.lockout, p->admin_lockout, sizeof p->vol.lockout);
+    save_volatile(p);
+    uint32_t prev = p->durable.kid_table_ver;
+    p->durable.kid_table_ver = t->table_ver;
+    if (save_durable(p, OBDA_PIPE_SAVE_KVER) != OBDA_OK) {
+        /* The new rows are on flash, its version is not: only this version can apply again. */
+        p->durable.kid_table_ver = prev;
+        (void)admin_ack(p, OBDA_ADMIN_ACK_REJECTED, OBDA_ADMIN_R_STORAGE, t->table_ver, ts, out);
+        return finish(out, OBDA_PIPE_ADMIN);
+    }
+    (void)admin_ack(p, OBDA_ADMIN_ACK_APPLIED, OBDA_ADMIN_R_NONE, t->table_ver, ts, out);
+    return finish(out, OBDA_PIPE_ADMIN);
+}
+
 static obda_tristate_t garage_ack_of(const obda_mqtt_command_t *c)
 {
     static const char key[] = "garage_ack";
@@ -832,13 +987,17 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
         memset(out, 0, sizeof *out);
         out->sms_result = OBDA_SMS_INTERNAL;
         out->mqtt_result = OBDA_MQTT_INTERNAL;
+        out->admin_result = OBDA_ADMIN_INTERNAL;
         out->il_reason = OBDA_IL_ALLOW;
     }
     if (pipe == NULL || !pipe->ready || topic == NULL || payload == NULL) {
         return finish(out, OBDA_PIPE_DROPPED);
     }
-    if (!topic_for(pipe, "cmd") || topic_len != strlen(pipe->topic) || memcmp(topic, pipe->topic, topic_len) != 0) {
-        return finish(out, OBDA_PIPE_DROPPED); /* admin and anything else: not handled here */
+    if (topic_is(pipe, "admin", topic, topic_len)) {
+        return admin_in(pipe, payload, len, out);
+    }
+    if (!topic_is(pipe, "cmd", topic, topic_len)) {
+        return finish(out, OBDA_PIPE_DROPPED); /* anything else: not handled here */
     }
 
     uint64_t now_ms = pipe->cfg.platform.mono_ms(pipe->cfg.platform.user);
@@ -853,7 +1012,7 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
                                   wall};
     obda_mqtt_command_t c;
     memset(&c, 0, sizeof c);
-    obda_mqtt_result_t vr = obda_mqtt_verify((const char *)payload, len, &ctx, &pipe->ws, &c);
+    obda_mqtt_result_t vr = obda_mqtt_verify((const char *)payload, len, &ctx, &pipe->ws.cmd, &c);
     if (out != NULL) {
         out->mqtt_result = vr;
     }

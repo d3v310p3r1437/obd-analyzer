@@ -71,6 +71,17 @@ static obda_err_t load_keys(void *user, obda_pipe_keys_t *out)
     return result;
 }
 
+/* Kid table version (command-protocol.md section 9): absent on a store written before the sync = 0. */
+static bool load_kver(nvs_handle_t h, uint32_t *out)
+{
+    esp_err_t err = nvs_get_u32(h, "kver", out);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        *out = 0u;
+        return true;
+    }
+    return err == ESP_OK;
+}
+
 static obda_err_t load_durable(void *user, obda_pipe_durable_t *out)
 {
     (void)user;
@@ -100,7 +111,7 @@ static obda_err_t load_durable(void *user, obda_pipe_durable_t *out)
     if (err == ESP_OK && ver == OBDA_PIPE_STORE_VERSION &&
         get_exact(h, "kids", out->kids, sizeof out->kids) == ESP_OK &&
         nvs_get_u32(h, "mctr", &out->mqtt_last_ctr) == ESP_OK &&
-        get_exact(h, "cache", &cache, sizeof cache) == ESP_OK) {
+        get_exact(h, "cache", &cache, sizeof cache) == ESP_OK && load_kver(h, &out->kid_table_ver)) {
         out->version = ver;
         memcpy(out->cache, cache.cache, sizeof out->cache);
         out->cache_next = cache.next;
@@ -134,6 +145,10 @@ static obda_err_t save_durable(void *user, const obda_pipe_durable_t *state, uin
         memcpy(cache.cache, state->cache, sizeof cache.cache);
         cache.next = state->cache_next;
         err = nvs_set_blob(h, "cache", &cache, sizeof cache);
+    }
+    /* After "kids" (and committed separately by the pipeline): never a version for an older table. */
+    if (err == ESP_OK && (parts & OBDA_PIPE_SAVE_KVER) != 0u) {
+        err = nvs_set_u32(h, "kver", state->kid_table_ver);
     }
     if (err == ESP_OK && first) {
         err = nvs_set_u32(h, "ver", OBDA_PIPE_STORE_VERSION);

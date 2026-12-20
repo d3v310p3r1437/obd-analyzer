@@ -28,6 +28,7 @@ typedef struct {
     /* failure injection */
     bool fail_load_durable; /* load_durable returns OBDA_ERR_PARSE */
     bool fail_save;         /* save_durable returns OBDA_ERR_INVALID_ARG and keeps the old copy */
+    uint32_t fail_parts;    /* the same for a save that names any of these OBDA_PIPE_SAVE_* bits */
     /* counters for tests */
     unsigned durable_saves;
     unsigned volatile_saves;
