@@ -27,6 +27,7 @@ typedef enum {
     OBDA_SIGNAL_DOORS_CLOSED,   /* doors_closed: 1 = every door closed */
     OBDA_SIGNAL_IGNITION_ON,    /* ignition_on: 1 = ignition on */
     OBDA_SIGNAL_VEHICLE_SPEED,  /* vehicle_speed: km/h */
+    OBDA_SIGNAL_LOCKED,         /* locked: 1 = central locking locked (STATUS only, never an interlock) */
     OBDA_SIGNAL_KIND_COUNT
 } obda_signal_kind_t;
 
