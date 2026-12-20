@@ -118,6 +118,54 @@ static bool parse_coord(const char *s, size_t len, unsigned deg_digits, unsigned
     return true;
 }
 
+/*
+ * Speed over ground "K[.f]" in knots (up to 3 fraction digits are used) -> 0.1 km/h, rounded
+ * half up, capped at UINT16_MAX. 1 knot = 1.852 km/h exactly.
+ */
+static bool parse_speed(const char *s, size_t len, uint16_t *kmh_x10)
+{
+    uint64_t knots_e3 = 0u;
+    size_t i = 0u;
+    size_t int_digits = 0u;
+    while (i < len && s[i] >= '0' && s[i] <= '9') {
+        if (int_digits >= 6u) {
+            return false;
+        }
+        knots_e3 = knots_e3 * 10u + (uint64_t)(s[i] - '0');
+        int_digits++;
+        i++;
+    }
+    if (int_digits == 0u) {
+        return false;
+    }
+    knots_e3 *= 1000u;
+    if (i < len) {
+        if (s[i] != '.') {
+            return false;
+        }
+        i++;
+        if (i == len) {
+            return false;
+        }
+        uint64_t scale = 100u;
+        size_t frac = 0u;
+        while (i < len) {
+            char c = s[i];
+            if (c < '0' || c > '9' || frac >= 9u) {
+                return false;
+            }
+            knots_e3 += (uint64_t)(c - '0') * scale;
+            scale /= 10u;
+            frac++;
+            i++;
+        }
+    }
+    /* knots * 1.852 km/h * 10 = knots_e3 * 1852 / 100000 */
+    uint64_t v = (knots_e3 * 1852u + 50000u) / 100000u;
+    *kmh_x10 = v > UINT16_MAX ? (uint16_t)UINT16_MAX : (uint16_t)v;
+    return true;
+}
+
 static bool field_is(const char *start, size_t len, char expected)
 {
     return len == 1u && start[0] == expected;
@@ -154,6 +202,8 @@ obda_err_t obda_nmea_parse_rmc(const char *sentence, obda_gnss_fix_t *fix)
         fix->valid = false;
         fix->lat_e7 = 0;
         fix->lon_e7 = 0;
+        fix->speed_valid = false;
+        fix->speed_kmh_x10 = 0u;
         return OBDA_OK;
     }
 
@@ -178,7 +228,18 @@ obda_err_t obda_nmea_parse_rmc(const char *sentence, obda_gnss_fix_t *fix)
     }
     bool west = hemi[0] == 'W';
 
+    bool speed_valid = false;
+    uint16_t speed = 0u;
+    if (get_field(sentence, 7u, &f, &len) && len > 0u) {
+        if (!parse_speed(f, len, &speed)) {
+            return OBDA_ERR_PARSE;
+        }
+        speed_valid = true;
+    }
+
     fix->valid = true;
+    fix->speed_valid = speed_valid;
+    fix->speed_kmh_x10 = speed;
     fix->lat_e7 = south ? -(int32_t)lat : (int32_t)lat;
     fix->lon_e7 = west ? -(int32_t)lon : (int32_t)lon;
     return OBDA_OK;

@@ -1,8 +1,6 @@
-import { p256 } from "@noble/curves/nist.js";
-import { base64urlDecode, base64urlEncode, utf8Encode } from "@obda/core";
 import { z } from "zod";
-import { canonicalJson } from "./canonical-json.js";
 import { COMMAND_CODES } from "./commands.js";
+import { openEnvelope, signCanonical } from "./envelope.js";
 import { U32_MAX } from "./validate.js";
 
 // docs/specs/command-protocol.md §4
@@ -37,22 +35,13 @@ export interface CommandEnvelope {
   sig: string;
 }
 
-const SIG_BYTES = 64;
-const PUBLIC_KEY_BYTES = 65;
-
 /**
  * Server side: validates and signs a command payload. `secretKey` = 32-byte P-256 private scalar.
  * Signing is deterministic (RFC 6979, no extra entropy) and normalised to low-S.
  */
 export function signCommand(payload: CommandPayload, secretKey: Uint8Array): CommandEnvelope {
   const valid = commandPayloadSchema.parse(payload);
-  const sig = p256.sign(utf8Encode(canonicalJson(valid)), secretKey, {
-    prehash: true,
-    lowS: true,
-    extraEntropy: false,
-    format: "compact",
-  });
-  return { payload: valid, sig: base64urlEncode(sig) };
+  return { payload: valid, sig: signCanonical(valid, secretKey) };
 }
 
 export interface CommandVerifyContext {
@@ -72,23 +61,6 @@ export type CommandRejectReason =
 export type CommandVerifyResult =
   { ok: true; payload: CommandPayload } | { ok: false; reason: CommandRejectReason };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Strict ECDSA P-256 / SHA-256 verification: r and s in [1, n-1], s <= n/2 (low-S, so each
- * message has one valid signature), uncompressed pinned key. Malformed input counts as invalid.
- */
-function verifyStrict(sig: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
-  if (publicKey.length !== PUBLIC_KEY_BYTES || publicKey[0] !== 0x04) return false;
-  try {
-    return p256.verify(sig, message, publicKey, { prehash: true, lowS: true, format: "compact" });
-  } catch {
-    return false;
-  }
-}
-
 function reject(reason: CommandRejectReason): CommandVerifyResult {
   return { ok: false, reason };
 }
@@ -101,33 +73,10 @@ function reject(reason: CommandRejectReason): CommandVerifyResult {
  * redelivery: the device looks up `cmd_id` in its recent-results cache and resends that result.
  */
 export function verifyCommand(envelope: unknown, ctx: CommandVerifyContext): CommandVerifyResult {
-  let env = envelope;
-  if (typeof env === "string") {
-    try {
-      env = JSON.parse(env) as unknown;
-    } catch {
-      return reject("FORMAT");
-    }
-  }
-  if (!isRecord(env)) return reject("FORMAT");
-  const keys = Object.keys(env).sort();
-  if (keys.length !== 2 || keys[0] !== "payload" || keys[1] !== "sig") return reject("FORMAT");
-  const { payload, sig } = env;
-  if (!isRecord(payload) || typeof sig !== "string") return reject("FORMAT");
+  const opened = openEnvelope(envelope, ctx.publicKey);
+  if (!opened.ok) return reject(opened.reason);
 
-  let sigBytes: Uint8Array;
-  let message: Uint8Array;
-  try {
-    sigBytes = base64urlDecode(sig);
-    message = utf8Encode(canonicalJson(payload));
-  } catch {
-    return reject("FORMAT");
-  }
-  if (sigBytes.length !== SIG_BYTES) return reject("FORMAT");
-
-  if (!verifyStrict(sigBytes, message, ctx.publicKey)) return reject("BAD_SIGNATURE");
-
-  const parsed = commandPayloadSchema.safeParse(payload);
+  const parsed = commandPayloadSchema.safeParse(opened.payload);
   if (!parsed.success) return reject("SCHEMA");
   const p = parsed.data;
   if (p.device_id !== ctx.deviceId) return reject("WRONG_DEVICE");

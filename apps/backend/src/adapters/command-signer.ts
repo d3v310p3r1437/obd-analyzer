@@ -2,7 +2,16 @@ import { createPrivateKey } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base64urlDecode, bytesToHex, concatBytes } from "@obda/core";
-import { type CommandEnvelope, type CommandPayload, signCommand, verifyCommand } from "@obda/protocol";
+import {
+  type CommandEnvelope,
+  type CommandPayload,
+  type KidTableEnvelope,
+  type KidTablePayload,
+  signCommand,
+  signKidTable,
+  verifyCommand,
+  verifyKidTable,
+} from "@obda/protocol";
 import type { CommandSignerName } from "../config.js";
 import type { CommandSigner } from "../ports/commands.js";
 import { ApiError } from "../shared/errors.js";
@@ -34,6 +43,17 @@ const PROBE: CommandPayload = {
   issued_at: 1,
   kid: "probe",
   params: {},
+  v: 1,
+};
+
+/** A kid table that only exists to check a loaded key. */
+const PROBE_TABLE: KidTablePayload = {
+  device_id: "probe",
+  expires_at: 1,
+  issued_at: 1,
+  kids: [],
+  table_ver: 1,
+  type: "kid_table",
   v: 1,
 };
 
@@ -94,6 +114,11 @@ export class LocalDevCommandSigner implements CommandSigner {
     return signCommand(payload, this.secretKey);
   }
 
+  /** Kid table sync (command-protocol §9): same key, same signature scheme. */
+  async signKidTable(payload: KidTablePayload): Promise<KidTableEnvelope> {
+    return signKidTable(payload, this.secretKey);
+  }
+
   /** The key signs, and the signature verifies against the derived public key (wrong curve, bad file ...). */
   private selfTest(): void {
     const envelope = signCommand(PROBE, this.secretKey);
@@ -104,7 +129,15 @@ export class LocalDevCommandSigner implements CommandSigner {
       clockTrusted: false,
       now: 0,
     });
-    if (!check.ok) throw new Error("COMMAND_SIGNER_KEY_FILE: the key failed its signing self-test");
+    const table = verifyKidTable(signKidTable(PROBE_TABLE, this.secretKey), {
+      publicKey: this.publicKey,
+      deviceId: PROBE_TABLE.device_id,
+      currentVer: 0,
+      clockTrusted: false,
+      now: 0,
+    });
+    if (!check.ok || !table.ok)
+      throw new Error("COMMAND_SIGNER_KEY_FILE: the key failed its signing self-test");
   }
 }
 

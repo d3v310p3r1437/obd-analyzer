@@ -85,6 +85,7 @@ export function createBackground(services: AppServices, options: BackgroundOptio
           transport,
           ingest: services.telemetry,
           commands: services.commands,
+          ...(services.kidSync === null ? {} : { kidSync: services.kidSync }),
           clock: services.clock,
           logger: services.logger,
           options: { sharedGroup: "obda", maxInFlight: config.mqtt.maxInFlight },

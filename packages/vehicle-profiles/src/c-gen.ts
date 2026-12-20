@@ -60,8 +60,9 @@ const PRECOND_MACRO: Readonly<Record<Precondition, string>> = {
 };
 
 /**
- * Well-known signal ids the device may read for an interlock. `flag`: a `bits` field of length 1 where 1 means
- * the named state (selector in P, hood closed, every door closed, ignition on). `kmh`: `u8` in km/h without
+ * Well-known signal ids the device may read for an interlock or for the STATUS reply (`locked`). `flag`: a `bits`
+ * field of length 1 where 1 means the named state (selector in P, hood closed, every door closed, ignition on,
+ * locked). `kmh`: `u8` in km/h without
  * scale/bias (like OBD-II PID 0D). Any other decode is left out (the firmware then treats the state as unknown).
  */
 export const INTERLOCK_SIGNALS = {
@@ -70,6 +71,7 @@ export const INTERLOCK_SIGNALS = {
   doors_closed: { kind: "OBDA_SIGNAL_DOORS_CLOSED", decode: "flag", cap: undefined },
   ignition_on: { kind: "OBDA_SIGNAL_IGNITION_ON", decode: "flag", cap: undefined },
   vehicle_speed: { kind: "OBDA_SIGNAL_VEHICLE_SPEED", decode: "kmh", cap: undefined },
+  locked: { kind: "OBDA_SIGNAL_LOCKED", decode: "flag", cap: undefined },
 } as const;
 
 type InterlockSignalId = keyof typeof INTERLOCK_SIGNALS;

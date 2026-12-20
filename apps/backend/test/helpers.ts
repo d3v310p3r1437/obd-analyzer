@@ -53,7 +53,13 @@ export function createTestApp(
   overrides: Record<string, string> = {},
   options: Pick<
     CreateServicesOptions,
-    "dataStores" | "deviceStores" | "commandSigner" | "mqttTransport" | "stepUpStore" | "smsKeyDeriver"
+    | "dataStores"
+    | "deviceStores"
+    | "commandSigner"
+    | "mqttTransport"
+    | "stepUpStore"
+    | "smsKeyDeriver"
+    | "kidSyncStores"
   > = {},
 ): TestApp {
   const config = testConfig(overrides);

@@ -81,6 +81,36 @@
   дараалал, padding/DLC, 29 бит, flow control (BS/STmin), 0x78-ийн бодит хугацаа, хүсэлт хоорондын ≥100 ms,
   гүйцэтгэлийн бус үед bus дээр ack хийхгүй байх, driver дахин суулгах хугацаа; A7670 дээр `AT+CMGS` prompt,
   `+CMGS:`/`+CMS ERROR` хэлбэр, ESC-ийн хариу, MQTT publish-тэй зэрэг үед, Монголын операторуудаар SMS хүрэх хугацаа.
+- [ ] **P4-02 машины төлөвийн feed, STATUS/LOCATE, профайл сонголт** — `firmware/components/vehicle/`
+  (`obda_vstate.h`, `obda_vread.h`, `obda_vident.h`, `obda_vehicle_service.h`), `firmware/profiles/CMakeLists.txt`,
+  `cmd_service_idf.c`/`cmd_pipeline.c`-ийн vehicle hook, `gnss.c` (RMC хурд). Хянах зүйл: interlock-ийн snapshot
+  (утга бүр өөрийн цагтай; уншаагүй/хуучирсан/алдаатай = тодорхойгүй); гал/мотор хэд хэдэн эх үүсвэрээс — аль нэг шинэ
+  эх үүсвэр YES гэвэл YES (зөрчилтэй үед аюулгүй тал), NO зөвхөн YES байхгүй ба NO байвал; тэжээлээс: DRIVING = гал
+  асаалттай, цэнэглэх хүчдэл (>13.2 V) = мотор ажиллаж байна, гал унтраалттай = цэнэглэхгүй **ба** CAN чимээгүй; bus
+  руу зөвхөн унших service (01, 02, 06, 09, 1A, 21, 22), verified ECU, зөвхөн DRIVING үед (дүрэм 4 — wake огт
+  хэрэглэхгүй), мотор ажиллаж/хөдөлж байвал зөвхөн стандарт OBD (01–0A), executor-тэй хуваалцсан ≤10 хүсэлт/сек;
+  STATUS/LOCATE (§8.2 түлхүүр, SMS `v12.6,L1,E0` / `47.9184,106.9177`) мэдэгдэхгүй утгыг орхино; VIN-ийн зөвхөн WMI
+  үлдэнэ, хариуны буфер арчигдана, лог руу VIN орохгүй; профайл сонголт хоёр профайл тэнцвэл юу ч сонгохгүй.
+  **Анхдагч утгууд (`unverified`, bench дээр батлах):** signal дахин унших 500 ms, алдаатай уншилтын дараа 1 s,
+  эх үүсвэр нэгтгэх max age 2 s, STATUS-ийн утга ≤5 s, LOCATE-ийн fix ≤10 s; уншигч P2 200 ms, P2* 2 s, NRC 0x78 ≤2;
+  Mode 09 хаяг `0x7E0`/`0x7E8` (Kconfig `OBDA_VEHICLE_OBD_TX/RX`), гал асаалт бүрт ≤3 оролдлого 10 s зайтай;
+  сонголт deep sleep-д RTC санах ойд (index + sha256), тэжээл тасрахад алга болно, гал асаалт бүрт дахин шалгана
+  (таарахгүй/тэнцсэн/3 удаа хариугүй → профайлгүй). Хэрэглэгчид үзэгдэх: гал унтраасны дараа CAN-ийн `ignition_on`
+  уншилт ≤5 s хүртэл STATUS-д "асаалттай" гэж харагдана (YES давамгайлна).
+  **Шийдвэр:** (1) `OBDA_VEHICLE_PROFILE_REQUIRE_CALID` (анхдагч асаалттай): WMI дангаараа таарвал профайл ачаалахгүй
+  (WMI = үйлдвэрлэгч, загвар биш) — унтраах эсэх; (2) signal-ын туйлшрал: 1-бит = нэрлэсэн аюулгүй төлөв
+  (`gear_park` 1 = P, `hood_closed`/`doors_closed` 1 = хаалттай, `ignition_on` 1 = асаалттай, `locked` 1 = түгжээтэй),
+  `vehicle_speed` = `u8` км/ц; урвуу бит хэрэгтэй машинд schema өөрчлөх; `locked` шинэ нэр (зөвхөн STATUS);
+  (3) "аль болох passive уншилт": schema-д broadcast signal байхгүй тул бүх signal хүсэлтээр уншигдана — broadcast
+  (CAN ID + byte/bit, зөвхөн сонсох) signal-ыг schema-д нэмэх санал; (4) 21/22/1A service-ийг мотор ажиллаж/хөдөлж байхад
+  илгээхгүй (SECURITY §2 "idle/хөдөлгөөнтэй үед зөвхөн стандарт OBD") — тиймээс remote-start-ын үеэр 0x22-оор
+  уншдаг хаалга/араа тодорхойгүй болж LOCK г.м. татгалзагдаж болно; "idle" гэдгийг "мотор ажиллаж байна" гэж ойлгосон
+  нь зөв эсэх; (5) Mode 09 уншилтын OBD хаягийг (стандарт, зөвхөн унших) verified гэж үзсэн; (6) ADC/GNSS UART
+  драйвер (P3-08) байхгүй тул төхөөрөмж дээр бүх утга тодорхойгүй, STATUS/LOCATE `UNSUPPORTED`.
+  **Bench дээр шалгах:** гал асаалт/унтраалтын үед тэжээлийн дээжээс гарсан гал/мотор, цэнэглэх хүчдэлийн босго
+  (13.2 V) start-stop машинд, OBD 0D/0x22 хариуны хугацаа, Mode 09 02/04 хариу (11/29 бит, олон ECU хариулах),
+  JDM машинд VIN-гүй үед CALID-аар сонголт, signal бүрийн туйлшрал ба байт/бит (trace-ээр), 10 хүсэлт/сек-ийг
+  executor-тэй хамт, deep sleep-ээс сэрээд профайл сэргэх ба өөр машинд шилжүүлэхэд унах, GNSS RMC хурд зогсож байхад.
 - [ ] **P4-02 үйлдвэрийн түлхүүр provisioning ба NVS encryption** (production-оос өмнө **(блок)**) — төхөөрөмж бүрийн
   `K_dev` (32 байт), серверийн P-256 нийтийн түлхүүр (1–2), `device_id`-г үйлдвэрт NVS-ийн `obda_keys` namespace-д
   (`k_dev`, `srv_pk0`, `srv_pk1`, `dev_id`) бичих хэрэгсэл ба процесс; репод бодит түлхүүр байхгүй (тест зөвхөн
@@ -402,6 +432,25 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     мессежээр синк хийх формат (spec-д байхгүй; түүнгүй firmware `DENIED UNKNOWN_KID` хариулна); `confirm`-ийг
     сервер дээр step-up token-оор баталгаажуулах эсэх (одоо апп биометрийн дараа тавьдаг гэдэгт итгэнэ); командын
     түүхийг `GET /v1/me/export`-д оруулах эсэх.
+
+- [ ] **Kid хүснэгтийн синк (`command-protocol.md §9` санал, `KID_SYNC`)** — код бэлэн: `packages/protocol/src/kid-table.ts`,
+  `apps/backend/src/commands/kid-sync-service.ts`, `firmware/components/cmd/` (`obda_admin.h`, `cmd_admin.c`, pipeline,
+  NVS `kver`), golden `docs/specs/test-vectors/kid-table-v1.json`. **Анхдагч утгууд:** `KID_SYNC=off`; асаахад дахин
+  илгээх завсар 60 сек (`KID_SYNC_RESEND_SECONDS`), хүснэгтийн хугацаа 5 мин (`KID_SYNC_TTL_SECONDS`), ack төхөөрөмж
+  тутам 60/мин, ≤ 8 мөр, envelope ≤ 1024 байт, role одоогоор зөвхөн `owner`, `sms_to` илгээхгүй; төлөв санах ойд
+  (production-д эхлэхгүй).
+  - [ ] **SECURITY-REVIEW** — §9 бүхэлдээ, `kid-table-v1.json`, firmware-ийн шалгалт/хэрэгжүүлэлт (хүчингүй болголт
+    буцахгүй, kid өөрчлөгдөхгүй, хоёр commit-ийн дараалал, хадгалж чадаагүй үеийн төлөв), backend-ийн хувилбар
+    (`max(last + 1, unix_now, device cur_ver + 1)`) ба дахин илгээх логик.
+  - [ ] **Тусдаа admin түлхүүр** — одоо командын түлхүүр kid хүснэгтийг ч зурна (түлхүүр алдагдвал хоёуланд нөлөөлнө).
+    Тусдаа pinned слот хэрэгтэй эсэх.
+  - [ ] **`sms_to`-ийн эх үүсвэр** — backend утасны дугаарыг ил хадгалдаггүй; хариу SMS-ийн дугаарыг хэрхэн бүртгэх
+    (апп, P4-05) ба төхөөрөмжийн flash-д хувийн мэдээлэл хадгалах зөвшөөрөл. Түүнгүйгээр төхөөрөмж хариу SMS илгээхгүй.
+  - [ ] **PostgreSQL store ба олон instance** — `KidSyncStore`/`KidSyncAuditStore`-ийн PostgreSQL адаптер, аудитын
+    хадгалах хугацаа (командын аудиттай хамт).
+  - [ ] **Bench** — модемыг асаагч `v1/dev/{id}/admin`-д subscribe хийх (P3-06 provisioning), EMQX ACL
+    (`deploy/emqx/acl.example.conf`: `admin` унших, `admin_ack` бичих), NVS-ийн `kver` бичих үед тэжээл тасалж шалгах.
+    Firmware-ийн `obda_pipe_t` ~6 KB томорсон (admin scratch, static `.bss`) — RAM-ийг bench дээр шалгах.
 
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 

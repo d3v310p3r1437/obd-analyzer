@@ -4,7 +4,7 @@
 # CAN executor is wired in only with CONFIG_OBDA_CMD_CAN_EXECUTOR (default off).
 idf_component_register(
     SRCS "src/cmd_whitelist.c" "src/cmd_validate.c" "src/cmd_json.c" "src/cmd_sms.c" "src/cmd_mqtt.c"
-         "src/cmd_profile.c" "src/cmd_interlock.c" "src/cmd_plan.c" "src/cmd_limits.c"
+         "src/cmd_admin.c" "src/cmd_profile.c" "src/cmd_interlock.c" "src/cmd_plan.c" "src/cmd_limits.c"
          "src/cmd_pipeline.c" "src/cmd_exec.c" "src/cmd_store_nvs.c" "src/cmd_service_idf.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"

@@ -64,9 +64,15 @@ static bool wall_s(void *user, uint32_t *now)
     return true;
 }
 
+static obda_cmd_vehicle_hooks_t s_hooks; /* vehicle-state service; all NULL = none */
+
 static void vehicle(void *user, obda_il_vehicle_t *out)
 {
     (void)user;
+    if (s_hooks.snapshot != NULL) {
+        s_hooks.snapshot(out);
+        return;
+    }
     *out = s_vehicle;
 }
 
@@ -81,6 +87,10 @@ static obda_pipe_executor_t s_exec_port;
 static void execute(void *user, const obda_pipe_exec_request_t *req, obda_pipe_exec_result_t *out)
 {
     (void)user;
+    if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_NONE && s_hooks.report != NULL) {
+        s_hooks.report(req, out); /* STATUS / LOCATE: no bus */
+        return;
+    }
     if (!CAN_EXECUTOR_ON || s_exec_port.execute == NULL) {
         out->status = OBDA_SMS_STATUS_UNSUPPORTED;
         return;
@@ -157,6 +167,9 @@ static void watchdog_task(void *arg)
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (s_hooks.poll != NULL) {
+            obda_pipe_set_profile(&s_pipe, s_hooks.poll());
+        }
         bool ran = false;
         obda_il_rs_action_t action = obda_pipe_tick(&s_pipe, &ran);
         xSemaphoreGive(s_lock);
@@ -207,7 +220,7 @@ obda_err_t obda_cmd_service_start(void)
     pc.executor = (obda_pipe_executor_t){NULL, execute};
     pc.reply = (obda_pipe_reply_t){NULL, send_sms, publish};
     pc.config = &s_config;
-    pc.profile = NULL; /* no vehicle profile on the device yet */
+    pc.profile = NULL; /* selected later by the vehicle-state hooks (VIN/CALID, ignition on) */
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     obda_err_t err = obda_pipe_init(&s_pipe, &pc);
@@ -293,4 +306,24 @@ void obda_cmd_service_set_wall_time(uint32_t unix_s, bool trusted)
     s_wall_base = unix_s;
     s_wall_at_ms = mono_ms(NULL);
     xSemaphoreGive(s_lock);
+}
+
+void obda_cmd_service_set_vehicle_hooks(const obda_cmd_vehicle_hooks_t *hooks)
+{
+    if (s_lock == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (hooks == NULL) {
+        memset(&s_hooks, 0, sizeof s_hooks);
+        obda_pipe_set_profile(&s_pipe, NULL);
+    } else {
+        s_hooks = *hooks;
+    }
+    xSemaphoreGive(s_lock);
+}
+
+obda_can_rate_t *obda_cmd_service_can_rate(void)
+{
+    return (s_lock != NULL && CAN_EXECUTOR_ON && s_exec_port.execute != NULL) ? &s_exec.rate : NULL;
 }

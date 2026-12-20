@@ -31,6 +31,21 @@
  *   4. payload kid known and not revoked, then the ack, then rate limit, role, interlocks + plan,
  *      executor (params.garage_ack = true is the ENGINE_START garage acknowledgement);
  *   5. result on v1/dev/{device_id}/result, remembered in the cache.
+ *
+ * Kid table sync (section 9, proposal), per message on v1/dev/{device_id}/admin:
+ *   1. obda_admin_verify (signature against the same pinned keys, kid_table schema, device,
+ *      version, expiry). FORMAT, BAD_SIGNATURE and SCHEMA are dropped without an ack;
+ *   2. STALE (older version), CURRENT (same version: nothing changes), WRONG_DEVICE and EXPIRED
+ *      are answered and change nothing;
+ *   3. before anything changes: a revoked kid listed as not revoked -> REJECTED/UNREVOKE, a known
+ *      kid with another user_id or epoch -> REJECTED/KID_CHANGED;
+ *   4. the new table replaces the old one: a kid that stays keeps its SMS counter, bad-MAC lock
+ *      and rate window; a new kid starts at counter 0; a kid not listed is gone (UNKNOWN_KID);
+ *   5. stored as two commits, the kid table first, then its version (kid_table_ver): a power loss
+ *      in between only lets the same version apply again. A failed store -> REJECTED/STORAGE, and
+ *      RAM keeps what flash has;
+ *   6. ack on v1/dev/{device_id}/admin_ack (obda_admin_ack_json, golden bytes in kid-table-v1.json).
+ *   An admin message never runs a command and never reaches the bus.
  *   ack:    {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N,"status":"RECEIVED","ts":N,"v":1}
  *   result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{"key":int|bool,...}][,"reason":"CODE"]
  *            [,"replay":true],"status":"OK","ts":N,"v":1}
@@ -54,6 +69,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "obda_admin.h"
 #include "obda_cmd.h"
 #include "obda_cmd_limits.h"
 #include "obda_cmd_plan.h"
@@ -101,7 +117,7 @@ typedef struct {
     char device_id[OBDA_SMS_ID_MAX + 1u];
 } obda_pipe_keys_t;
 
-/* One kid (spec section 2), changed only by signed admin messages (not part of this module). */
+/* One kid (spec section 2), changed only by signed admin messages (obda_pipe_handle_mqtt, admin topic). */
 typedef struct {
     bool used;
     char kid[OBDA_SMS_KID_MAX + 1u];
@@ -132,13 +148,15 @@ typedef struct {
     uint32_t mqtt_last_ctr; /* last accepted server counter */
     obda_pipe_cache_entry_t cache[OBDA_PIPE_CMD_CACHE];
     uint8_t cache_next; /* ring position of the next insert */
+    uint32_t kid_table_ver; /* version of the kid table (section 9); 0 = none synced yet */
 } obda_pipe_durable_t;
 
 /* save_durable parts (separate NVS entries: the counter is small and written before every run). */
 #define OBDA_PIPE_SAVE_KIDS (1u << 0)  /* kid table with the SMS counters */
 #define OBDA_PIPE_SAVE_MQTT (1u << 1)  /* mqtt_last_ctr */
 #define OBDA_PIPE_SAVE_CACHE (1u << 2) /* cmd_id cache and cache_next */
-#define OBDA_PIPE_SAVE_ALL (OBDA_PIPE_SAVE_KIDS | OBDA_PIPE_SAVE_MQTT | OBDA_PIPE_SAVE_CACHE)
+#define OBDA_PIPE_SAVE_KVER (1u << 3)  /* kid_table_ver: saved only after the kid table it names */
+#define OBDA_PIPE_SAVE_ALL (OBDA_PIPE_SAVE_KIDS | OBDA_PIPE_SAVE_MQTT | OBDA_PIPE_SAVE_CACHE | OBDA_PIPE_SAVE_KVER)
 
 /* Volatile part (RTC memory): survives deep sleep, lost on a cold boot. Times are the monotonic
  * millisecond clock, which restarts on a cold boot. Indexed like obda_pipe_durable_t.kids. */
@@ -155,7 +173,8 @@ typedef struct {
     void *user;
     /* OBDA_OK, or any error = no keys provisioned (the pipeline then refuses to start). */
     obda_err_t (*load_keys)(void *user, obda_pipe_keys_t *out);
-    /* OBDA_OK; OBDA_ERR_NOT_FOUND = never written (empty kid table, counter 0); any other
+    /* OBDA_OK; OBDA_ERR_NOT_FOUND = never written (empty kid table, counter 0, kid_table_ver 0;
+     * a store written before the kid table sync has no kid_table_ver either: 0); any other
      * error = unreadable (the pipeline refuses to start rather than forget counters). */
     obda_err_t (*load_durable)(void *user, obda_pipe_durable_t *out);
     /* Must be on flash when it returns OBDA_OK (nvs_commit). parts = OBDA_PIPE_SAVE_* bits. */
@@ -173,7 +192,9 @@ typedef struct {
     uint64_t (*mono_ms)(void *user);
     /* Unix seconds; returns true only when synced from GNSS, NITZ or the server. */
     bool (*wall_s)(void *user, uint32_t *now);
-    /* Current vehicle-state snapshot. Leave a value zero (unknown) when it was not read. */
+    /* Current vehicle-state snapshot. Leave a value zero (unknown) when it was not read. It may
+     * read the car first (obda_vstate.h); mono_ms is read again after it returns, so readings
+     * stamped during the call count as fresh. */
     void (*vehicle)(void *user, obda_il_vehicle_t *out);
 } obda_pipe_platform_t;
 
@@ -250,6 +271,7 @@ typedef enum {
     OBDA_PIPE_REJECTED,    /* nothing ran, a reply with a non-OK status was sent (or attempted) */
     OBDA_PIPE_EXECUTED,    /* the plan was handed to the executor */
     OBDA_PIPE_RESENT,      /* MQTT duplicate: the cached result was published again */
+    OBDA_PIPE_ADMIN,       /* verified admin message: answered on admin_ack (see admin_ack), nothing ran */
 } obda_pipe_disposition_t;
 
 typedef struct {
@@ -259,6 +281,9 @@ typedef struct {
     obda_il_reason_t il_reason;
     obda_sms_result_t sms_result;   /* verification result (SMS) */
     obda_mqtt_result_t mqtt_result; /* verification result (MQTT) */
+    obda_admin_result_t admin_result; /* verification result (admin topic) */
+    obda_admin_ack_t admin_ack;       /* ack status sent for an admin message (NONE = no ack) */
+    obda_admin_reason_t admin_reason; /* reason of a REJECTED ack */
     bool reply_sent;                /* the reply port returned OBDA_OK */
 } obda_pipe_outcome_t;
 
@@ -280,8 +305,15 @@ typedef struct {
     obda_pipe_durable_t durable;
     obda_pipe_volatile_t vol;
     bool cold_boot; /* the volatile part was lost at init */
-    /* per-message scratch */
-    obda_mqtt_workspace_t ws;
+    /* per-message scratch: one verification at a time */
+    union {
+        obda_mqtt_workspace_t cmd;
+        obda_admin_workspace_t admin;
+    } ws;
+    obda_admin_table_t admin_table;
+    obda_pipe_kid_t admin_kids[OBDA_PIPE_MAX_KIDS];
+    obda_rate_window_t admin_rate[OBDA_PIPE_MAX_KIDS];
+    obda_auth_lockout_t admin_lockout[OBDA_PIPE_MAX_KIDS];
     bool lookup_locked; /* set by the SMS kid lookup when the kid is locked out */
     uint64_t lookup_now_ms;
     char text[OBDA_PIPE_JSON_MAX];
@@ -303,7 +335,8 @@ void obda_pipe_deinit(obda_pipe_t *pipe);
 obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text, size_t len, bool truncated,
                                              obda_pipe_outcome_t *out);
 
-/* One received MQTT message. Only v1/dev/{device_id}/cmd is handled; other topics are dropped. */
+/* One received MQTT message: v1/dev/{device_id}/cmd (commands) or v1/dev/{device_id}/admin (kid
+ * table sync, section 9). Other topics are dropped. */
 obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *topic, size_t topic_len,
                                               const uint8_t *payload, size_t len, obda_pipe_outcome_t *out);
 
@@ -316,6 +349,13 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
  * ran. Returns OBDA_IL_RS_IDLE when the pipeline is not ready.
  */
 obda_il_rs_action_t obda_pipe_tick(obda_pipe_t *pipe, bool *executed);
+
+/*
+ * Replaces the vehicle profile (NULL = none: body/engine commands UNSUPPORTED). The device
+ * selects it after reading the VIN/CALID with the ignition on (obda_vident.h). Takes effect
+ * with the next command or tick; works whether or not the pipeline is ready.
+ */
+void obda_pipe_set_profile(obda_pipe_t *pipe, const obda_profile_t *profile);
 
 #ifdef __cplusplus
 }

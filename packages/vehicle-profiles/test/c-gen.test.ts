@@ -194,6 +194,11 @@ describe("generateProfilesC", () => {
     expect(speed.source).not.toContain("OBDA_SIGNAL_VEHICLE_SPEED");
     expect(speed.omitted.find((o) => o.item === "signal vehicle_speed")?.reasons[0]).toMatch(/u8/);
 
+    // `locked` (STATUS only) is a flag like the interlock states and sets no capability.
+    const locked = gen([profile({ signals: [{ ...gear, id: "locked" }] })]);
+    expect(locked.source).toContain(".kind = OBDA_SIGNAL_LOCKED");
+    expect(locked.source).toContain(".caps = 0u,");
+
     // Non-interlock signals are never emitted, verified or not.
     const other = gen([profile({ signals: [signal({ verified: true, evidence: [TRACE] })] })]);
     expect(other.source).not.toContain("coolant_temp");

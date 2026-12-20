@@ -71,6 +71,7 @@ add_library(obda_components STATIC
   "${COMPONENTS_DIR}/cmd/src/cmd_json.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_sms.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_mqtt.c"
+  "${COMPONENTS_DIR}/cmd/src/cmd_admin.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_profile.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_interlock.c"
   "${COMPONENTS_DIR}/cmd/src/cmd_plan.c"
@@ -103,8 +104,8 @@ if(OBDA_SANITIZE AND NOT MSVC)
 endif()
 
 enable_testing()
-foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sms mqtt interlock cmd_plan cmd_limits
-             cmd_pipeline cmd_exec)
+foreach(name common power modem can kline gnss imu cmd crypto ota b64url json sms mqtt admin interlock cmd_plan
+             cmd_limits cmd_pipeline cmd_exec)
   add_executable(test_${name} "test/test_${name}.c")
   target_link_libraries(test_${name} PRIVATE obda_test_support obda_components unity)
   target_compile_options(test_${name} PRIVATE ${OBDA_WARNINGS})
@@ -124,3 +125,19 @@ target_link_libraries(test_profiles_gen PRIVATE obda_profiles_gen obda_test_supp
 target_compile_options(test_profiles_gen PRIVATE ${OBDA_WARNINGS})
 add_test(NAME profiles_gen COMMAND test_profiles_gen)
 set_tests_properties(profiles_gen PROPERTIES TIMEOUT 30)
+
+# Vehicle-state service (components/vehicle): the pure-C parts (state, CAN reader, identification and
+# profile selection); vehicle_service_idf.c is ESP-IDF glue and builds only with idf.py.
+add_library(obda_vehicle STATIC
+  "${COMPONENTS_DIR}/vehicle/src/vstate.c"
+  "${COMPONENTS_DIR}/vehicle/src/vread.c"
+  "${COMPONENTS_DIR}/vehicle/src/vident.c"
+)
+target_include_directories(obda_vehicle PUBLIC "${COMPONENTS_DIR}/vehicle/include")
+target_link_libraries(obda_vehicle PUBLIC obda_profiles_gen obda_components)
+target_compile_options(obda_vehicle PRIVATE ${OBDA_WARNINGS})
+add_executable(test_vehicle "test/test_vehicle.c")
+target_link_libraries(test_vehicle PRIVATE obda_vehicle obda_profiles_gen obda_test_support obda_components unity)
+target_compile_options(test_vehicle PRIVATE ${OBDA_WARNINGS})
+add_test(NAME vehicle COMMAND test_vehicle)
+set_tests_properties(vehicle PROPERTIES TIMEOUT 30)
