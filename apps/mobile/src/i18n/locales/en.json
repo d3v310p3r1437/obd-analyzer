@@ -1079,5 +1079,80 @@
   "common": {
     "back": "Back",
     "close": "Close"
+  },
+  "access": {
+    "title": "Sharing",
+    "open": "Share with family",
+    "openHint": "Send a one-time invite to a driver, viewer or temporary guest",
+    "intro": "The person signs in with their own account and enters the invite code. You can revoke it any time.",
+    "signInNeeded": "Sign in to share.",
+    "role": {
+      "driver": "Driver",
+      "viewer": "Viewer",
+      "guest": "Temporary guest"
+    },
+    "roleHint": {
+      "driver": "Lock, unlock, see status and location.",
+      "viewer": "Only sees status and location.",
+      "guest": "Lock, unlock, location. Ends by itself."
+    },
+    "engine": "Allow remote engine start",
+    "engineHint": "For this driver only. The car's safety checks still apply.",
+    "duration": "Length",
+    "hours": "{{count}} h",
+    "days": "{{count}} days",
+    "label": "Name (only you see it)",
+    "labelHint": "For example: Mom, Bat",
+    "create": "Create invite",
+    "confirmPrompt": "Confirm sharing your car",
+    "cancel": "Cancel",
+    "codeTitle": "Invite code",
+    "codeHint": "Send this code only to the person you invite. It works once within 24 hours and is not shown again.",
+    "shareCode": "Send the code",
+    "shareMessage": "I shared my car with you in the OBD Analyzer app. Enter this code under \"Accept an invite\": {{code}}",
+    "people": "People ({{count}}/{{max}})",
+    "nobody": "Not shared with anyone yet.",
+    "pending": "Pending invites",
+    "until": "until {{date}}",
+    "noEnd": "No end date",
+    "engineOn": "may start the engine",
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke this share?",
+    "revokeText": "This person can no longer control the car.",
+    "cancelInvite": "Cancel invite",
+    "accept": {
+      "title": "Accept an invite",
+      "open": "Accept an invite",
+      "intro": "Paste the invite code or the whole message you were sent.",
+      "code": "Invite code",
+      "submit": "Accept",
+      "invalid": "No code found. Enter the whole code starting with inv_.",
+      "done": "The car is now shared with you."
+    },
+    "shared": {
+      "title": "Cars shared with me",
+      "open": "Cars shared with me",
+      "empty": "No cars are shared with you.",
+      "commands": "Available commands: {{list}}",
+      "remoteLater": "Remote control of shared cars comes in the next update.",
+      "leave": "Leave this share",
+      "leaveTitle": "Leave this share?",
+      "leaveText": "To use it again you need a new invite from the owner."
+    },
+    "error": {
+      "network": "Could not reach the server. Try again.",
+      "rate_limited": "Too many tries. Wait a moment and try again.",
+      "too_many_shares": "This car is shared with the most people allowed.",
+      "not_found": "Invite not found, already used or expired.",
+      "own_device": "This is your own car.",
+      "already_shared": "This car is already shared with you.",
+      "engine_sharing_disabled": "Sharing engine start is turned off.",
+      "duration_too_long": "The length is too long.",
+      "device_inactive": "The device is inactive.",
+      "step_up": "Confirm with biometrics or your phone's PIN.",
+      "step_up_cancelled": "Confirmation cancelled.",
+      "no_session": "Sign in again.",
+      "failed": "Something went wrong. Try again."
+    }
   }
 }

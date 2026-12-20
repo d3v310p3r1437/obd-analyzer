@@ -2,6 +2,16 @@
 
 import { type ApiClient, pathSegment } from "./http";
 import {
+  type CreatedInvite,
+  type DeviceAccess,
+  type ShareRole,
+  type SharedDevice,
+  createdInviteSchema,
+  deviceAccessSchema,
+  sharedDeviceListSchema,
+  sharedDeviceSchema,
+} from "./schemas";
+import {
   type Alert,
   type CommandList,
   type CommandView,
@@ -339,5 +349,75 @@ export function createSyncApi(client: ApiClient): SyncApi {
           ...sig(o),
         })
       ).results,
+  };
+}
+
+/** Sharing a device (docs/specs/access-control.md): the owner's side and the invitee's side. */
+export interface AccessApi {
+  listForDevice(deviceId: string, o?: CallOptions): Promise<DeviceAccess>;
+  createInvite(
+    deviceId: string,
+    body: { role: ShareRole; engineAllowed?: boolean; durationHours?: number; label?: string },
+    o?: CallOptions & { stepUpProof?: string },
+  ): Promise<CreatedInvite>;
+  cancelInvite(deviceId: string, inviteId: string, o?: CallOptions): Promise<void>;
+  /** The owner revokes a share, or the person it was shared with leaves it. */
+  endGrant(deviceId: string, grantId: string, o?: CallOptions): Promise<void>;
+  accept(token: string, o?: CallOptions): Promise<SharedDevice>;
+  listShared(o?: CallOptions): Promise<SharedDevice[]>;
+}
+
+export function createAccessApi(client: ApiClient): AccessApi {
+  const access = (deviceId: string) => `/v1/devices/${pathSegment(deviceId)}/access`;
+  return {
+    listForDevice: (deviceId, o) =>
+      client.request({
+        method: "GET",
+        path: access(deviceId),
+        auth: true,
+        schema: deviceAccessSchema,
+        ...sig(o),
+      }),
+    createInvite: (deviceId, body, o) =>
+      client.request({
+        method: "POST",
+        path: `${access(deviceId)}/invites`,
+        auth: true,
+        body,
+        schema: createdInviteSchema,
+        ...sig(o),
+        ...(o?.stepUpProof !== undefined ? { stepUpProof: o.stepUpProof } : {}),
+      }),
+    cancelInvite: (deviceId, inviteId, o) =>
+      client.requestNoContent({
+        method: "DELETE",
+        path: `${access(deviceId)}/invites/${pathSegment(inviteId)}`,
+        auth: true,
+        ...sig(o),
+      }),
+    endGrant: (deviceId, grantId, o) =>
+      client.requestNoContent({
+        method: "DELETE",
+        path: `${access(deviceId)}/grants/${pathSegment(grantId)}`,
+        auth: true,
+        ...sig(o),
+      }),
+    accept: (token, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/access/accept",
+        auth: true,
+        body: { token },
+        schema: sharedDeviceSchema,
+        ...sig(o),
+      }),
+    listShared: (o) =>
+      client.request({
+        method: "GET",
+        path: "/v1/access/shared",
+        auth: true,
+        schema: sharedDeviceListSchema,
+        ...sig(o),
+      }),
   };
 }
