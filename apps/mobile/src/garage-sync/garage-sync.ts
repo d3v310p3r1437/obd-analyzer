@@ -269,7 +269,7 @@ export function createGarageSync(deps: GarageSyncDeps) {
 
       hydrate() {
         hydrated ??= (async () => {
-          let saved: Saved | null = null;
+          let saved: Saved | null;
           try {
             const raw = await deps.storage.load();
             const parsed = raw === null ? null : savedSchema.safeParse(JSON.parse(raw));
