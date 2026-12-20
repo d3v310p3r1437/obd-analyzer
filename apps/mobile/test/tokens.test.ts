@@ -49,7 +49,8 @@ describe("design tokens: status colors", () => {
         ["onPrimary/primary", c.onPrimary, c.primary],
         ["textMuted/surface", c.textMuted, c.surface],
       ];
-      for (const [name, fg, bg] of pairs) expect(contrastRatio(fg, bg), `${scheme} ${name}`).toBeGreaterThanOrEqual(4.5);
+      for (const [name, fg, bg] of pairs)
+        expect(contrastRatio(fg, bg), `${scheme} ${name}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 });
