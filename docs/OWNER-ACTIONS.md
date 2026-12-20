@@ -377,6 +377,25 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     сервер дээр step-up token-оор баталгаажуулах эсэх (одоо апп биометрийн дараа тавьдаг гэдэгт итгэнэ); командын
     түүхийг `GET /v1/me/export`-д оруулах эсэх.
 
+- [ ] **Kid хүснэгтийн синк (`command-protocol.md §9` санал, `KID_SYNC`)** — код бэлэн: `packages/protocol/src/kid-table.ts`,
+  `apps/backend/src/commands/kid-sync-service.ts`, `firmware/components/cmd/` (`obda_admin.h`, `cmd_admin.c`, pipeline,
+  NVS `kver`), golden `docs/specs/test-vectors/kid-table-v1.json`. **Анхдагч утгууд:** `KID_SYNC=off`; асаахад дахин
+  илгээх завсар 60 сек (`KID_SYNC_RESEND_SECONDS`), хүснэгтийн хугацаа 5 мин (`KID_SYNC_TTL_SECONDS`), ack төхөөрөмж
+  тутам 60/мин, ≤ 8 мөр, envelope ≤ 1024 байт, role одоогоор зөвхөн `owner`, `sms_to` илгээхгүй; төлөв санах ойд
+  (production-д эхлэхгүй).
+  - [ ] **SECURITY-REVIEW** — §9 бүхэлдээ, `kid-table-v1.json`, firmware-ийн шалгалт/хэрэгжүүлэлт (хүчингүй болголт
+    буцахгүй, kid өөрчлөгдөхгүй, хоёр commit-ийн дараалал, хадгалж чадаагүй үеийн төлөв), backend-ийн хувилбар
+    (`max(last + 1, unix_now, device cur_ver + 1)`) ба дахин илгээх логик.
+  - [ ] **Тусдаа admin түлхүүр** — одоо командын түлхүүр kid хүснэгтийг ч зурна (түлхүүр алдагдвал хоёуланд нөлөөлнө).
+    Тусдаа pinned слот хэрэгтэй эсэх.
+  - [ ] **`sms_to`-ийн эх үүсвэр** — backend утасны дугаарыг ил хадгалдаггүй; хариу SMS-ийн дугаарыг хэрхэн бүртгэх
+    (апп, P4-05) ба төхөөрөмжийн flash-д хувийн мэдээлэл хадгалах зөвшөөрөл. Түүнгүйгээр төхөөрөмж хариу SMS илгээхгүй.
+  - [ ] **PostgreSQL store ба олон instance** — `KidSyncStore`/`KidSyncAuditStore`-ийн PostgreSQL адаптер, аудитын
+    хадгалах хугацаа (командын аудиттай хамт).
+  - [ ] **Bench** — модемыг асаагч `v1/dev/{id}/admin`-д subscribe хийх (P3-06 provisioning), EMQX ACL
+    (`deploy/emqx/acl.example.conf`: `admin` унших, `admin_ack` бичих), NVS-ийн `kver` бичих үед тэжээл тасалж шалгах.
+    Firmware-ийн `obda_pipe_t` ~6 KB томорсон (admin scratch, static `.bss`) — RAM-ийг bench дээр шалгах.
+
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 
 - [ ] P2-10 — засварын газруудын туршилт
