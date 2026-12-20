@@ -1,6 +1,7 @@
 import { router } from "expo-router";
-import { Alert, Switch, View } from "react-native";
+import { Switch, View } from "react-native";
 import { useTranslation } from "react-i18next";
+import { confirmAction } from "../../platform/confirm";
 import { BACKEND_CONFIGURED, sessionStore, useSession } from "../../auth";
 import { Button, Card, Label, Screen, Segmented } from "../../components/ui";
 import type { Language } from "../../i18n/languages";
@@ -21,14 +22,14 @@ export default function SettingsScreen() {
   const expired = useSession((s) => s.expired);
 
   const confirmSignOut = () =>
-    Alert.alert(t("auth.signOutTitle"), t("auth.signOutText"), [
-      { text: t("auth.cancel"), style: "cancel" },
-      {
-        text: t("auth.signOut"),
-        style: "destructive",
-        onPress: () => void sessionStore.getState().signOut(),
-      },
-    ]);
+    confirmAction({
+      title: t("auth.signOutTitle"),
+      message: t("auth.signOutText"),
+      cancelLabel: t("auth.cancel"),
+      confirmLabel: t("auth.signOut"),
+      destructive: true,
+      onConfirm: () => void sessionStore.getState().signOut(),
+    });
 
   return (
     <Screen>

@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, View } from "react-native";
+import { confirmAction } from "../platform/confirm";
+import { View } from "react-native";
 import { SyncedCharts } from "../components/SyncedCharts";
 import { chartEntries } from "../components/EngineeringLive";
 import { Button, Card, Label, Screen, Segmented } from "../components/ui";
@@ -87,14 +88,14 @@ function RecordingRow({ rec, vehicleName }: { rec: RecordingSummary; vehicleName
   const inProgress = rec.endedAt === null;
 
   const confirmDelete = () =>
-    Alert.alert(t("engineering.deleteTitle"), t("engineering.deleteBody"), [
-      { text: t("engineering.cancel"), style: "cancel" },
-      {
-        text: t("engineering.delete"),
-        style: "destructive",
-        onPress: () => void engineeringStore.getState().deleteRecording(rec.id),
-      },
-    ]);
+    confirmAction({
+      title: t("engineering.deleteTitle"),
+      message: t("engineering.deleteBody"),
+      cancelLabel: t("engineering.cancel"),
+      confirmLabel: t("engineering.delete"),
+      destructive: true,
+      onConfirm: () => void engineeringStore.getState().deleteRecording(rec.id),
+    });
 
   return (
     <Card>
