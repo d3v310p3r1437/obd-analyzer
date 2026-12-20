@@ -7,13 +7,16 @@
  *   - store: NVS + RTC (obda_cmd_store_nvs.h). No factory keys -> the service does not start.
  *   - clock: RTC microseconds (kept across deep sleep); wall time untrusted until
  *     obda_cmd_service_set_wall_time() is called with a GNSS/NITZ/server time.
- *   - vehicle state: all unknown until obda_cmd_service_set_vehicle() is fed by the CAN/power
- *     code, so every body/engine command is refused (fail-safe).
- *   - profile: none loaded, so body/engine commands are UNSUPPORTED anyway.
+ *   - vehicle state: from the hooks of the vehicle-state service (obda_vehicle_service.h, set
+ *     with obda_cmd_service_set_vehicle_hooks); without hooks all unknown until
+ *     obda_cmd_service_set_vehicle() is fed, so every body/engine command is refused (fail-safe).
+ *   - profile: the one the vehicle-state service selected from the VIN/CALID (hooks' poll, once a
+ *     second); none = body/engine commands UNSUPPORTED.
  *   - executor: with CONFIG_OBDA_CMD_CAN_EXECUTOR (default off) the CAN executor
- *     (obda_cmd_exec.h) over TWAI (obda_can_twai.h); otherwise every command answers
- *     UNSUPPORTED and nothing reaches the CAN bus. STATUS/LOCATE have no data source yet and
- *     answer UNSUPPORTED either way. A plan runs inside the modem task (blocking, seconds).
+ *     (obda_cmd_exec.h) over TWAI (obda_can_twai.h); otherwise every body/engine command answers
+ *     UNSUPPORTED and nothing reaches the CAN bus. STATUS/LOCATE are answered by the hooks'
+ *     report (no bus), or UNSUPPORTED without hooks. A plan runs inside the modem task
+ *     (blocking, seconds).
  *   - replies: MQTT through obda_modem_port_publish (a small outbox, one publish in flight);
  *     SMS through obda_modem_port_send_sms, only to the kid's registered number (sms_to).
  * The modem itself is not started here: that needs provisioning (APN, broker, TLS files; P3-06).
@@ -27,9 +30,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "obda_can.h"
+#include "obda_cmd_pipeline.h"
 #include "obda_err.h"
 #include "obda_interlock.h"
 #include "obda_modem_link.h"
+#include "obda_profile.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,6 +60,27 @@ void obda_cmd_service_set_vehicle(const obda_il_vehicle_t *vehicle);
 
 /* Wall time from a trusted source (GNSS, NITZ, server); trusted = false forgets it. */
 void obda_cmd_service_set_wall_time(uint32_t unix_s, bool trusted);
+
+/*
+ * Vehicle-state hooks (obda_vehicle_service.h). Every hook is called with the service lock held,
+ * from the modem task or the 1 s watchdog task, so the CAN reads they make never overlap a plan
+ * and share the executor's request rate (obda_cmd_service_can_rate).
+ */
+typedef struct {
+    /* Vehicle snapshot for an interlock decision (may read the car first). */
+    void (*snapshot)(obda_il_vehicle_t *out);
+    /* STATUS / LOCATE data (plans of kind NONE). */
+    void (*report)(const obda_pipe_exec_request_t *req, obda_pipe_exec_result_t *out);
+    /* Once a second: the selected profile (NULL = none); may read the VIN/CALID first. */
+    const obda_profile_t *(*poll)(void);
+} obda_cmd_vehicle_hooks_t;
+
+/* Installs (copied) or removes (NULL) the hooks. Call after obda_cmd_service_start. */
+void obda_cmd_service_set_vehicle_hooks(const obda_cmd_vehicle_hooks_t *hooks);
+
+/* The CAN executor's request rate (10/s), to share with other bus readers that run under the
+ * hooks; NULL when the executor is off or the service is not started. */
+obda_can_rate_t *obda_cmd_service_can_rate(void);
 
 #ifdef __cplusplus
 }

@@ -192,7 +192,9 @@ typedef struct {
     uint64_t (*mono_ms)(void *user);
     /* Unix seconds; returns true only when synced from GNSS, NITZ or the server. */
     bool (*wall_s)(void *user, uint32_t *now);
-    /* Current vehicle-state snapshot. Leave a value zero (unknown) when it was not read. */
+    /* Current vehicle-state snapshot. Leave a value zero (unknown) when it was not read. It may
+     * read the car first (obda_vstate.h); mono_ms is read again after it returns, so readings
+     * stamped during the call count as fresh. */
     void (*vehicle)(void *user, obda_il_vehicle_t *out);
 } obda_pipe_platform_t;
 
@@ -347,6 +349,13 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
  * ran. Returns OBDA_IL_RS_IDLE when the pipeline is not ready.
  */
 obda_il_rs_action_t obda_pipe_tick(obda_pipe_t *pipe, bool *executed);
+
+/*
+ * Replaces the vehicle profile (NULL = none: body/engine commands UNSUPPORTED). The device
+ * selects it after reading the VIN/CALID with the ignition on (obda_vident.h). Takes effect
+ * with the next command or tick; works whether or not the pipeline is ready.
+ */
+void obda_pipe_set_profile(obda_pipe_t *pipe, const obda_profile_t *profile);
 
 #ifdef __cplusplus
 }

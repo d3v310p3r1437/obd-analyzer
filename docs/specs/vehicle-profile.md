@@ -97,11 +97,15 @@ features:
   бит), `tx ≠ rx`, `0x10` зөвхөн `01/03/81/83` (2 байт). Verified мөртлөө firmware татгалзах өгөгдөл = **build алдаа**.
   ECU ≤ 255, WMI/CALID ≤ 255 тус бүр.
 - Interlock signal-ын тогтсон нэр (санал, SECURITY-REVIEW): `gear_park`, `hood_closed`, `doors_closed`, `ignition_on` —
-  `bits` урт 1, 1 = нэрлэсэн төлөв (P, хаалттай, асаалттай); `vehicle_speed` — `u8`, км/ц, scale/bias-гүй. Signal ба
+  `bits` урт 1, 1 = нэрлэсэн төлөв (P, хаалттай, асаалттай); `vehicle_speed` — `u8`, км/ц, scale/bias-гүй; `locked` —
+  `bits` урт 1, 1 = түгжээтэй (зөвхөн STATUS-ийн `locked`, interlock-д хэзээ ч ордоггүй, capability асаахгүй). Signal ба
   түүний ECU хоёулаа verified бол л гарна; `gear_park` → `OBDA_PROFILE_CAP_GEAR`, `hood_closed` → `OBDA_PROFILE_CAP_HOOD`.
   Бусад signal C-д орохгүй.
 - `obda_profile.h`-д талбаргүй зүйл (WMI/CALID match, профайлын sha256, interlock signal) нь
   `firmware/profiles/include/obda_profile_set.h`-ийн `obda_profile_entry_t`-д. Бүтэн VIN хэзээ ч бичигдэхгүй.
 - Тестийн багц: `test/fixtures/c-gen/` → `firmware/profiles/test/obda_profiles_fixture.{h,c}` (зохиомол утга, зөвхөн
-  host тест `test_profiles_gen`). Хийгдээгүй: `firmware/profiles/`-ийг ESP-IDF component болгож холбох, signal-ыг
-  уншиж `obda_il_vehicle_t`-д бөглөх код, урвуу бит/өөр decode-ийн дэмжлэг, эдгээр талбарыг `obda_profile.h` руу шилжүүлэх.
+  host тест `test_profiles_gen`). `firmware/profiles/` нь ESP-IDF component (`EXTRA_COMPONENT_DIRS`); төхөөрөмж
+  профайлаа гал асаалттай үед Mode 09 VIN WMI/CALID-аар сонгож, signal-ыг уншиж `obda_il_vehicle_t`-д бөглөнө
+  (`firmware/components/vehicle`, `obda_vstate.h`, `obda_vident.h`). Signal бүр одоохондоо хүсэлтээр уншигдана: schema-д
+  broadcast (зөвхөн сонсох) signal байхгүй — нэмэх санал (OWNER-ACTIONS §1 "P4-02 машины төлөвийн feed"). Хийгдээгүй:
+  broadcast signal, урвуу бит/өөр decode-ийн дэмжлэг, эдгээр талбарыг `obda_profile.h` руу шилжүүлэх.

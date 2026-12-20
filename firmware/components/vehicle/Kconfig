@@ -1,0 +1,28 @@
+menu "OBDA vehicle state (P4-02)"
+
+    config OBDA_VEHICLE_OBD_TX
+        hex "OBD request id for the Mode 09 VIN/CALID read"
+        depends on OBDA_CMD_CAN_EXECUTOR
+        range 0x0 0x1FFFFFFF
+        default 0x7E0
+        help
+            Physical request id of the engine ECU (ISO 15765-4: 0x7E0, 29-bit 0x18DA10F1). The
+            VIN/CALID is read once per ignition cycle with the ignition on, to select the
+            compiled vehicle profile. Bench check (docs/OWNER-ACTIONS.md).
+
+    config OBDA_VEHICLE_OBD_RX
+        hex "OBD response id for the Mode 09 VIN/CALID read"
+        depends on OBDA_CMD_CAN_EXECUTOR
+        range 0x0 0x1FFFFFFF
+        default 0x7E8
+
+    config OBDA_VEHICLE_PROFILE_REQUIRE_CALID
+        bool "Select a vehicle profile only when a CALID prefix matches"
+        depends on OBDA_CMD_CAN_EXECUTOR
+        default y
+        help
+            A VIN WMI names a manufacturer, not a model: with this on (default) a profile that
+            matches by WMI alone is not loaded, so its write actions never run on another model.
+            Owner decision (docs/OWNER-ACTIONS.md). SECURITY-REVIEW before turning it off.
+
+endmenu
