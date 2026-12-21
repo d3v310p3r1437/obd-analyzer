@@ -270,7 +270,7 @@ Topic `v1/dev/{device_id}/admin` (§4), QoS1, **retain-гүй**. Envelope нь �
 | `kids[].kid` | `[0-9a-z]{1,8}` (§6.2) |
 | `kids[].user_id` | `[A-Za-z0-9_-]{1,64}` (§6.2) — §2-ын HKDF-ийн оролт |
 | `kids[].epoch` | u32 — §2-ын HKDF-ийн оролт |
-| `kids[].role` | `"viewer"` (STATUS, LOCATE) · `"driver"` (+ LOCK, UNLOCK, MIRROR_*) · `"owner"` (+ ENGINE_*) — firmware 1/2/3 (OWNER-ACTIONS P4-02 санал 1) |
+| `kids[].role` | `"viewer"` (STATUS, LOCATE) · `"driver"` (+ LOCK, UNLOCK, MIRROR_*) · `"owner"` (+ ENGINE_*) — firmware 1/2/3 (OWNER-ACTIONS P4-02 санал 1). Хуваалцалтын мөрүүд (`user_id = g_…`): `access-control.md §3` |
 | `kids[].revoked` | bool |
 | `kids[].sms_to` | заавал биш, `^\+[1-9][0-9]{6,14}$` (E.164): хариу SMS-ийн дугаар. Байхгүй = энэ kid-д хариу SMS илгээхгүй |
 

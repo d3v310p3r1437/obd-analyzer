@@ -24,8 +24,10 @@ const CHALLENGE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 /** 32 random bytes in base64url without padding. */
 const NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-/** `cmd:<device id>:<COMMAND>` or `smskey:<device id>`; never contains the `|` separator. */
-const PURPOSE_RE = /^(cmd:[A-Za-z0-9_-]{1,64}:[A-Z_]{1,32}|smskey:[A-Za-z0-9_-]{1,64})$/;
+/**
+ * `cmd:<device id>:<COMMAND>`, `smskey:<device id>` or `share:<device id>`; never contains the `|` separator.
+ */
+const PURPOSE_RE = /^(cmd:[A-Za-z0-9_-]{1,64}:[A-Z_]{1,32}|(smskey|share):[A-Za-z0-9_-]{1,64})$/;
 
 export interface StepUpFields {
   challengeId: string;
@@ -42,6 +44,14 @@ export function stepUpCommandPurpose(deviceId: string, command: string): string 
 /** Purpose of a step-up for fetching the SMS key (K_user) of one device. */
 export function stepUpSmsKeyPurpose(deviceId: string): string {
   return `smskey:${deviceId}`;
+}
+
+/**
+ * Purpose of a step-up for sharing one device (an invite that gives someone else a key for it,
+ * docs/specs/access-control.md): a stolen session alone must not be able to hand out the car.
+ */
+export function stepUpSharePurpose(deviceId: string): string {
+  return `share:${deviceId}`;
 }
 
 export function isStepUpPurpose(purpose: string): boolean {

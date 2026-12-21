@@ -23,6 +23,7 @@ import type { RateLimiter } from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
 import { type ServerKeys, randomUuid } from "../shared/crypto.js";
 import type { Logger } from "../shared/logger.js";
+import type { ActiveShareKey, AccessResolver } from "../access/access-service.js";
 import { userKid } from "./schema.js";
 
 /** What happened to one device ack; the MQTT bridge counts these, nothing is logged per message. */
@@ -69,6 +70,8 @@ export interface KidSyncServiceDeps {
   clock: Clock;
   logger: Logger;
   policy: KidSyncPolicy;
+  /** The device's active shares (docs/specs/access-control.md); none when absent. */
+  shares?: Pick<AccessResolver, "activeShareKeys">;
 }
 
 const CAS_RETRIES = 3;
@@ -141,7 +144,8 @@ export class KidSyncService implements KidSyncIngest, KidSyncHooks {
       const device = await devices.get(deviceId);
       if (!device) return "unknown_device";
       const state = await store.get(deviceId);
-      const built = this.desiredEntries(device, state?.entries ?? []);
+      const shares = (await this.deps.shares?.activeShareKeys(device)) ?? [];
+      const built = this.desiredEntries(device, state?.entries ?? [], shares);
       if (built === null) {
         await this.auditRaw("too_large", deviceId, state?.version ?? 0, [], trigger, null, null);
         return "too_large";
@@ -178,11 +182,16 @@ export class KidSyncService implements KidSyncIngest, KidSyncHooks {
   }
 
   /**
-   * The current owner's kid (active), then the earlier table's other kids as revoked (newest first), at most
+   * The current owner's kid and the kids of the active shares (active), then the earlier table's other kids
+   * as revoked (newest first), at most
    * KID_TABLE_MAX_ENTRIES and small enough for one message: the oldest revoked entries go first. Null when
    * the active entries alone do not fit.
    */
-  desiredEntries(device: DeviceRecord, previous: readonly KidTableEntry[]): KidTableEntry[] | null {
+  desiredEntries(
+    device: DeviceRecord,
+    previous: readonly KidTableEntry[],
+    shares: readonly ActiveShareKey[] = [],
+  ): KidTableEntry[] | null {
     const active: KidTableEntry[] = [];
     const binding = device.binding;
     if (binding !== null) {
@@ -193,6 +202,17 @@ export class KidSyncService implements KidSyncIngest, KidSyncHooks {
         role: "owner",
         user_id: binding.userId,
       });
+      // Shares after the owner, oldest first. Each has its own key subject (`grantSubject`), so its kid is
+      // new even for a person shared before: the device never un-revokes a kid.
+      for (const share of shares) {
+        active.push({
+          epoch: device.keyEpoch,
+          kid: userKid(this.deps.keys, device.id, share.keySubject, device.keyEpoch),
+          revoked: false,
+          role: share.kidRole,
+          user_id: share.keySubject,
+        });
+      }
     }
     const activeKids = new Set(active.map((e) => e.kid));
     const revoked: KidTableEntry[] = previous

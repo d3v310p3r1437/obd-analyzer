@@ -1,0 +1,664 @@
+import { generateKeyPairSync } from "node:crypto";
+import { base64urlEncode } from "@obda/core";
+import {
+  COMMAND_CODES,
+  type CommandEnvelope,
+  KID_TABLE_MAX_ENTRIES,
+  type KidTableEnvelope,
+  signStepUp,
+  stepUpPublicKey,
+  stepUpSecretKeyFromSeed,
+  stepUpSharePurpose,
+} from "@obda/protocol";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accessAllowsCommand, grantSubject } from "../src/access/access-service.js";
+import type { SHARE_ROLES } from "../src/access/roles.js";
+import {
+  COMMAND_PERMISSION,
+  MATRIX,
+  PERMISSIONS,
+  ROLES,
+  kidRoleForShare,
+  roleAllows,
+} from "../src/access/roles.js";
+import { LocalDevCommandSigner } from "../src/adapters/command-signer.js";
+import { MemoryAccessAuditStore, MemoryAccessStore } from "../src/adapters/memory-access.js";
+import { MemoryKidSyncAuditStore, MemoryKidSyncStore } from "../src/adapters/memory-kid-sync.js";
+import { PgAccessAuditStore, PgAccessStore } from "../src/adapters/postgres/access.js";
+import { createPgDataStores } from "../src/adapters/postgres/core.js";
+import { migrate } from "../src/adapters/postgres/migrations.js";
+import { pgTransactional } from "../src/adapters/postgres/pool.js";
+import { PgStepUpStore } from "../src/adapters/postgres/step-up.js";
+import type { AuthContext } from "../src/auth/session-service.js";
+import { userKid } from "../src/commands/schema.js";
+import { DEFAULT_ACCESS_POLICY, loadConfig } from "../src/config.js";
+import { normalizeClaimCode } from "../src/devices/claim-code.js";
+import type {
+  AccessAuditStore,
+  AccessGrantRecord,
+  AccessInviteRecord,
+  AccessStore,
+} from "../src/ports/access.js";
+import type { SqlTransactionalClient } from "../src/ports/sql.js";
+import {
+  FakeMqttTransport,
+  TEST_SECRET,
+  type TestApp,
+  createTestApp,
+  errorCode,
+  freshIp,
+  login,
+  randomPhone,
+} from "./helpers.js";
+
+const DEVICE = "OBDA0000000001";
+const CODE = "7K3M-9QX2-H4TB";
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const SIGNER = { COMMAND_SIGNER: "local-dev", COMMAND_SIGNER_KEY_FILE: "/run/obda/dev-command-key.pem" };
+const KEY_PEM = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+  .privateKey.export({ type: "pkcs8", format: "pem" })
+  .toString();
+
+interface Setup {
+  app: TestApp;
+  transport: FakeMqttTransport;
+  owner: AuthContext;
+  other: () => Promise<AuthContext>;
+}
+
+async function setup(env: Record<string, string> = {}): Promise<Setup> {
+  const transport = new FakeMqttTransport();
+  const app = createTestApp(
+    { ...SIGNER, KID_SYNC: "on", ...env },
+    {
+      commandSigner: LocalDevCommandSigner.fromPem(KEY_PEM),
+      mqttTransport: transport,
+      kidSyncStores: { store: new MemoryKidSyncStore(), audit: new MemoryKidSyncAuditStore() },
+    },
+  );
+  const signIn = async () => {
+    const u = await login(app, randomPhone());
+    return app.api.authenticate(`Bearer ${u.tokens.accessToken}`);
+  };
+  const owner = await signIn();
+  const car = await app.services.vehicles.create(owner.userId, {
+    name: "Family car",
+    make: "Toyota",
+    model: "Prius",
+    year: 2015,
+  });
+  await app.services.devices.register({
+    deviceId: DEVICE,
+    hardwareRev: "revA",
+    firmwareVersion: "0.1.0",
+    claimCode: normalizeClaimCode(CODE),
+  });
+  await app.api.claimDevice(owner, {
+    deviceId: DEVICE,
+    claimCode: CODE,
+    vehicleId: car.id,
+    locationConsent: true,
+  });
+  return { app, transport, owner, other: signIn };
+}
+
+/** Owner invites, `who` accepts; returns the grant id. */
+async function share(s: Setup, who: AuthContext, body: Record<string, unknown>): Promise<string> {
+  const invite = await s.app.api.createAccessInvite(s.owner, DEVICE, body);
+  const shared = await s.app.api.acceptAccessInvite(who, { token: invite.token });
+  return shared.grantId;
+}
+
+let n = 0;
+const command = (s: Setup, who: AuthContext, cmd: string, extra: Record<string, unknown> = {}) =>
+  s.app.api.createCommand(who, DEVICE, {
+    command: cmd,
+    idempotencyKey: `access-key-${String(++n).padStart(6, "0")}`,
+    ...(cmd === "ENGINE_START" ? { params: { garage_ack: true }, confirm: true } : {}),
+    ...(cmd === "UNLOCK" || cmd === "ENGINE_STOP" ? { confirm: true } : {}),
+    ...extra,
+  });
+
+function lastTable(s: Setup): KidTableEnvelope {
+  const m = s.transport.published.filter((p) => p.topic === `v1/dev/${DEVICE}/admin`).at(-1);
+  if (m === undefined) throw new Error("no kid table");
+  return JSON.parse(m.payload) as KidTableEnvelope;
+}
+
+function lastCommand(s: Setup): CommandEnvelope {
+  const m = s.transport.published.filter((p) => p.topic === `v1/dev/${DEVICE}/cmd`).at(-1);
+  if (m === undefined) throw new Error("no command");
+  return JSON.parse(m.payload) as CommandEnvelope;
+}
+
+describe("role matrix (docs/specs/access-control.md §3)", () => {
+  it("covers every role and gives the owner every car permission", () => {
+    expect(Object.keys(MATRIX).sort()).toEqual([...ROLES].sort());
+    for (const p of PERMISSIONS) {
+      if (p === "kb.manage" || p === "firmware.release") continue;
+      expect(roleAllows("owner", p)).toBe(true);
+    }
+  });
+
+  it("keeps platform staff away from cars: no diagnostics, location or remote commands", () => {
+    for (const p of [
+      "diagnostics.read",
+      "location.read",
+      "remote.status",
+      "remote.body",
+      "remote.engine",
+    ] as const) {
+      expect(roleAllows("super_admin", p)).toBe(false);
+    }
+    expect(DEFAULT_ACCESS_POLICY.staffAccess).toBe("none");
+  });
+
+  it("maps shares onto the three device key roles", () => {
+    expect(kidRoleForShare("viewer", true)).toBe("viewer");
+    expect(kidRoleForShare("guest", true)).toBe("driver");
+    expect(kidRoleForShare("driver", false)).toBe("driver");
+    expect(kidRoleForShare("driver", true)).toBe("owner");
+    expect(Object.keys(COMMAND_PERMISSION).sort()).toEqual([...COMMAND_CODES].sort());
+  });
+
+  it("lets a share send only what its role allows; engine only with the owner's switch", () => {
+    const of = (role: (typeof SHARE_ROLES)[number], engineAllowed: boolean) => ({
+      role,
+      kidRole: kidRoleForShare(role, engineAllowed),
+      keySubject: "g_x",
+      engineAllowed,
+      grant: null,
+    });
+    const allowed = (role: (typeof SHARE_ROLES)[number], engine: boolean) =>
+      COMMAND_CODES.filter((c) => accessAllowsCommand(of(role, engine), c));
+    expect(new Set(allowed("viewer", false))).toEqual(new Set(["STATUS", "LOCATE"]));
+    expect(new Set(allowed("guest", true))).toEqual(
+      new Set(["LOCK", "UNLOCK", "MIRROR_FOLD", "MIRROR_UNFOLD", "STATUS", "LOCATE"]),
+    );
+    expect(allowed("driver", false)).not.toContain("ENGINE_START");
+    expect(allowed("driver", true)).toContain("ENGINE_START");
+  });
+});
+
+describe("access policy defaults (one place, docs/OWNER-ACTIONS.md)", () => {
+  it("has the defaults of the roles research and takes the numbers from the environment", () => {
+    const c = loadConfig({ NODE_ENV: "test", SERVER_SECRET: TEST_SECRET });
+    expect(c.access).toEqual(DEFAULT_ACCESS_POLICY);
+    expect(c.access.maxSharesPerDevice + 1).toBeLessThanOrEqual(KID_TABLE_MAX_ENTRIES);
+    const custom = loadConfig({
+      NODE_ENV: "test",
+      SERVER_SECRET: TEST_SECRET,
+      ACCESS_MAX_SHARES_PER_DEVICE: "2",
+      ACCESS_GUEST_DEFAULT_TTL_SECONDS: "7200",
+      ACCESS_ENGINE_FOR_SHARES: "0",
+    });
+    expect(custom.access.maxSharesPerDevice).toBe(2);
+    expect(custom.access.guestDefaultTtlMs).toBe(2 * HOUR);
+    expect(custom.access.engineForShares).toBe(false);
+    expect(() =>
+      loadConfig({ NODE_ENV: "test", SERVER_SECRET: TEST_SECRET, ACCESS_MAX_SHARES_PER_DEVICE: "7" }),
+    ).toThrow();
+  });
+});
+
+describe("sharing a car (family model)", () => {
+  it("a driver share lets the person lock and unlock with their own key, not start the engine", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const grantId = await share(s, bat, { role: "driver", label: "Bat" });
+
+    const shared = await s.app.api.listSharedDevices(bat);
+    expect(shared).toHaveLength(1);
+    expect(shared[0]).toMatchObject({
+      deviceId: DEVICE,
+      role: "driver",
+      engineAllowed: false,
+      expiresAt: null,
+    });
+    expect(shared[0]?.vehicle).toEqual({ make: "Toyota", model: "Prius", year: 2015 });
+    expect(shared[0]?.commands).not.toContain("ENGINE_START");
+
+    expect((await command(s, bat, "LOCK")).status).toBe("sent");
+    const env = lastCommand(s);
+    expect(env.payload.kid).toBe(userKid(s.app.services.keys, DEVICE, grantSubject(grantId), 1));
+    expect(env.payload.kid).not.toBe(userKid(s.app.services.keys, DEVICE, s.owner.userId, 1));
+    expect(await errorCode(command(s, bat, "ENGINE_START"))).toBe("403 role_not_allowed");
+
+    // The owner sees the share with their own label; the person cannot see the owner's view.
+    const view = await s.app.api.listDeviceAccess(s.owner, DEVICE);
+    expect(view.grants).toEqual([expect.objectContaining({ grantId, role: "driver", label: "Bat" })]);
+    expect(await errorCode(s.app.api.listDeviceAccess(bat, DEVICE))).toBe("404 not_found");
+    expect(await errorCode(s.app.api.createAccessInvite(bat, DEVICE, { role: "viewer" }))).toBe(
+      "404 not_found",
+    );
+    // Owner-only device routes stay owner-only.
+    expect(await errorCode(s.app.api.getDevice(bat, DEVICE))).toBe("404 not_found");
+  });
+
+  it("engine start for a driver only when the owner turned it on; never for guests or viewers", async () => {
+    const s = await setup();
+    const dorj = await s.other();
+    await share(s, dorj, { role: "driver", engineAllowed: true });
+    expect((await command(s, dorj, "ENGINE_START")).status).toBe("sent");
+    for (const role of ["guest", "viewer"]) {
+      expect(
+        await errorCode(s.app.api.createAccessInvite(s.owner, DEVICE, { role, engineAllowed: true })),
+      ).toBe("400 engine_not_for_role");
+    }
+
+    const off = await setup({ ACCESS_ENGINE_FOR_SHARES: "0" });
+    expect(
+      await errorCode(
+        off.app.api.createAccessInvite(off.owner, DEVICE, { role: "driver", engineAllowed: true }),
+      ),
+    ).toBe("400 engine_sharing_disabled");
+  });
+
+  it("a viewer may ask for status and location only", async () => {
+    const s = await setup();
+    const ee = await s.other();
+    await share(s, ee, { role: "viewer" });
+    expect((await command(s, ee, "STATUS")).status).toBe("sent");
+    expect(await errorCode(command(s, ee, "LOCK"))).toBe("403 role_not_allowed");
+    const audit = await s.app.repos.commandAudit.listForDevice(DEVICE, 10);
+    expect(audit.some((e) => e.event === "denied" && e.reason === "role_not_allowed")).toBe(true);
+  });
+
+  it("a guest share ends by itself: refused at once, then removed from the device", async () => {
+    const s = await setup();
+    const guest = await s.other();
+    const grantId = await share(s, guest, { role: "guest" });
+    const [shared] = await s.app.api.listSharedDevices(guest);
+    expect(shared?.expiresAt).toBe(s.app.clock.now() + DEFAULT_ACCESS_POLICY.guestDefaultTtlMs);
+    expect(lastTable(s).payload.kids.some((k) => k.user_id === grantSubject(grantId) && !k.revoked)).toBe(
+      true,
+    );
+
+    expect(
+      await errorCode(
+        s.app.api.createAccessInvite(s.owner, DEVICE, { role: "guest", durationHours: 24 * 8 }),
+      ),
+    ).toBe("400 duration_too_long");
+
+    s.app.clock.advance(DAY);
+    expect(await errorCode(command(s, guest, "LOCK"))).toBe("404 not_found");
+    expect(await s.app.api.listSharedDevices(guest)).toEqual([]);
+    expect(await s.app.services.access.expireDue()).toBe(1);
+    expect(await s.app.services.access.expireDue()).toBe(0);
+    expect(lastTable(s).payload.kids).toContainEqual(
+      expect.objectContaining({ user_id: grantSubject(grantId), revoked: true }),
+    );
+    const audit = await s.app.repos.accessAudit.listForDevice(DEVICE, 10);
+    expect(audit[0]).toMatchObject({ event: "grant_expired", grantId, actorUserId: null });
+  });
+
+  it("invites are single use and cannot be guessed, used by the owner or used twice by one person", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const invite = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    expect(invite.token).toMatch(/^inv_[A-Za-z0-9_-]{43}$/);
+    expect(JSON.stringify(s.app.logger.entries)).not.toContain(invite.token);
+    expect(await errorCode(s.app.api.acceptAccessInvite(s.owner, { token: invite.token }))).toBe(
+      "409 own_device",
+    );
+    await s.app.api.acceptAccessInvite(bat, { token: invite.token });
+    expect(await errorCode(s.app.api.acceptAccessInvite(bat, { token: invite.token }))).toBe("404 not_found");
+    const again = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "driver" });
+    expect(await errorCode(s.app.api.acceptAccessInvite(bat, { token: again.token }))).toBe(
+      "409 already_shared",
+    );
+    expect(await errorCode(s.app.api.acceptAccessInvite(bat, { token: "inv_" + "A".repeat(43) }))).toBe(
+      "404 not_found",
+    );
+
+    const late = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    s.app.clock.advance(DAY + 1);
+    expect(await errorCode(s.app.api.acceptAccessInvite(await s.other(), { token: late.token }))).toBe(
+      "404 not_found",
+    );
+
+    // Every try counts against the per-user limit.
+    const guesser = await s.other();
+    for (let i = 0; i < DEFAULT_ACCESS_POLICY.maxAcceptsPerHour; i++) {
+      await errorCode(s.app.api.acceptAccessInvite(guesser, { token: "inv_" + "B".repeat(43) }));
+    }
+    expect(
+      await errorCode(s.app.api.acceptAccessInvite(guesser, { token: "inv_" + "B".repeat(43) })),
+    ).toMatch(/^429/);
+  });
+
+  it("the owner can cancel an invite before anyone accepts it", async () => {
+    const s = await setup();
+    const invite = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    expect((await s.app.api.listDeviceAccess(s.owner, DEVICE)).invites).toHaveLength(1);
+    await s.app.api.cancelAccessInvite(s.owner, DEVICE, invite.inviteId);
+    expect((await s.app.api.listDeviceAccess(s.owner, DEVICE)).invites).toEqual([]);
+    expect(await errorCode(s.app.api.acceptAccessInvite(await s.other(), { token: invite.token }))).toBe(
+      "404 not_found",
+    );
+    expect(await errorCode(s.app.api.cancelAccessInvite(s.owner, DEVICE, invite.inviteId))).toBe(
+      "404 not_found",
+    );
+  });
+
+  it("limits shares per device (open invites count) so the device's kid table always has room", async () => {
+    const s = await setup({ ACCESS_MAX_SHARES_PER_DEVICE: "2" });
+    await share(s, await s.other(), { role: "viewer" });
+    await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    expect(await errorCode(s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" }))).toBe(
+      "409 too_many_shares",
+    );
+  });
+
+  it("fits the owner and the most shares the policy allows in one kid table message", async () => {
+    const s = await setup({ ACCESS_MAX_SHARES_PER_DEVICE: "6" });
+    for (let i = 0; i < 6; i++) {
+      s.app.clock.advance(HOUR); // keeps the shares apart in time
+      await share(s, await s.other(), { role: "driver", engineAllowed: i % 2 === 0, label: `Person ${i}` });
+    }
+    const kids = lastTable(s).payload.kids;
+    expect(kids).toHaveLength(7);
+    expect(kids.every((k) => !k.revoked)).toBe(true);
+    expect(kids.filter((k) => k.role === "owner")).toHaveLength(4);
+    // Revoking one keeps its row as revoked: the table still fits.
+    const first = (await s.app.api.listDeviceAccess(s.owner, DEVICE)).grants.at(-1);
+    await s.app.api.endAccessGrant(s.owner, DEVICE, first?.grantId ?? "");
+    expect(lastTable(s).payload.kids.filter((k) => k.revoked)).toHaveLength(1);
+  });
+
+  it("revoking or leaving takes the key off the device; sharing again gives a new kid", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const first = await share(s, bat, { role: "driver" });
+    const firstKid = userKid(s.app.services.keys, DEVICE, grantSubject(first), 1);
+    expect(lastTable(s).payload.kids.map((k) => k.role)).toEqual(["owner", "driver"]);
+
+    await s.app.api.endAccessGrant(s.owner, DEVICE, first);
+    expect(await errorCode(command(s, bat, "LOCK"))).toBe("404 not_found");
+    expect(lastTable(s).payload.kids).toContainEqual(
+      expect.objectContaining({ kid: firstKid, revoked: true }),
+    );
+
+    const second = await share(s, bat, { role: "driver" });
+    const kids = lastTable(s).payload.kids;
+    expect(kids).toContainEqual(expect.objectContaining({ kid: firstKid, revoked: true }));
+    expect(kids).toContainEqual(
+      expect.objectContaining({
+        kid: userKid(s.app.services.keys, DEVICE, grantSubject(second), 1),
+        revoked: false,
+      }),
+    );
+
+    // The person leaves on their own; a stranger can neither end nor see it.
+    expect(await errorCode(s.app.api.endAccessGrant(await s.other(), DEVICE, second))).toBe("404 not_found");
+    await s.app.api.endAccessGrant(bat, DEVICE, second);
+    expect(await s.app.api.listSharedDevices(bat)).toEqual([]);
+    const events = (await s.app.repos.accessAudit.listForDevice(DEVICE, 20)).map((e) => e.event);
+    expect(events).toEqual(
+      expect.arrayContaining(["invite_created", "invite_accepted", "grant_revoked", "grant_left"]),
+    );
+  });
+
+  it("a new owner starts with no shares; old invites die with the old ownership period", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    await share(s, bat, { role: "driver" });
+    const pending = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    await s.app.api.unbindDevice(s.owner, DEVICE);
+    expect(await s.app.api.listSharedDevices(bat)).toEqual([]);
+    expect(await errorCode(command(s, bat, "STATUS"))).toBe("404 not_found");
+    expect(await errorCode(s.app.api.acceptAccessInvite(await s.other(), { token: pending.token }))).toBe(
+      "404 not_found",
+    );
+    // The table after the unbind has no active row at all.
+    expect(lastTable(s).payload.kids.every((k) => k.revoked)).toBe(true);
+  });
+
+  it("deleting the account of a person a car was shared with takes their key off the device", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const grantId = await share(s, bat, { role: "viewer" });
+    const exported = await s.app.services.privacy.exportData(bat.userId);
+    expect(exported.sharesReceived).toEqual([
+      expect.objectContaining({ grantId, role: "viewer", label: null }),
+    ]);
+    await s.app.services.privacy.deleteAccount(bat.userId);
+    expect((await s.app.api.listDeviceAccess(s.owner, DEVICE)).grants).toEqual([]);
+    expect(lastTable(s).payload.kids).toContainEqual(
+      expect.objectContaining({ user_id: grantSubject(grantId), revoked: true }),
+    );
+  });
+
+  it("with STEP_UP_REQUIRED=1 an invite needs a proof made for share:<device>", async () => {
+    const s = await setup({ STEP_UP_REQUIRED: "1" });
+    const sk = stepUpSecretKeyFromSeed(new Uint8Array(48).fill(7));
+    const phone = randomPhone();
+    const ip = freshIp();
+    await s.app.services.otp.requestCode({ phone, ip });
+    const signed = await s.app.api.verifyOtp(
+      {
+        phone,
+        code: s.app.sms.lastCodeFor(phone) ?? "",
+        stepUpPublicKey: base64urlEncode(stepUpPublicKey(sk)),
+      },
+      ip,
+    );
+    const auth = await s.app.api.authenticate(`Bearer ${signed.accessToken}`);
+    await s.app.api.unbindDevice(s.owner, DEVICE);
+    const car = await s.app.services.vehicles.create(auth.userId, { name: "Mine" });
+    await s.app.api.claimDevice(auth, {
+      deviceId: DEVICE,
+      claimCode: CODE,
+      vehicleId: car.id,
+      locationConsent: false,
+    });
+
+    expect(await errorCode(s.app.api.createAccessInvite(auth, DEVICE, { role: "viewer" }))).toMatch(
+      /step_up_required/,
+    );
+    const purpose = stepUpSharePurpose(DEVICE);
+    const c = await s.app.api.stepUpChallenge(auth, { purpose });
+    const proof = `${c.challengeId}.${signStepUp({ challengeId: c.challengeId, nonce: c.nonce, sessionId: auth.sessionId, purpose }, sk)}`;
+    expect((await s.app.api.createAccessInvite(auth, DEVICE, { role: "viewer" }, proof)).role).toBe("viewer");
+  });
+
+  it("works without the kid table sync (KID_SYNC=off): the server still checks every share", async () => {
+    const s = await setup({ KID_SYNC: "off" });
+    const bat = await s.other();
+    await share(s, bat, { role: "driver" });
+    expect((await command(s, bat, "LOCK")).status).toBe("sent");
+  });
+});
+
+// --- store contract: in-memory and PostgreSQL ------------------------------------------------------------
+
+const T0 = Date.UTC(2026, 11, 20, 8, 0, 0);
+const uuid = () => crypto.randomUUID();
+const hex64 = () =>
+  [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+function storeContract(
+  name: string,
+  make: () => Promise<{ store: AccessStore; audit: AccessAuditStore; users: () => Promise<string> }>,
+) {
+  describe(`access store: ${name}`, () => {
+    it("accepts an invite once, keeps one open grant per person and lists, ends and expires grants", async () => {
+      const { store, audit, users } = await make();
+      const owner = await users();
+      const guest = await users();
+      const bindingId = uuid();
+      const deviceId = `OBDA${Math.floor(Math.random() * 1e10)
+        .toString()
+        .padStart(10, "0")}`;
+      const invite: AccessInviteRecord = {
+        id: uuid(),
+        deviceId,
+        bindingId,
+        ownerUserId: owner,
+        tokenHash: hex64(),
+        role: "guest",
+        engineAllowed: false,
+        label: "Guest",
+        grantTtlMs: DAY,
+        createdAt: T0,
+        expiresAt: T0 + DAY,
+        acceptedAt: null,
+        acceptedBy: null,
+        cancelledAt: null,
+      };
+      await store.putInvite(invite);
+      expect(await store.getInviteByTokenHash(invite.tokenHash)).toEqual(invite);
+      expect(await store.listInvites(deviceId, bindingId)).toEqual([invite]);
+      const grant: AccessGrantRecord = {
+        id: uuid(),
+        deviceId,
+        bindingId,
+        ownerUserId: owner,
+        granteeUserId: guest,
+        role: "guest",
+        engineAllowed: false,
+        label: "Guest",
+        createdAt: T0 + 1000,
+        expiresAt: T0 + 1000 + DAY,
+        endedAt: null,
+        endReason: null,
+        inviteId: invite.id,
+      };
+      expect(await store.accept(invite.id, grant)).toBe(true);
+      expect(await store.accept(invite.id, { ...grant, id: uuid() })).toBe(false);
+      expect(await store.getInvite(invite.id)).toMatchObject({ acceptedAt: T0 + 1000, acceptedBy: guest });
+      expect(await store.cancelInvite(invite.id, T0)).toBe(false);
+
+      // A second invite for the same person and period cannot open a second grant.
+      const second = {
+        ...invite,
+        id: uuid(),
+        tokenHash: hex64(),
+        role: "viewer" as const,
+        grantTtlMs: null,
+        label: null,
+      };
+      await store.putInvite(second);
+      expect(
+        await store.accept(second.id, {
+          ...grant,
+          id: uuid(),
+          inviteId: second.id,
+          role: "viewer",
+          expiresAt: null,
+        }),
+      ).toBe(false);
+      expect((await store.getInvite(second.id))?.acceptedAt).toBeNull();
+      expect(await store.cancelInvite(second.id, T0 + 5)).toBe(true);
+
+      expect(await store.getGrant(grant.id)).toEqual(grant);
+      expect(await store.listGrants(deviceId, bindingId)).toEqual([grant]);
+      expect((await store.listOpenGrantsForGrantee(guest)).map((g) => g.id)).toContain(grant.id);
+      expect((await store.listExpired(T0 + DAY, 1000)).map((g) => g.id)).not.toContain(grant.id);
+      expect((await store.listExpired(T0 + 1000 + DAY, 1000)).map((g) => g.id)).toContain(grant.id);
+      expect(await store.endGrant(grant.id, T0 + 2000, "expired")).toBe(true);
+      expect(await store.endGrant(grant.id, T0 + 3000, "revoked")).toBe(false);
+      expect(await store.getGrant(grant.id)).toMatchObject({ endedAt: T0 + 2000, endReason: "expired" });
+      expect((await store.listOpenGrantsForGrantee(guest)).map((g) => g.id)).not.toContain(grant.id);
+
+      await audit.append({
+        id: uuid(),
+        at: T0,
+        event: "grant_expired",
+        actorUserId: null,
+        sessionId: null,
+        deviceId,
+        bindingId,
+        inviteId: invite.id,
+        grantId: grant.id,
+        granteeUserId: guest,
+        role: "guest",
+        engineAllowed: false,
+        expiresAt: grant.expiresAt,
+        reason: null,
+      });
+      expect(await audit.listForDevice(deviceId, 5)).toEqual([
+        expect.objectContaining({ event: "grant_expired", grantId: grant.id }),
+      ]);
+    });
+  });
+}
+
+storeContract("memory", async () => ({
+  store: new MemoryAccessStore(),
+  audit: new MemoryAccessAuditStore(),
+  users: async () => uuid(),
+}));
+
+const timescaleUrl = process.env.OBDA_TIMESCALE_URL;
+
+describe.skipIf(!timescaleUrl)("PostgreSQL access stores", () => {
+  let db: SqlTransactionalClient;
+  let close: () => Promise<void>;
+  beforeAll(async () => {
+    const { Pool } = await import("pg");
+    const pool = new Pool({ connectionString: timescaleUrl, max: 4 });
+    db = pgTransactional(pool);
+    close = () => pool.end();
+    await migrate(db);
+  });
+  afterAll(async () => close?.());
+
+  storeContract("postgres", async () => {
+    const core = createPgDataStores(db);
+    return {
+      store: new PgAccessStore(db),
+      audit: new PgAccessAuditStore(db),
+      users: async () => {
+        const id = uuid();
+        await core.users.createIfAbsent({
+          id,
+          phoneKey: hex64(),
+          phoneMasked: "+976****2233",
+          createdAt: T0,
+        });
+        return id;
+      },
+    };
+  });
+
+  it("keeps the access audit append-only", async () => {
+    await expect(db.query("DELETE FROM access_audit")).rejects.toThrow(/append-only/);
+  });
+
+  it("lets step-up challenges carry the share:<device> purpose", async () => {
+    const core = createPgDataStores(db);
+    const userId = uuid();
+    await core.users.createIfAbsent({
+      id: userId,
+      phoneKey: hex64(),
+      phoneMasked: "+976****2233",
+      createdAt: T0,
+    });
+    const sessionId = uuid();
+    await core.sessions.createSession({
+      id: sessionId,
+      userId,
+      deviceName: null,
+      createdAt: T0,
+      lastUsedAt: T0,
+      expiresAt: T0 + DAY,
+      revokedAt: null,
+      revokeReason: null,
+    });
+    const steps = new PgStepUpStore(db);
+    const challenge = {
+      id: uuid(),
+      sessionId,
+      userId,
+      purpose: stepUpSharePurpose(DEVICE),
+      nonce: "A".repeat(43),
+      createdAt: T0,
+      expiresAt: T0 + 60_000,
+    };
+    await steps.putChallenge(challenge);
+    expect(await steps.takeChallenge(challenge.id, sessionId)).toEqual(challenge);
+    await expect(steps.putChallenge({ ...challenge, id: uuid(), purpose: "other:OBDA1" })).rejects.toThrow();
+  });
+});

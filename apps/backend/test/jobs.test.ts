@@ -135,7 +135,12 @@ describe("background wiring", () => {
     const bg = createBackground(app.services);
     expect(bg.bridge).toBeNull();
     expect(bg.scheduler.name).toBe("none");
-    expect(bg.jobs.map((j) => j.name)).toEqual(["offline-sweep", "retention-purge", "command-expiry"]);
+    expect(bg.jobs.map((j) => j.name)).toEqual([
+      "offline-sweep",
+      "retention-purge",
+      "command-expiry",
+      "access-expiry",
+    ]);
     expect(bg.jobs[0]?.intervalMs).toBe(5 * 60_000);
     expect(bg.jobs[1]?.intervalMs).toBe(24 * 60 * 60_000);
     expect(bg.jobs[1]?.firstRunAfterMs).toBe(60_000);
@@ -154,6 +159,7 @@ describe("background wiring", () => {
       ["offline-sweep", 120_000],
       ["retention-purge", 7_200_000],
       ["command-expiry", 30_000],
+      ["access-expiry", 30_000],
     ]);
   });
 
