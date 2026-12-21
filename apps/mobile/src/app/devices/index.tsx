@@ -73,6 +73,18 @@ export default function DevicesScreen() {
         <Button icon="add" title={t("devices.add")} onPress={() => router.push("/devices/claim")} />
         <Button
           variant="outline"
+          icon="people-outline"
+          title={t("access.shared.open")}
+          onPress={() => router.push("/devices/shared")}
+        />
+        <Button
+          variant="outline"
+          icon="mail-open-outline"
+          title={t("access.accept.open")}
+          onPress={() => router.push("/devices/accept")}
+        />
+        <Button
+          variant="outline"
           icon="refresh"
           title={t("devices.refresh")}
           disabled={list.status === "loading"}

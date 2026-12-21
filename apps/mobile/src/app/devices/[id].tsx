@@ -148,6 +148,16 @@ export default function DeviceDetailScreen() {
         {t("remote.openHint")}
       </Label>
 
+      <Button
+        variant="outline"
+        icon="people-outline"
+        title={t("access.open")}
+        onPress={() => router.push({ pathname: "/devices/access/[id]", params: { id } })}
+      />
+      <Label variant="caption" muted>
+        {t("access.openHint")}
+      </Label>
+
       {current?.partial && <ErrorCard>{t("devices.partial")}</ErrorCard>}
 
       <SectionTitle>{t("devices.telemetry")}</SectionTitle>

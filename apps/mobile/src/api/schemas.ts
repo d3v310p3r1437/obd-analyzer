@@ -235,3 +235,59 @@ export const pushResultSchema = z.object({
 });
 export type PushResult = z.infer<typeof pushResultSchema>;
 export const pushResponseSchema = z.object({ results: z.array(pushResultSchema).max(100) });
+
+// --- sharing a device (docs/specs/access-control.md) -------------------------------------------------------
+
+export const SHARE_ROLES = ["driver", "viewer", "guest"] as const;
+export type ShareRole = (typeof SHARE_ROLES)[number];
+const shareRole = z.enum(SHARE_ROLES);
+const label = z.string().min(1).max(40).nullable();
+
+export const grantViewSchema = z.object({
+  grantId: id,
+  role: shareRole,
+  engineAllowed: z.boolean(),
+  label,
+  createdAt: epochMs,
+  expiresAt: epochMs.nullable(),
+});
+export type GrantView = z.infer<typeof grantViewSchema>;
+
+export const inviteViewSchema = z.object({
+  inviteId: id,
+  role: shareRole,
+  engineAllowed: z.boolean(),
+  label,
+  durationHours: z.number().int().min(1).max(8760).nullable(),
+  createdAt: epochMs,
+  expiresAt: epochMs,
+});
+export type InviteView = z.infer<typeof inviteViewSchema>;
+
+/** The invite as created: the token comes back once and is never stored by the app. */
+export const createdInviteSchema = inviteViewSchema.extend({
+  token: z.string().regex(/^inv_[A-Za-z0-9_-]{43}$/),
+});
+export type CreatedInvite = z.infer<typeof createdInviteSchema>;
+
+export const deviceAccessSchema = z.object({
+  grants: z.array(grantViewSchema).max(50),
+  invites: z.array(inviteViewSchema).max(50),
+  maxShares: z.number().int().min(0).max(50),
+});
+export type DeviceAccess = z.infer<typeof deviceAccessSchema>;
+
+export const sharedDeviceSchema = z.object({
+  grantId: id,
+  deviceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  role: shareRole,
+  engineAllowed: z.boolean(),
+  commands: z.array(z.string().regex(/^[A-Z_]{1,32}$/)).max(16),
+  createdAt: epochMs,
+  expiresAt: epochMs.nullable(),
+  vehicle: z
+    .object({ make: z.string().nullable(), model: z.string().nullable(), year: z.number().int().nullable() })
+    .nullable(),
+});
+export type SharedDevice = z.infer<typeof sharedDeviceSchema>;
+export const sharedDeviceListSchema = z.array(sharedDeviceSchema).max(100);
