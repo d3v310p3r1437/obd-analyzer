@@ -143,6 +143,8 @@ export interface OrgDeviceView {
   groupId: string | null;
   vehicle: { make: string | null; model: string | null; year: number | null } | null;
   status: DeviceRecord["status"];
+  /** The car owner allows its position to be read (the remote screen's LOCATE). */
+  locationConsent: boolean;
   lastSeenAt: number | null;
   /** Service links end here. */
   expiresAt: number | null;
@@ -1166,6 +1168,7 @@ export class OrgService implements OrgAccessSource {
       groupId: link.groupId,
       vehicle,
       status: device.status,
+      locationConsent: binding?.locationConsent === true,
       lastSeenAt: device.lastSeenAt,
       expiresAt: link.expiresAt,
       commands,

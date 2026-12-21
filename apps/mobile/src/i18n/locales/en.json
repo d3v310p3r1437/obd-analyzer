@@ -1156,5 +1156,159 @@
       "no_session": "Sign in again.",
       "failed": "Something went wrong. Try again."
     }
+  },
+  "orgs": {
+    "title": "Organizations",
+    "open": "Fleets and workshops",
+    "intro": "In a fleet, company cars are grouped and each member works with the cars of their groups. A workshop sees a customer's car for a while with a code from the owner.",
+    "signInNeeded": "Sign in to join an organization.",
+    "empty": "You are not in any organization yet.",
+    "joined": "You joined \"{{name}}\".",
+    "kind": {
+      "fleet": "Fleet",
+      "workshop": "Workshop"
+    },
+    "kindHint": {
+      "fleet": "Company cars, groups, dispatchers, drivers. Each car is added by its owner.",
+      "workshop": "Sees a customer's car for a while with their code. No position, no commands."
+    },
+    "role": {
+      "owner": "Owner",
+      "admin": "Admin",
+      "fleet_manager": "Fleet manager",
+      "supervisor": "Dispatcher",
+      "mechanic": "Mechanic",
+      "driver": "Driver",
+      "viewer": "Viewer"
+    },
+    "roleHint": {
+      "admin": "Manages all cars, groups and members. No engine start.",
+      "fleet_manager": "Cars of their groups. Invites drivers and viewers. Engine only if the car's owner allows it.",
+      "supervisor": "Sees the status, position and faults of their groups' cars.",
+      "mechanic": "Sees faults and battery. Sends no commands.",
+      "driver": "Locks and unlocks their groups' cars. Engine only if the car's owner allows it.",
+      "viewer": "Sees status and position only."
+    },
+    "join": {
+      "title": "Join with a code",
+      "intro": "Paste the code starting with org_ you were sent, or the whole message.",
+      "code": "Invite code",
+      "submit": "Join"
+    },
+    "create": {
+      "title": "New organization",
+      "kind": "Type",
+      "name": "Name",
+      "namePlaceholder": {
+        "fleet": "e.g. Fast Delivery",
+        "workshop": "e.g. Spark Service"
+      },
+      "submit": "Create"
+    },
+    "confirmPrompt": "Confirm giving access to cars",
+    "cancel": "Cancel",
+    "shareCode": "Send the code",
+    "until": "until {{date}}",
+    "cars": {
+      "title": "Cars ({{count}})",
+      "emptyFleet": "No cars in the fleet. A car's owner adds their own car.",
+      "emptyWorkshop": "No cars in service. Enter the owner's code below.",
+      "noDtcs": "No fault codes",
+      "dtcs": "Fault codes: {{list}}",
+      "battery": "Battery: {{volts}} V",
+      "noKeySlot": "The car's key slots are full",
+      "control": "Remote control",
+      "remove": "Remove",
+      "endService": "End access",
+      "removeTitle": "Remove the car?",
+      "removeText": "Members will no longer see or control this car."
+    },
+    "addCar": {
+      "title": "Add my car",
+      "intro": "You can add only cars you connected. The car stays yours; take it out any time.",
+      "none": "No car to add.",
+      "add": "Add"
+    },
+    "groups": {
+      "title": "Groups",
+      "empty": "No groups. Cars without a group are seen by owners and admins only.",
+      "none": "No group",
+      "new": "New group name",
+      "add": "Add group"
+    },
+    "members": {
+      "title": "Members ({{count}})",
+      "you": "You",
+      "remove": "Remove",
+      "removeTitle": "Remove the member?",
+      "removeText": "This person will no longer see the organization's cars; their key leaves the cars."
+    },
+    "invite": {
+      "title": "Invite a member",
+      "role": "Role",
+      "noGroups": "No groups you can assign.",
+      "label": "Name (seen by managers only)",
+      "labelHint": "e.g. Bat, dispatcher",
+      "submit": "Create invite",
+      "pending": "Pending invites",
+      "cancel": "Cancel",
+      "codeTitle": "Invite code",
+      "codeHint": "Send this code only to the person you invite. Usable once within 3 days. It will not be shown again.",
+      "shareMessage": "You are invited to \"{{name}}\" in the OBD Analyzer app. Enter this code under \"Fleets and workshops\": {{code}}"
+    },
+    "service": {
+      "open": "Show to a workshop",
+      "openHint": "A workshop sees the car's faults and battery for a while. No position, no commands.",
+      "title": "Workshop access",
+      "intro": "Give the code to the workshop. Once they enter it, they see the car's faults and battery for the time you chose. They never see the position or send commands.",
+      "now": "Workshops that see the car now",
+      "nobody": "No workshop sees this car now.",
+      "unused": "Unused codes",
+      "usableUntil": "usable until {{date}}",
+      "cancelCode": "Cancel",
+      "cancelCodeTitle": "Cancel the code?",
+      "end": "End",
+      "endTitle": "End access for \"{{name}}\"?",
+      "endText": "The workshop will no longer see this car.",
+      "duration": "Access lasts",
+      "create": "Create code",
+      "codeTitle": "Workshop code",
+      "codeHint": "Give this code only to the workshop. Usable once within 24 hours. Access lasts {{hours}}.",
+      "shareMessage": "OBD Analyzer: workshop code for my car: {{code}}",
+      "redeemTitle": "Customer's code",
+      "redeemIntro": "Enter the code starting with svc_ the car's owner gave you.",
+      "code": "Code",
+      "redeem": "Add the car"
+    },
+    "remote": {
+      "member": "Organization car: the commands your role allows.",
+      "noKeySlot": "This car's key slots are full, so you cannot send commands. Contact your admin."
+    },
+    "leave": "Leave the organization",
+    "leaveTitle": "Leave the organization?",
+    "leaveText": "You will need a new invite to join again.",
+    "close": "Close the organization",
+    "closeTitle": "Close the organization?",
+    "closeText": "All members leave and the cars are removed. This cannot be undone.",
+    "error": {
+      "network": "Could not reach the server. Try again.",
+      "rate_limited": "Too many tries. Wait a moment and try again.",
+      "not_found": "Not found, or you have no access.",
+      "forbidden": "Your role does not allow this.",
+      "already_member": "You are already in this organization.",
+      "already_in_fleet": "This car is already in a fleet.",
+      "already_in_service": "This car is already at your workshop.",
+      "too_many": "The limit is reached.",
+      "last_owner": "The last owner cannot leave. Close the organization instead.",
+      "device_inactive": "The device is not active.",
+      "duration_too_long": "The duration is too long.",
+      "not_a_fleet": "Only in a fleet.",
+      "not_a_workshop": "Only in a workshop.",
+      "invalid_code": "No code found. Enter the whole code.",
+      "step_up": "Confirmation failed.",
+      "step_up_cancelled": "Confirmation cancelled.",
+      "no_session": "Please sign in again.",
+      "failed": "Something went wrong. Try again."
+    }
   }
 }

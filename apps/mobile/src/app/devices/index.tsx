@@ -85,6 +85,12 @@ export default function DevicesScreen() {
         />
         <Button
           variant="outline"
+          icon="business-outline"
+          title={t("orgs.open")}
+          onPress={() => router.push("/orgs")}
+        />
+        <Button
+          variant="outline"
           icon="refresh"
           title={t("devices.refresh")}
           disabled={list.status === "loading"}

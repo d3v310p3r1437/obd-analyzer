@@ -304,3 +304,138 @@ export const sharedDeviceDetailSchema = sharedDeviceSchema.extend({
     .nullable(),
 });
 export type SharedDeviceDetail = z.infer<typeof sharedDeviceDetailSchema>;
+
+// --- fleets and workshops (docs/specs/access-control.md §6) ------------------------------------------------
+
+export const ORG_KINDS = ["fleet", "workshop"] as const;
+export type OrgKind = (typeof ORG_KINDS)[number];
+export const ORG_ROLES = [
+  "owner",
+  "admin",
+  "fleet_manager",
+  "supervisor",
+  "mechanic",
+  "driver",
+  "viewer",
+] as const;
+export type OrgRole = (typeof ORG_ROLES)[number];
+const orgRole = z.enum(ORG_ROLES);
+const uuidString = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const orgName = z.string().min(1).max(80);
+const deviceIdString = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+export const orgSummarySchema = z.object({
+  orgId: uuidString,
+  kind: z.enum(ORG_KINDS),
+  name: orgName,
+  memberId: uuidString,
+  role: orgRole,
+  createdAt: epochMs,
+});
+export type OrgSummary = z.infer<typeof orgSummarySchema>;
+export const orgSummaryListSchema = z.array(orgSummarySchema).max(100);
+
+export const orgDetailSchema = orgSummarySchema.extend({
+  groups: z.array(z.object({ groupId: uuidString, name: orgName })).max(200),
+  groupIds: z.array(uuidString).max(50),
+  memberCount: z.number().int().min(0),
+  deviceCount: z.number().int().min(0),
+});
+export type OrgDetail = z.infer<typeof orgDetailSchema>;
+
+export const orgMemberSchema = z.object({
+  memberId: uuidString,
+  role: orgRole,
+  groupIds: z.array(uuidString).max(50),
+  label: label,
+  createdAt: epochMs,
+  you: z.boolean(),
+});
+export type OrgMember = z.infer<typeof orgMemberSchema>;
+export const orgMemberListSchema = z.array(orgMemberSchema).max(500);
+
+export const orgInviteSchema = z.object({
+  inviteId: uuidString,
+  role: orgRole,
+  groupIds: z.array(uuidString).max(50),
+  label: label,
+  createdAt: epochMs,
+  expiresAt: epochMs,
+});
+export type OrgInvite = z.infer<typeof orgInviteSchema>;
+export const orgInviteListSchema = z.array(orgInviteSchema).max(500);
+/** The invite as created: the token comes back once and is never stored by the app. */
+export const createdOrgInviteSchema = orgInviteSchema.extend({
+  token: z.string().regex(/^org_[A-Za-z0-9_-]{43}$/),
+});
+export type CreatedOrgInvite = z.infer<typeof createdOrgInviteSchema>;
+
+export const orgGroupSchema = z.object({ groupId: uuidString, name: orgName });
+
+/** One car of an organization as one member may see it; fields the role may not read are absent. */
+export const orgDeviceSchema = z.object({
+  linkId: uuidString,
+  kind: z.enum(["fleet", "service"]),
+  deviceId: deviceIdString,
+  groupId: uuidString.nullable(),
+  vehicle: z
+    .object({ make: z.string().nullable(), model: z.string().nullable(), year: z.number().int().nullable() })
+    .nullable(),
+  status: z.string().regex(/^[a-z_]{1,32}$/),
+  /** The car owner allows its position to be read (LOCATE). */
+  locationConsent: z.boolean(),
+  lastSeenAt: epochMs.nullable(),
+  expiresAt: epochMs.nullable(),
+  commands: z.array(z.string().regex(/^[A-Z_]{1,32}$/)).max(16),
+  keySlot: z.boolean(),
+  engineMemberIds: z.array(uuidString).max(500).optional(),
+  latest: z
+    .object({
+      ts: epochMs,
+      speedKmh: z.number().nullable(),
+      motion: z.boolean().nullable(),
+      ignition: z.boolean().optional(),
+      batteryMv: z.number().optional(),
+      coolantC: z.number().nullable().optional(),
+      dtcs: z.array(z.string().max(16)).max(100).nullable().optional(),
+      latE7: z.number().int().nullable().optional(),
+      lonE7: z.number().int().nullable().optional(),
+    })
+    .nullable(),
+});
+export type OrgDevice = z.infer<typeof orgDeviceSchema>;
+export const orgDeviceListSchema = z.array(orgDeviceSchema).max(1000);
+
+/** A car owner's single-use code for one workshop: the token comes back once. */
+export const createdServiceTokenSchema = z.object({
+  tokenId: uuidString,
+  token: z.string().regex(/^svc_[A-Za-z0-9_-]{43}$/),
+  durationHours: z.number().int().min(1).max(8760),
+  expiresAt: epochMs,
+});
+export type CreatedServiceToken = z.infer<typeof createdServiceTokenSchema>;
+
+export const serviceAccessSchema = z.object({
+  links: z
+    .array(
+      z.object({
+        linkId: uuidString,
+        orgId: uuidString,
+        orgName: orgName,
+        createdAt: epochMs,
+        expiresAt: epochMs.nullable(),
+      }),
+    )
+    .max(50),
+  tokens: z
+    .array(
+      z.object({
+        tokenId: uuidString,
+        durationHours: z.number().int().min(1).max(8760),
+        createdAt: epochMs,
+        expiresAt: epochMs,
+      }),
+    )
+    .max(100),
+});
+export type ServiceAccess = z.infer<typeof serviceAccessSchema>;
