@@ -13,6 +13,8 @@ import {
   useNow,
 } from "../../../components/telematics-ui";
 import { Button, Card, Label, Notice, Screen, type IconName } from "../../../components/ui";
+import { type AccessErrorKey, accessApi, accessErrorOf } from "../../../access";
+import type { SharedDeviceDetail } from "../../../api/schemas";
 import { MapView } from "../../../map/MapView";
 import {
   type CommandAvailability,
@@ -28,7 +30,6 @@ import {
 import { devicesStore, useDevices } from "../../../telematics";
 import { useTheme } from "../../../theme/useTheme";
 
-/** Remote control of one T2 device (P4-05): command buttons, status tracking and the SMS fallback. */
 /** Icon and emphasis per command: actions that open or start the car stand out as "danger". */
 const COMMAND_STYLE: Partial<
   Record<CommandCode, { icon: IconName; variant: "primary" | "secondary" | "danger" }>
@@ -43,10 +44,18 @@ const COMMAND_STYLE: Partial<
   ENGINE_STOP: { icon: "stop-circle-outline", variant: "secondary" },
 };
 
+/**
+ * Remote control of one T2 device (P4-05): command buttons, status tracking and the SMS fallback. With
+ * `?shared=1` the same screen serves a car someone shared with this user (docs/specs/access-control.md):
+ * only the commands the share allows, no SMS fallback (its key is the owner's).
+ */
 export default function RemoteControlScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const theme = useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, shared } = useLocalSearchParams<{ id: string; shared?: string }>();
+  const isShared = shared === "1";
+  const [sharedDetail, setSharedDetail] = useState<SharedDeviceDetail | null>(null);
+  const [sharedError, setSharedError] = useState<AccessErrorKey | null>(null);
   const session = useSession((s) => s.status);
   const detail = useDevices((s) => s.detail);
   const remote = useRemote((s) => s);
@@ -58,13 +67,28 @@ export default function RemoteControlScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!BACKEND_CONFIGURED || session !== "signed_in" || !id) return;
-      if (devicesStore.getState().detail.deviceId !== id) void devicesStore.getState().loadDetail(id);
+      if (isShared) {
+        accessApi
+          .sharedDetail(id)
+          .then((d) => {
+            setSharedDetail(d);
+            setSharedError(null);
+          })
+          .catch((err: unknown) => setSharedError(accessErrorOf(err)));
+      } else if (devicesStore.getState().detail.deviceId !== id) {
+        void devicesStore.getState().loadDetail(id);
+      }
       void remoteStore.getState().open(id);
-    }, [id, session]),
+    }, [id, session, isShared]),
   );
 
-  const device = detail.deviceId === id ? detail.device : null;
-  const latest = detail.deviceId === id ? detail.latest : null;
+  const sharedHere = isShared && sharedDetail?.deviceId === id ? sharedDetail : null;
+  const device = isShared ? (sharedHere?.device ?? null) : detail.deviceId === id ? detail.device : null;
+  const latest = isShared ? (sharedHere?.latest ?? null) : detail.deviceId === id ? detail.latest : null;
+  const allowed = useMemo(
+    () => (sharedHere === null ? undefined : new Set(sharedHere.commands as CommandCode[])),
+    [sharedHere],
+  );
   const current = remote.deviceId === id ? remote.current : null;
   const busy = current?.phase === "step_up" || current?.phase === "sending" || current?.phase === "tracking";
 
@@ -81,11 +105,13 @@ export default function RemoteControlScreen() {
             lastRemoteStartAt: remote.lastRemoteStartAt,
             telemetry: latest ? { at: latest.ts, speedKmh: latest.speedKmh, motion: latest.motion } : null,
             now,
+            ...(allowed === undefined ? {} : { allowed }),
           })
         : [],
     [
       device,
       latest,
+      allowed,
       busy,
       remote.stepUp,
       remote.remoteStart,
@@ -214,8 +240,22 @@ export default function RemoteControlScreen() {
         </Card>
       )}
 
+      {sharedHere && (
+        <Notice tone="info">
+          {t("access.shared.asRole", {
+            role: t(`access.role.${sharedHere.role}`),
+            until:
+              sharedHere.expiresAt === null
+                ? t("access.noEnd")
+                : t("access.until", { date: new Date(sharedHere.expiresAt).toLocaleString(i18n.language) }),
+          })}
+        </Notice>
+      )}
+
       {!device &&
-        (detail.deviceId === id && detail.status === "error" && detail.error ? (
+        (isShared && sharedError !== null ? (
+          <ErrorCard>{t(`access.error.${sharedError}`)}</ErrorCard>
+        ) : !isShared && detail.deviceId === id && detail.status === "error" && detail.error ? (
           <ErrorCard>{t(`devices.error.${detail.error}`)}</ErrorCard>
         ) : (
           <ActivityIndicator color={theme.colors.primary} />
@@ -255,12 +295,17 @@ export default function RemoteControlScreen() {
         </Card>
       )}
 
-      {Platform.OS === "web" && (
+      {isShared && (
+        <Notice tone="info" title={t("remote.sms.title")}>
+          {t("access.shared.smsOwnerOnly")}
+        </Notice>
+      )}
+      {!isShared && Platform.OS === "web" && (
         <Notice tone="info" title={t("remote.sms.title")}>
           {t("remote.sms.webOnly")}
         </Notice>
       )}
-      {sms && Platform.OS !== "web" && (
+      {!isShared && sms && Platform.OS !== "web" && (
         <Card>
           <Label variant="heading">{t("remote.sms.title")}</Label>
           <Label variant="caption" muted>

@@ -13,7 +13,12 @@ import {
 } from "@nestjs/common";
 import type { Diagnosis } from "@obda/diag-ai";
 import type { DtcLookup } from "@obda/dtc-kb";
-import type { DeviceAccessView, InviteView, SharedDeviceView } from "../access/access-service.js";
+import type {
+  DeviceAccessView,
+  InviteView,
+  SharedDeviceDetailView,
+  SharedDeviceView,
+} from "../access/access-service.js";
 import type { AlertView } from "../alerts/alert-service.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
 import type { CommandPage, CommandView } from "../commands/command-service.js";
@@ -402,6 +407,11 @@ export class AccessController {
   @Get("shared")
   shared(@Req() req: HttpRequestLike): Promise<SharedDeviceView[]> {
     return this.api.listSharedDevices(authOf(req));
+  }
+
+  @Get("shared/:id")
+  sharedDevice(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<SharedDeviceDetailView> {
+    return this.api.getSharedDevice(authOf(req), id);
   }
 
   @Post("accept")

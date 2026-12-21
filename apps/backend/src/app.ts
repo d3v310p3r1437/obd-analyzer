@@ -195,6 +195,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     store: repos.access,
     audit: repos.accessAudit,
     devices: repos.devices,
+    telemetry: repos.telemetry,
     records: store,
     limiter: repos.rateLimiter,
     keys,

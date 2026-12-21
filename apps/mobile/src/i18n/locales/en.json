@@ -1134,10 +1134,12 @@
       "open": "Cars shared with me",
       "empty": "No cars are shared with you.",
       "commands": "Available commands: {{list}}",
-      "remoteLater": "Remote control of shared cars comes in the next update.",
       "leave": "Leave this share",
       "leaveTitle": "Leave this share?",
-      "leaveText": "To use it again you need a new invite from the owner."
+      "leaveText": "To use it again you need a new invite from the owner.",
+      "control": "Remote control",
+      "asRole": "Shared with you as {{role}} · {{until}}",
+      "smsOwnerOnly": "The SMS fallback works only for the car's owner."
     },
     "error": {
       "network": "Could not reach the server. Try again.",

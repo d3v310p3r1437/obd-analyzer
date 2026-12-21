@@ -236,6 +236,46 @@ describe("sharing a car (family model)", () => {
     expect(await errorCode(s.app.api.getDevice(bat, DEVICE))).toBe("404 not_found");
   });
 
+  it("gives the person a share is for the device state their remote screen needs, and nobody else", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const grantId = await share(s, bat, { role: "viewer" });
+    const device = await s.app.repos.devices.get(DEVICE);
+    const bindingId = device?.binding?.id ?? "";
+    await s.app.repos.telemetry.append({
+      deviceId: DEVICE,
+      bindingId,
+      ts: s.app.clock.now(),
+      receivedAt: s.app.clock.now(),
+      powerState: "DRIVING",
+      batteryMv: 12600,
+      ignition: true,
+      latE7: 479_000_000,
+      lonE7: 1_069_000_000,
+      speedKmh: 42,
+      dtcs: null,
+      motion: true,
+      coolantC: 90,
+    });
+    const detail = await s.app.api.getSharedDevice(bat, DEVICE);
+    expect(detail).toMatchObject({
+      grantId,
+      role: "viewer",
+      device: { status: "active", locationConsent: true },
+      latest: { ts: s.app.clock.now(), speedKmh: 42, motion: true },
+    });
+    expect(new Set(detail.commands)).toEqual(new Set(["STATUS", "LOCATE"]));
+    // Only what the buttons need: no position, battery or fault codes.
+    expect(JSON.stringify(detail)).not.toContain("479000000");
+    expect(Object.keys(detail.latest ?? {}).sort()).toEqual(["motion", "speedKmh", "ts"]);
+
+    expect(await errorCode(s.app.api.getSharedDevice(s.owner, DEVICE))).toBe("404 not_found");
+    expect(await errorCode(s.app.api.getSharedDevice(await s.other(), DEVICE))).toBe("404 not_found");
+    expect(await errorCode(s.app.api.getSharedDevice(bat, "bad id!"))).toBe("400 invalid_id");
+    await s.app.api.endAccessGrant(s.owner, DEVICE, grantId);
+    expect(await errorCode(s.app.api.getSharedDevice(bat, DEVICE))).toBe("404 not_found");
+  });
+
   it("engine start for a driver only when the owner turned it on; never for guests or viewers", async () => {
     const s = await setup();
     const dorj = await s.other();

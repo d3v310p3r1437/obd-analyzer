@@ -1,4 +1,4 @@
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
@@ -6,7 +6,7 @@ import { type AccessErrorKey, accessApi, accessErrorOf } from "../../access";
 import type { SharedDevice } from "../../api/schemas";
 import { BACKEND_CONFIGURED, useSession } from "../../auth";
 import { ErrorCard, NotConfiguredCard, SignInCard } from "../../components/telematics-ui";
-import { Button, Card, Label, Notice, Screen } from "../../components/ui";
+import { Button, Card, Label, Screen } from "../../components/ui";
 import { confirmAction } from "../../platform/confirm";
 import { useTheme } from "../../theme/useTheme";
 
@@ -93,6 +93,13 @@ export default function SharedDevicesScreen() {
             })}
           </Label>
           <Button
+            icon="key-outline"
+            title={t("access.shared.control")}
+            onPress={() =>
+              router.push({ pathname: "/devices/remote/[id]", params: { id: d.deviceId, shared: "1" } })
+            }
+          />
+          <Button
             variant="outline"
             title={t("access.shared.leave")}
             disabled={busy}
@@ -100,7 +107,6 @@ export default function SharedDevicesScreen() {
           />
         </Card>
       ))}
-      {items !== null && items.length > 0 && <Notice tone="info">{t("access.shared.remoteLater")}</Notice>}
     </Screen>
   );
 }
