@@ -51,7 +51,7 @@ export function isApiError(err: unknown, code?: ApiErrorCode): err is ApiError {
 
 // --- transport -----------------------------------------------------------------------------------------
 
-export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface HttpResponse {
   ok: boolean;

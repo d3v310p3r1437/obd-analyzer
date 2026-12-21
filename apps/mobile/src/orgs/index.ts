@@ -8,16 +8,20 @@ import type { OrgFlowDeps } from "./org-flow";
 
 export {
   type OrgErrorKey,
+  ENGINE_ROLES,
   SERVICE_DURATIONS,
   addCar,
   assignableGroups,
   carTitle,
+  engineCandidates,
   invitableRoles,
   inviteMember,
   makeServiceCode,
   managesOrg,
+  memberChange,
   orgErrorOf,
   parseCode,
+  setEngine,
 } from "./org-flow";
 
 export const orgsApi = createOrgsApi(apiClient);

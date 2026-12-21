@@ -111,6 +111,38 @@ export function managesOrg(role: OrgRole): boolean {
   return role === "owner" || role === "admin";
 }
 
+/** Roles that can be given remote engine start on a car (server: the matrix's `remote.engine`). */
+export const ENGINE_ROLES: readonly OrgRole[] = ["fleet_manager", "driver"];
+
+/**
+ * Members the car's owner can give engine start on one fleet car: fleet managers and drivers whose groups
+ * hold the car (only they have a key on it), minus the owner themselves.
+ */
+export function engineCandidates<
+  T extends { memberId: string; role: OrgRole; groupIds: string[]; you: boolean },
+>(members: readonly T[], carGroupId: string | null): T[] {
+  if (carGroupId === null) return [];
+  return members.filter((m) => !m.you && ENGINE_ROLES.includes(m.role) && m.groupIds.includes(carGroupId));
+}
+
+/**
+ * The change to send for a member being edited: only what differs, so a role or group list edited by someone
+ * else meanwhile is not overwritten; null when nothing changed.
+ */
+export function memberChange(
+  current: { role: OrgRole; groupIds: readonly string[] },
+  edited: { role: OrgRole; groupIds: readonly string[] },
+): { role?: OrgRole; groupIds?: string[] } | null {
+  const groups = [...new Set(edited.groupIds)];
+  const sameGroups =
+    groups.length === current.groupIds.length && groups.every((g) => current.groupIds.includes(g));
+  const change = {
+    ...(edited.role !== current.role ? { role: edited.role } : {}),
+    ...(sameGroups ? {} : { groupIds: groups }),
+  };
+  return Object.keys(change).length === 0 ? null : change;
+}
+
 /** Fleet managers pick only among their own groups; owners and admins among all. */
 export function assignableGroups<T extends { groupId: string }>(
   groups: readonly T[],
@@ -174,7 +206,7 @@ async function guarded<T>(
 }
 
 export type OrgFlowDeps = GateDeps & {
-  api: Pick<OrgsApi, "createInvite" | "addDevice" | "createServiceToken">;
+  api: Pick<OrgsApi, "createInvite" | "addDevice" | "createServiceToken" | "setEngine">;
 };
 
 /** Invites a member after the phone's gate (step-up `share:<orgId>`). */
@@ -214,5 +246,22 @@ export function makeServiceCode(
 ): Promise<Result<CreatedServiceToken>> {
   return guarded(deps, deviceId, prompt, (o) =>
     deps.api.createServiceToken(deviceId, { durationHours: hours }, o),
+  );
+}
+
+/**
+ * The car's owner turns remote engine start on or off for one member on one car, after the phone's gate
+ * (step-up `share:<deviceId>`). Turning it off needs the gate too: it is a change to who controls the car.
+ */
+export function setEngine(
+  deps: OrgFlowDeps,
+  orgId: string,
+  deviceId: string,
+  memberId: string,
+  allowed: boolean,
+  prompt: { message: string; cancelLabel: string },
+): Promise<Result<OrgDevice>> {
+  return guarded(deps, deviceId, prompt, (o) =>
+    deps.api.setEngine(orgId, deviceId, { memberId, allowed }, o),
   );
 }
