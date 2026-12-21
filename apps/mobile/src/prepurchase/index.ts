@@ -1,10 +1,9 @@
 import { DiagnosticSession, runPrePurchaseCheck } from "@obda/core";
-import { printToFileAsync } from "expo-print";
-import { isAvailableAsync, shareAsync } from "expo-sharing";
 import { useStore } from "zustand";
 import { connectionStore } from "../connection";
 import { dtcKb } from "../dtc";
 import { i18n } from "../i18n";
+import { htmlToPdf, sharePdf } from "../platform/files";
 import type { Translate } from "../report/render-html";
 import { garageStore } from "../store/garage";
 import { createPrePurchaseStore, type PrePurchaseState } from "./prepurchase-store";
@@ -32,19 +31,8 @@ export const prePurchaseStore = createPrePurchaseStore({
   },
   t: () => ((key, options) => i18n.t(key, options)) as Translate,
   getLanguage: () => i18n.language,
-  async print(html) {
-    const { uri } = await printToFileAsync({ html });
-    return uri;
-  },
-  async share(uri) {
-    if (await isAvailableAsync()) {
-      await shareAsync(uri, {
-        mimeType: "application/pdf",
-        UTI: "com.adobe.pdf",
-        dialogTitle: i18n.t("prepurchase.reportTitle"),
-      });
-    }
-  },
+  print: (html) => htmlToPdf(html),
+  share: (uri) => sharePdf(uri, i18n.t("prepurchase.reportTitle")),
 });
 
 // The result belongs to the connected vehicle: forget it when the adapter disconnects.

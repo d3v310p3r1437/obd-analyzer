@@ -11,6 +11,7 @@ export default tseslint.config(
       "tools/simulator/**",
       "**/.expo/**",
       "**/.expo-export/**",
+      "**/dist-web/**",
       "**/expo-env.d.ts",
     ],
   },
@@ -43,6 +44,23 @@ export default tseslint.config(
     },
     rules: {
       "@typescript-eslint/no-require-imports": "off",
+    },
+  },
+  {
+    // Plain browser scripts of the web/PWA build (service worker and its registration).
+    files: ["apps/mobile/public/**/*.js"],
+    languageOptions: {
+      sourceType: "script",
+      globals: {
+        self: "readonly",
+        caches: "readonly",
+        fetch: "readonly",
+        Response: "readonly",
+        URL: "readonly",
+        navigator: "readonly",
+        window: "readonly",
+        location: "readonly",
+      },
     },
   },
   {

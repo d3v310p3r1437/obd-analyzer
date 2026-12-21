@@ -5,11 +5,13 @@ import { I18nextProvider } from "react-i18next";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { sessionStore } from "../auth";
 import { i18n, initI18n } from "../i18n";
-import { settingsStore, useSettings } from "../store/settings";
+import { hasSavedSettings, settingsStore, useSettings } from "../store/settings";
 import { useTheme } from "../theme/useTheme";
 
-// Initialise once with the device language and mirror it into settings.
-settingsStore.getState().setLanguage(initI18n().language === "en" ? "en" : "mn");
+// Initialise once with the device language and mirror it into settings, unless the user's saved
+// preferences (web) already hold a language.
+const deviceLanguage = initI18n().language === "en" ? "en" : "mn";
+if (!hasSavedSettings()) settingsStore.getState().setLanguage(deviceLanguage);
 // Restore a saved sign-in (secure store); also installs the session as the AI screen's token provider.
 void sessionStore.getState().init();
 

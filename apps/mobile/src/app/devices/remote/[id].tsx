@@ -1,7 +1,8 @@
 import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Alert, View } from "react-native";
+import { confirmAction } from "../../../platform/confirm";
+import { ActivityIndicator, View } from "react-native";
 import { BACKEND_CONFIGURED, maskPhone, useSession } from "../../../auth";
 import {
   ErrorCard,
@@ -111,19 +112,19 @@ export default function RemoteControlScreen() {
       void remoteStore.getState().send(b.code, { prompt: prompt(b.code) });
       return;
     }
-    Alert.alert(t(`remote.confirm.title.${b.code}`), t(`remote.confirm.text.${b.code}`), [
-      { text: t("remote.confirm.cancel"), style: "cancel" },
-      {
-        text: t(`remote.confirm.button.${b.code}`),
-        style: "destructive",
-        onPress: () =>
-          void remoteStore.getState().send(b.code, {
-            // The button itself is the user's garage acknowledgement (SECURITY.md §2 proposal 4).
-            ...(b.code === "ENGINE_START" ? { garageAck: true } : {}),
-            prompt: prompt(b.code),
-          }),
-      },
-    ]);
+    confirmAction({
+      title: t(`remote.confirm.title.${b.code}`),
+      message: t(`remote.confirm.text.${b.code}`),
+      cancelLabel: t("remote.confirm.cancel"),
+      confirmLabel: t(`remote.confirm.button.${b.code}`),
+      destructive: true,
+      onConfirm: () =>
+        void remoteStore.getState().send(b.code, {
+          // The button itself is the user's garage acknowledgement (SECURITY.md §2 proposal 4).
+          ...(b.code === "ENGINE_START" ? { garageAck: true } : {}),
+          prompt: prompt(b.code),
+        }),
+    });
   };
 
   const sms = remote.deviceId === id ? remote.sms : null;

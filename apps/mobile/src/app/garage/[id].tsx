@@ -1,7 +1,8 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Switch, View } from "react-native";
+import { confirmAction } from "../../platform/confirm";
+import { Switch, View } from "react-native";
 import { BACKEND_CONFIGURED } from "../../auth";
 import { Field } from "../../components/telematics-ui";
 import { Button, Card, Label, Screen } from "../../components/ui";
@@ -42,17 +43,17 @@ export default function VehicleScreen() {
       : "garage.vehicle.synced";
 
   const confirmRemove = () =>
-    Alert.alert(t("garage.vehicle.removeTitle"), t("garage.vehicle.removeText"), [
-      { text: t("devices.cancel"), style: "cancel" },
-      {
-        text: t("garage.vehicle.removeConfirm"),
-        style: "destructive",
-        onPress: () => {
-          garageStore.getState().removeVehicle(id);
-          router.back();
-        },
+    confirmAction({
+      title: t("garage.vehicle.removeTitle"),
+      message: t("garage.vehicle.removeText"),
+      cancelLabel: t("devices.cancel"),
+      confirmLabel: t("garage.vehicle.removeConfirm"),
+      destructive: true,
+      onConfirm: () => {
+        garageStore.getState().removeVehicle(id);
+        router.back();
       },
-    ]);
+    });
 
   return (
     <Screen>

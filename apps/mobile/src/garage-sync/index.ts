@@ -5,10 +5,9 @@
 import { useStore } from "zustand";
 import { BACKEND_CONFIGURED, apiClient, sessionStore } from "../auth";
 import { createSyncApi } from "../api/endpoints";
-import { database } from "../store/database";
 import { garageStore } from "../store/garage";
 import { type GarageSyncState, createGarageSync } from "./garage-sync";
-import { createSqliteSyncStorage } from "./sqlite-storage";
+import { garageStorage } from "./platform-storage";
 
 export type { GarageSyncState, SyncStatus } from "./garage-sync";
 export type { SyncNotice, SyncNoticeCode } from "./model";
@@ -20,7 +19,7 @@ export const SYNC_DEBOUNCE_MS = 3_000;
 export const garageSync = createGarageSync({
   api: createSyncApi(apiClient),
   garage: garageStore,
-  storage: createSqliteSyncStorage(database),
+  storage: garageStorage,
   userId: () => {
     const s = sessionStore.getState();
     return BACKEND_CONFIGURED && s.status === "signed_in" ? s.userId : null;

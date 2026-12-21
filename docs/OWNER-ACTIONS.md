@@ -241,6 +241,19 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - [ ] **Текстийн хяналт** — `auth.*`, `devices.*`, `map.*` (`apps/mobile/src/i18n/locales/`); байршлын зөвшөөрлийн текст
     ("90 хоног хадгална") нууцлалын бодлоготой тааруулах.
 
+- [ ] **Вэб хувилбар ба PWA-ийн шийдвэрүүд** — код бэлэн (`apps/mobile/*.web.ts(x)`, `apps/mobile/public/`, README "Вэб ба PWA"):
+  - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `auth/secure-token-storage.web.ts` (refresh token sessionStorage-д; XSS
+    гарвал уншигдана — backend httpOnly cookie-д шилжүүлэх эсэх), `remote/webauthn-step-up.ts` (вэб дээрх баталгаа: platform
+    authenticator, `userVerification: "required"`, UV flag шалгана; утасны биометр шиг локал хаалга — сервер өөрөө шалгах ёстой),
+    `remote/sms-stores.web.ts` (вэб дээр K_user хадгалахгүй, SMS нөөц байхгүй), `public/index.html` CSP, `public/sw.js`
+    (API хариуг cache хийхгүй).
+  - [ ] **Hosting ба домэйн** — HTTPS статик hosting, SPA fallback. API-тай нэг origin (reverse proxy) эсвэл backend-д CORS
+    allowlist нэмэх (одоо CORS байхгүй). Вэб build-ийн `EXPO_PUBLIC_API_URL`.
+  - [ ] **iPhone дээрх оношлогоо** — Safari Web Bluetooth дэмжихгүй. iPhone хэрэглэгчид оношлогоонд native апп (App Store)
+    ашиглана; вэб дээр энэ тухай тайлбар харуулна.
+  - [ ] **Брэнд icon** — PWA-д зориулж түр icon (`assets/brand/icon.svg`: хэмжүүр + шалгах тэмдэг) зурсан. Батлах эсвэл
+    дизайнераар солих; native `icon.png`/splash одоо Expo-гийн загвар хэвээр.
+
 - [ ] **Апп-ын алсын удирдлага (P4-05)-ийн шийдвэрүүд** — код бэлэн; анхдагчаар SMS түлхүүр (K_user) байхгүй тул SMS нөөц
   "тохируулаагүй" гэж харуулна, сервер рүү команд зөвхөн нэвтэрсэн, backend тохируулсан үед явна:
   - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `apps/mobile/src/remote/step-up.ts` ба `step-up-expo.ts` (биометр эсвэл

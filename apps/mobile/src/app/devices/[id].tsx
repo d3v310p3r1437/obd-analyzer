@@ -1,7 +1,8 @@
 import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Alert, Switch, View } from "react-native";
+import { confirmAction } from "../../platform/confirm";
+import { ActivityIndicator, Switch, View } from "react-native";
 import { BACKEND_CONFIGURED, useSession } from "../../auth";
 import { ErrorCard, NotConfiguredCard, SignInCard, useAgeText, useNow } from "../../components/telematics-ui";
 import { Button, Card, Label, Screen } from "../../components/ui";
@@ -70,31 +71,31 @@ export default function DeviceDetailScreen() {
       void devicesStore.getState().setLocationConsent(id, true);
       return;
     }
-    Alert.alert(t("devices.consentWithdrawTitle"), t("devices.consentWithdrawText"), [
-      { text: t("devices.cancel"), style: "cancel" },
-      {
-        text: t("devices.consentWithdrawConfirm"),
-        style: "destructive",
-        onPress: () => void devicesStore.getState().setLocationConsent(id, false),
-      },
-    ]);
+    confirmAction({
+      title: t("devices.consentWithdrawTitle"),
+      message: t("devices.consentWithdrawText"),
+      cancelLabel: t("devices.cancel"),
+      confirmLabel: t("devices.consentWithdrawConfirm"),
+      destructive: true,
+      onConfirm: () => void devicesStore.getState().setLocationConsent(id, false),
+    });
   };
 
   const confirmUnbind = () => {
-    Alert.alert(t("devices.unbindTitle"), t("devices.unbindText"), [
-      { text: t("devices.cancel"), style: "cancel" },
-      {
-        text: t("devices.unbindConfirm"),
-        style: "destructive",
-        onPress: () =>
-          void devicesStore
-            .getState()
-            .unbind(id)
-            .then((ok) => {
-              if (ok) router.back();
-            }),
-      },
-    ]);
+    confirmAction({
+      title: t("devices.unbindTitle"),
+      message: t("devices.unbindText"),
+      cancelLabel: t("devices.cancel"),
+      confirmLabel: t("devices.unbindConfirm"),
+      destructive: true,
+      onConfirm: () =>
+        void devicesStore
+          .getState()
+          .unbind(id)
+          .then((ok) => {
+            if (ok) router.back();
+          }),
+    });
   };
 
   const tel = view.telemetry;
