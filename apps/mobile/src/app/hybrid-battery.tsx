@@ -1,9 +1,8 @@
 import { HYBRID_DEMO_READINGS, analyzeHybridBattery, type HybridDemoId } from "@obda/core";
-import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
-import { Button, Card, Label, Screen, Segmented } from "../components/ui";
+import { Card, Label, Screen, Segmented } from "../components/ui";
 import { useConnection } from "../connection";
 import {
   blockBars,
@@ -34,8 +33,7 @@ export default function HybridBatteryScreen() {
   const stats = analysis.stats;
 
   return (
-    <Screen>
-      <Label variant="title">{t("hybrid.title")}</Label>
+    <Screen title={t("hybrid.title")} back="back">
       <Label>{t("hybrid.intro")}</Label>
 
       <Card>
@@ -172,8 +170,6 @@ export default function HybridBatteryScreen() {
           {t("hybrid.disclaimer")}
         </Label>
       </Card>
-
-      <Button title={t("connect.done")} onPress={() => router.back()} />
     </Screen>
   );
 }

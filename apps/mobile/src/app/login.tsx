@@ -1,4 +1,4 @@
-import { Stack, router } from "expo-router";
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
@@ -30,11 +30,9 @@ export default function LoginScreen() {
     if (status === "signed_in") router.back();
   }, [status]);
 
-  const header = <Stack.Screen options={{ headerShown: true, title: t("auth.title") }} />;
   if (!BACKEND_CONFIGURED) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("auth.title")} back="close">
         <NotConfiguredCard />
         <Button title={t("connect.done")} onPress={() => router.back()} />
       </Screen>
@@ -51,9 +49,7 @@ export default function LoginScreen() {
         : t(`auth.error.${login.error}`);
 
   return (
-    <Screen>
-      {header}
-      <Label variant="title">{t("auth.title")}</Label>
+    <Screen title={t("auth.title")} back="close">
       {expired && <Label muted>{t("auth.expired")}</Label>}
 
       {login.step === "phone" ? (

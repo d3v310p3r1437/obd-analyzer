@@ -1,8 +1,8 @@
-import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { confirmAction } from "../../../platform/confirm";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { BACKEND_CONFIGURED, maskPhone, useSession } from "../../../auth";
 import {
   ErrorCard,
@@ -12,7 +12,7 @@ import {
   useAgeText,
   useNow,
 } from "../../../components/telematics-ui";
-import { Button, Card, Label, Screen } from "../../../components/ui";
+import { Button, Card, Label, Notice, Screen, type IconName } from "../../../components/ui";
 import { MapView } from "../../../map/MapView";
 import {
   type CommandAvailability,
@@ -29,6 +29,20 @@ import { devicesStore, useDevices } from "../../../telematics";
 import { useTheme } from "../../../theme/useTheme";
 
 /** Remote control of one T2 device (P4-05): command buttons, status tracking and the SMS fallback. */
+/** Icon and emphasis per command: actions that open or start the car stand out as "danger". */
+const COMMAND_STYLE: Partial<
+  Record<CommandCode, { icon: IconName; variant: "primary" | "secondary" | "danger" }>
+> = {
+  STATUS: { icon: "information-circle-outline", variant: "secondary" },
+  LOCATE: { icon: "locate-outline", variant: "secondary" },
+  LOCK: { icon: "lock-closed-outline", variant: "primary" },
+  UNLOCK: { icon: "lock-open-outline", variant: "danger" },
+  MIRROR_FOLD: { icon: "contract-outline", variant: "secondary" },
+  MIRROR_UNFOLD: { icon: "expand-outline", variant: "secondary" },
+  ENGINE_START: { icon: "power", variant: "danger" },
+  ENGINE_STOP: { icon: "stop-circle-outline", variant: "secondary" },
+};
+
 export default function RemoteControlScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -82,19 +96,16 @@ export default function RemoteControlScreen() {
   );
   const currentView = current ? describeCurrent(current) : null;
 
-  const header = <Stack.Screen options={{ headerShown: true, title: t("remote.title") }} />;
   if (!BACKEND_CONFIGURED) {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("remote.title")} back="back">
         <NotConfiguredCard />
       </Screen>
     );
   }
   if (session !== "signed_in") {
     return (
-      <Screen>
-        {header}
+      <Screen title={t("remote.title")} back="back">
         <SignInCard text={t("remote.signInNeeded")} />
       </Screen>
     );
@@ -143,9 +154,7 @@ export default function RemoteControlScreen() {
         : theme.colors.severityInfo;
 
   return (
-    <Screen>
-      {header}
-      <Label variant="title">{t("remote.title")}</Label>
+    <Screen title={t("remote.title")} back="back">
       <Label variant="caption" muted>
         {t("remote.intro")}
       </Label>
@@ -180,13 +189,27 @@ export default function RemoteControlScreen() {
             <MapView position={currentView.position} at={current.view?.updatedAt ?? null} />
           )}
           {currentView.canRetry && (
-            <Button title={t("remote.retry")} onPress={() => void remoteStore.getState().retry()} />
+            <Button
+              variant="secondary"
+              icon="refresh"
+              title={t("remote.retry")}
+              onPress={() => void remoteStore.getState().retry()}
+            />
           )}
           {currentView.canRefresh && (
-            <Button title={t("remote.refresh")} onPress={() => void remoteStore.getState().refresh()} />
+            <Button
+              variant="outline"
+              icon="sync"
+              title={t("remote.refresh")}
+              onPress={() => void remoteStore.getState().refresh()}
+            />
           )}
           {currentView.canDismiss && !busy && (
-            <Button title={t("remote.close")} onPress={() => remoteStore.getState().dismiss()} />
+            <Button
+              variant="ghost"
+              title={t("remote.close")}
+              onPress={() => remoteStore.getState().dismiss()}
+            />
           )}
         </Card>
       )}
@@ -205,16 +228,22 @@ export default function RemoteControlScreen() {
             .filter((b) => b.visible)
             .map((b) => (
               <View key={b.code} style={{ gap: theme.spacing.xs }}>
-                <Button title={commandName(b.code)} disabled={!b.enabled} onPress={() => press(b)} />
+                <Button
+                  variant={COMMAND_STYLE[b.code]?.variant ?? "secondary"}
+                  icon={COMMAND_STYLE[b.code]?.icon}
+                  title={commandName(b.code)}
+                  disabled={!b.enabled}
+                  onPress={() => press(b)}
+                />
                 {b.disabledReason && (
                   <Label variant="caption" muted>
                     {t(`remote.disabled.${b.disabledReason}`)}
                   </Label>
                 )}
                 {b.warnings.map((w) => (
-                  <Label key={w} variant="caption">
+                  <Notice key={w} tone="warning">
                     {t(`remote.warning.${w}`)}
-                  </Label>
+                  </Notice>
                 ))}
                 {b.stepUp && b.enabled && (
                   <Label variant="caption" muted>
@@ -226,7 +255,12 @@ export default function RemoteControlScreen() {
         </Card>
       )}
 
-      {sms && (
+      {Platform.OS === "web" && (
+        <Notice tone="info" title={t("remote.sms.title")}>
+          {t("remote.sms.webOnly")}
+        </Notice>
+      )}
+      {sms && Platform.OS !== "web" && (
         <Card>
           <Label variant="heading">{t("remote.sms.title")}</Label>
           <Label variant="caption" muted>

@@ -74,9 +74,15 @@ export function GarageSyncCard() {
         </Label>
       ))}
       {notices.length > 0 && (
-        <Button title={t("garage.sync.dismiss")} onPress={() => garageSync.getState().dismissNotices()} />
+        <Button
+          variant="ghost"
+          title={t("garage.sync.dismiss")}
+          onPress={() => garageSync.getState().dismissNotices()}
+        />
       )}
       <Button
+        variant="secondary"
+        icon="sync"
         title={t("garage.sync.now")}
         disabled={syncing}
         onPress={() => void garageSync.getState().sync()}

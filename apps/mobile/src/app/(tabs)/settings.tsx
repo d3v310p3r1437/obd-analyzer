@@ -1,9 +1,19 @@
 import { router } from "expo-router";
-import { Switch, View } from "react-native";
+import { View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { confirmAction } from "../../platform/confirm";
 import { BACKEND_CONFIGURED, sessionStore, useSession } from "../../auth";
-import { Button, Card, Label, Screen, Segmented } from "../../components/ui";
+import {
+  Button,
+  Card,
+  Icon,
+  Label,
+  Notice,
+  Screen,
+  SectionTitle,
+  Segmented,
+  Toggle,
+} from "../../components/ui";
 import type { Language } from "../../i18n/languages";
 import { useSettings, type ThemePreference } from "../../store/settings";
 import { useTheme } from "../../theme/useTheme";
@@ -32,36 +42,46 @@ export default function SettingsScreen() {
     });
 
   return (
-    <Screen>
-      <Label variant="title">{t("settings.title")}</Label>
+    <Screen title={t("settings.title")}>
+      <SectionTitle>{t("auth.account")}</SectionTitle>
       <Card>
-        <Label variant="heading">{t("auth.account")}</Label>
         {!BACKEND_CONFIGURED ? (
-          <>
-            <Label>{t("server.notConfigured")}</Label>
-            <Label variant="caption" muted>
-              {t("server.notConfiguredText")}
-            </Label>
-          </>
+          <Notice tone="info" title={t("server.notConfigured")}>
+            {__DEV__
+              ? `${t("server.notConfiguredText")}\n${t("server.notConfiguredDev")}`
+              : t("server.notConfiguredText")}
+          </Notice>
         ) : session === "signed_in" ? (
           <>
-            <Label>{t("auth.signedInAs", { phone: phoneMasked ?? "" })}</Label>
-            <Button title={t("auth.signOut")} onPress={confirmSignOut} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.md }}>
+              <Icon name="person-circle-outline" size={32} color={theme.colors.primary} />
+              <Label style={{ flex: 1 }}>{t("auth.signedInAs", { phone: phoneMasked ?? "" })}</Label>
+            </View>
+            <Button
+              variant="outline"
+              icon="log-out-outline"
+              title={t("auth.signOut")}
+              onPress={confirmSignOut}
+            />
           </>
         ) : (
           <>
             <Label muted>{expired ? t("auth.expired") : t("auth.signedOutHint")}</Label>
             <Button
               title={t("auth.signIn")}
+              icon="log-in-outline"
               disabled={session === "loading"}
               onPress={() => router.push("/login")}
             />
           </>
         )}
       </Card>
+
+      <SectionTitle>{t("settings.appearance")}</SectionTitle>
       <Card>
-        <Label variant="heading">{t("settings.language")}</Label>
+        <Label variant="label">{t("settings.language")}</Label>
         <Segmented<Language>
+          accessibilityLabel={t("settings.language")}
           value={language}
           onChange={setLanguage}
           options={[
@@ -69,10 +89,11 @@ export default function SettingsScreen() {
             { value: "en", label: "English" },
           ]}
         />
-      </Card>
-      <Card>
-        <Label variant="heading">{t("settings.theme")}</Label>
+        <Label variant="label" style={{ marginTop: theme.spacing.sm }}>
+          {t("settings.theme")}
+        </Label>
         <Segmented<ThemePreference>
+          accessibilityLabel={t("settings.theme")}
           value={themePref}
           onChange={setTheme}
           options={[
@@ -82,23 +103,15 @@ export default function SettingsScreen() {
           ]}
         />
       </Card>
+
+      <SectionTitle>{t("settings.advanced")}</SectionTitle>
       <Card>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: theme.spacing.md,
-          }}
-        >
-          <View style={{ flex: 1 }}>
-            <Label variant="heading">{t("settings.engineerMode")}</Label>
-            <Label variant="caption" muted>
-              {t("settings.engineerModeHint")}
-            </Label>
-          </View>
-          <Switch value={engineerMode} onValueChange={setEngineerMode} />
-        </View>
+        <Toggle
+          label={t("settings.engineerMode")}
+          hint={t("settings.engineerModeHint")}
+          value={engineerMode}
+          onValueChange={setEngineerMode}
+        />
       </Card>
     </Screen>
   );

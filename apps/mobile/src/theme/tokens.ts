@@ -11,6 +11,17 @@ const palette = {
     textMuted: "#4B5563",
     primary: "#1D4ED8",
     onPrimary: "#FFFFFF",
+    /** Tonal fill for secondary actions and selected chips; text on it uses `primary`. */
+    primarySoft: "#E0E9FF",
+    /** Keyboard focus ring (web). */
+    focus: "#2563EB",
+    danger: "#B91C1C",
+    dangerSoft: "#FDECEC",
+    warning: "#92400E",
+    warningSoft: "#FEF3C7",
+    success: "#166534",
+    successSoft: "#DCFCE7",
+    infoSoft: "#E8F0FE",
     // DTC severity 0..3
     severityInfo: "#2563EB",
     severityLow: "#15803D",
@@ -28,6 +39,15 @@ const palette = {
     textMuted: "#B6BFCA",
     primary: "#60A5FA",
     onPrimary: "#0B0F14",
+    primarySoft: "#1A2A44",
+    focus: "#93C5FD",
+    danger: "#F87171",
+    dangerSoft: "#3A1A1C",
+    warning: "#FBBF24",
+    warningSoft: "#36290F",
+    success: "#4ADE80",
+    successSoft: "#12301F",
+    infoSoft: "#16243A",
     severityInfo: "#60A5FA",
     severityLow: "#4ADE80",
     severityMedium: "#FBBF24",
@@ -41,13 +61,19 @@ export type ColorToken = keyof (typeof palette)["light"];
 export const colors: Record<ColorScheme, Record<ColorToken, string>> = palette;
 
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
-export const radius = { sm: 6, md: 10, lg: 16 } as const;
+export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
 export const typography = {
-  title: { fontSize: 22, fontWeight: "700" },
-  heading: { fontSize: 18, fontWeight: "600" },
-  body: { fontSize: 16, fontWeight: "400" },
-  caption: { fontSize: 13, fontWeight: "400" },
+  /** Screen title (one per screen). */
+  title: { fontSize: 28, fontWeight: "700", lineHeight: 34, letterSpacing: -0.3 },
+  heading: { fontSize: 18, fontWeight: "600", lineHeight: 24 },
+  body: { fontSize: 16, fontWeight: "400", lineHeight: 22 },
+  /** Buttons, row titles, section labels. */
+  label: { fontSize: 15, fontWeight: "600", lineHeight: 20 },
+  caption: { fontSize: 13, fontWeight: "400", lineHeight: 18 },
 } as const;
+
+/** Content column on wide screens (tablet, desktop web): readable line length. */
+export const layout = { maxContentWidth: 720, wideBreakpoint: 900, minTouch: 44 } as const;
 
 const SEVERITY: ColorToken[] = ["severityInfo", "severityLow", "severityMedium", "severityCritical"];
 

@@ -1,8 +1,8 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Switch, View } from "react-native";
-import { Button, Card, Label, Screen } from "../components/ui";
+import { ActivityIndicator, View } from "react-native";
+import { Button, Card, Icon, Label, Notice, Screen, Toggle } from "../components/ui";
 import { LIVE_WRITES_ENABLED } from "../config";
 import { useConnection } from "../connection";
 import { dtcStore, useDtcs } from "../dtc";
@@ -30,19 +30,22 @@ export default function ClearDtcsScreen() {
 
   if (status === "clearing") {
     return (
-      <Screen>
-        <ActivityIndicator color={theme.colors.primary} />
-        <Label muted>{t("clear.clearing")}</Label>
+      <Screen title={t("clear.title")}>
+        <Card>
+          <ActivityIndicator color={theme.colors.primary} />
+          <Label muted style={{ textAlign: "center" }}>
+            {t("clear.clearing")}
+          </Label>
+        </Card>
       </Screen>
     );
   }
 
   if (status === "done") {
     return (
-      <Screen>
-        <Label variant="title">{t("clear.title")}</Label>
+      <Screen title={t("clear.title")} back="close">
+        <Notice tone="success">{t("clear.done")}</Notice>
         <Card>
-          <Label>{t("clear.done")}</Label>
           {results.map((r) => (
             <Label key={r.ecu} variant="caption" muted>
               {r.ecu}:{" "}
@@ -58,43 +61,30 @@ export default function ClearDtcsScreen() {
   }
 
   return (
-    <Screen>
-      <Label variant="title">{t("clear.title")}</Label>
-      <Label>{t("clear.intro")}</Label>
+    <Screen title={t("clear.title")} subtitle={t("clear.intro")} back="close">
       <Card>
         {(["fault", "readiness", "freezeFrame", "permanent"] as const).map((k) => (
-          <Label key={k}>• {t(`clear.consequences.${k}`)}</Label>
+          <View key={k} style={{ flexDirection: "row", gap: theme.spacing.sm }}>
+            <Icon name="alert-circle-outline" size={18} color={theme.colors.warning} />
+            <Label style={{ flex: 1 }}>{t(`clear.consequences.${k}`)}</Label>
+          </View>
         ))}
       </Card>
-      <Label variant="caption" muted>
-        {t("clear.conditions")}
-      </Label>
+      <Notice tone="info">{t("clear.conditions")}</Notice>
 
-      {!writesAllowed && (
-        <Card>
-          <Label>{t("clear.liveDisabled")}</Label>
-        </Card>
-      )}
-      {status === "refused" && refusal && (
-        <Card>
-          <Label>{t(`clear.refusals.${refusal}`)}</Label>
-        </Card>
-      )}
-      {status === "error" && (
-        <Card>
-          <Label>{t("clear.error")}</Label>
-        </Card>
-      )}
+      {!writesAllowed && <Notice tone="warning">{t("clear.liveDisabled")}</Notice>}
+      {status === "refused" && refusal && <Notice tone="danger">{t(`clear.refusals.${refusal}`)}</Notice>}
+      {status === "error" && <Notice tone="danger">{t("clear.error")}</Notice>}
 
       {step === "explain" ? (
         <>
           <Card>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.md }}>
-              <View style={{ flex: 1 }}>
-                <Label>{t("clear.acknowledge")}</Label>
-              </View>
-              <Switch value={acknowledged} onValueChange={setAcknowledged} disabled={!writesAllowed} />
-            </View>
+            <Toggle
+              label={t("clear.acknowledge")}
+              value={acknowledged}
+              onValueChange={setAcknowledged}
+              disabled={!writesAllowed}
+            />
           </Card>
           <Button
             title={t("clear.next")}
@@ -107,10 +97,12 @@ export default function ClearDtcsScreen() {
           <Label variant="heading">{t("clear.confirmTitle")}</Label>
           <Label>{t("clear.confirmBody")}</Label>
           <Button
+            variant="danger"
+            icon="trash-outline"
             title={t("clear.confirm")}
             onPress={() => void dtcStore.getState().clear({ userConfirmed: acknowledged })}
           />
-          <Button title={t("clear.cancel")} onPress={() => router.back()} />
+          <Button variant="outline" title={t("clear.cancel")} onPress={() => router.back()} />
         </Card>
       )}
     </Screen>

@@ -9,14 +9,22 @@
     "settings": "Settings"
   },
   "onboarding": {
-    "title": "Welcome to OBD Assistant",
-    "body": "Plug a BLE adapter into your car's OBD port and read trouble codes with clear explanations.",
+    "title": "OBD Assistant",
+    "body": "Read your car’s fault codes with clear explanations.",
     "safety": "Do not use the app while driving. Brakes, airbags and high-voltage problems belong with a professional mechanic.",
-    "start": "Get started"
+    "start": "Get started",
+    "point1Title": "Codes, explained",
+    "point1": "When the check-engine light comes on, see the cause, how serious it is and what to check.",
+    "point2Title": "Live data",
+    "point2": "Engine speed, road speed and temperatures on live charts.",
+    "point3Title": "Reports and checks",
+    "point3": "PDF reports and a used-car check before you buy.",
+    "needs": "You need a Bluetooth LE OBD adapter (ELM327 type).",
+    "safetyTitle": "Safety"
   },
   "garage": {
     "title": "My vehicles",
-    "empty": "No vehicles yet. Connecting an adapter adds the car automatically by its VIN.",
+    "empty": "Plug an OBD adapter into your car and connect: the car is added automatically by its VIN.",
     "noVin": "No VIN",
     "unnamed": "Unnamed vehicle",
     "details": "Details",
@@ -57,11 +65,16 @@
       "removeTitle": "Remove this vehicle?",
       "removeText": "It is removed from this phone and, once synced, from your account. Reports and recordings stay.",
       "removeConfirm": "Remove"
-    }
+    },
+    "subtitle": "Your cars and connected devices",
+    "emptyTitle": "Add your first car",
+    "connected": "Connected",
+    "connect": "Connect adapter",
+    "devicesSection": "Devices"
   },
   "diagnostics": {
     "title": "Diagnostics",
-    "notConnected": "No adapter connected.",
+    "notConnected": "Plug the OBD adapter into the car, switch the ignition on and connect. Trouble codes, reports and checks appear here.",
     "connect": "Connect adapter",
     "connected": "Connected",
     "disconnect": "Disconnect",
@@ -70,7 +83,12 @@
     "ecus": "Responding ECUs",
     "vin": "VIN",
     "cloneWarning": "This adapter may be a clone ELM327 — some features may be unreliable.",
-    "roleUnverified": "(typical role, not verified)"
+    "roleUnverified": "(typical role, not verified)",
+    "subtitleConnected": "Connected to the car",
+    "notConnectedTitle": "No adapter connected",
+    "connection": "Connection",
+    "toolsSection": "Checks and reports",
+    "codesSection": "Trouble codes"
   },
   "live": {
     "title": "Live data",
@@ -90,7 +108,10 @@
       "no_selection": "Choose at least one value.",
       "stream_failed": "Live data stopped. Please start again.",
       "load_failed": "Could not read the supported values."
-    }
+    },
+    "subtitle": "Engine values in real time",
+    "notConnectedTitle": "No adapter connected",
+    "values": "Current values"
   },
   "settings": {
     "title": "Settings",
@@ -100,7 +121,10 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "engineerMode": "Mechanic mode",
-    "engineerModeHint": "Advanced tools: multi-graph live data, recording replay, CSV export and QR sharing."
+    "engineerModeHint": "Advanced tools: multi-graph live data, recording replay, CSV export and QR sharing.",
+    "appearance": "Appearance",
+    "advanced": "Advanced",
+    "about": "About"
   },
   "severity": {
     "0": "Info",
@@ -145,7 +169,7 @@
   "dtc": {
     "read": "Read trouble codes",
     "reading": "Reading…",
-    "none": "No trouble codes found.",
+    "none": "The car computers report no stored faults.",
     "readAt": "Read at",
     "kinds": {
       "stored": "Stored",
@@ -190,7 +214,17 @@
       "not_connected": "No adapter connected.",
       "read_failed": "Could not read trouble codes. Please try again."
     },
-    "aiExplain": "AI explanation"
+    "aiExplain": "AI explanation",
+    "reread": "Read again",
+    "noneTitle": "No trouble codes",
+    "summary": "{{count}} codes found",
+    "notRead": "Codes have not been read yet.",
+    "verdict": {
+      "3": "A serious fault is present. Drive as little as possible and see a mechanic.",
+      "2": "A fault needs attention. Have it checked soon.",
+      "1": "Minor fault. It can wait for the next service.",
+      "0": "Informational code. Nothing urgent."
+    }
   },
   "clear": {
     "open": "Clear trouble codes",
@@ -371,7 +405,8 @@
     "errors": {
       "not_connected": "No adapter connected.",
       "failed": "The check could not be completed. Please try again."
-    }
+    },
+    "rowHint": "Before buying a used car (≈1 min)"
   },
   "hybrid": {
     "title": "Hybrid battery",
@@ -436,7 +471,8 @@
       "soc_out_of_range": "State of charge is {{socPercent}}%. Outside 40–80% the block spread can look different from reality.",
       "unverified_profile": "The data comes from an unverified (experimental) profile or demo data."
     },
-    "disclaimer": "This analysis does not replace a mechanic's inspection or a battery load test. Do not open the battery case yourself: the high voltage can kill."
+    "disclaimer": "This analysis does not replace a mechanic's inspection or a battery load test. Do not open the battery case yourself: the high voltage can kill.",
+    "rowHint": "Block voltages and health"
   },
   "engineering": {
     "title": "Mechanic tools",
@@ -571,8 +607,9 @@
     "disclaimer": "This explanation does not replace a mechanic's diagnosis. Talk to a professional mechanic before you repair anything or decide whether to drive."
   },
   "server": {
-    "notConfigured": "Server not configured",
-    "notConfiguredText": "This build has no server address (EXPO_PUBLIC_API_URL), so sign-in and the T2 device section are unavailable. Diagnostics and the AI explanation keep working offline on the phone."
+    "notConfigured": "Online services are off",
+    "notConfiguredText": "Sign-in, SIM devices and remote control work once the app is connected to the server. Diagnostics and code explanations keep working offline.",
+    "notConfiguredDev": "Developers: set EXPO_PUBLIC_API_URL for this build."
   },
   "auth": {
     "title": "Sign in",
@@ -594,7 +631,7 @@
     "signedInAs": "Signed in: {{phone}}",
     "signOutTitle": "Sign out?",
     "signOutText": "The sign-in on this phone is removed. Signing in again needs an SMS code.",
-    "signedOutHint": "Sign in to use T2 devices and the server's AI explanation.",
+    "signedOutHint": "Sign in to use SIM devices and the server's AI explanation.",
     "expired": "Your sign-in expired or was revoked. Please sign in again.",
     "privacy": "Your phone number is used only to sign in; the app shows it masked.",
     "cancel": "Cancel",
@@ -612,10 +649,10 @@
     }
   },
   "devices": {
-    "title": "Devices (T2)",
-    "open": "Devices (T2)",
-    "openHint": "SIM telematics device: location, battery, alerts",
-    "signInNeeded": "Sign in to see your T2 devices.",
+    "title": "SIM devices",
+    "open": "SIM devices",
+    "openHint": "The SIM device installed in your car: location, battery, alerts, remote control",
+    "signInNeeded": "Sign in to see your SIM devices.",
     "empty": "No devices linked yet.",
     "add": "Link a device",
     "refresh": "Refresh",
@@ -760,8 +797,8 @@
     },
     "provision": {
       "title": "Bluetooth setup",
-      "needsHardware": "Needs T2 hardware",
-      "text": "Setting the device up over Bluetooth from nearby (network/APN, GNSS and signal checks) is added once the T2 prototype exists. The protocol proposal is under review.",
+      "needsHardware": "Needs the SIM device hardware",
+      "text": "Setting the device up over Bluetooth from nearby (network/APN, GNSS and signal checks) is added once the SIM device prototype exists. The protocol proposal is under review.",
       "now": "For now, link the device with the ID and code on its label.",
       "back": "Back"
     }
@@ -1035,7 +1072,12 @@
         "rotated": "The device's ownership changed, so the old SMS key was deleted: get a new one."
       },
       "setupKey": "Get SMS key",
-      "setupKeyPrompt": "Get SMS key: confirm"
+      "setupKeyPrompt": "Get SMS key: confirm",
+      "webOnly": "The SMS fallback works only in the phone app: a browser cannot send SMS, and the SMS key is never stored in a browser."
     }
+  },
+  "common": {
+    "back": "Back",
+    "close": "Close"
   }
 }

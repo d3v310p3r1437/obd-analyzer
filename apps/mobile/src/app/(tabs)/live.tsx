@@ -1,10 +1,24 @@
 import { PID_DEFINITIONS } from "@obda/core";
+import { router } from "expo-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, Switch, View } from "react-native";
+import { View } from "react-native";
 import { EngineeringLinks, EngineeringLive } from "../../components/EngineeringLive";
 import { LineChart } from "../../components/LineChart";
-import { Button, Card, Label, Screen, Segmented } from "../../components/ui";
+import {
+  Button,
+  Card,
+  Chip,
+  Icon,
+  Label,
+  Notice,
+  Screen,
+  SectionTitle,
+  Segmented,
+  StatGrid,
+  StatTile,
+  Toggle,
+} from "../../components/ui";
 import { useConnection } from "../../connection";
 import { localized } from "../../dtc/dtc-store";
 import { HZ_OPTIONS, MAX_SELECTED, type Hz } from "../../live/live-store";
@@ -42,10 +56,16 @@ export default function LiveScreen() {
 
   if (!connected) {
     return (
-      <Screen>
-        <Label variant="title">{t("live.title")}</Label>
+      <Screen title={t("live.title")} subtitle={t("live.subtitle")}>
         <Card>
+          <View style={{ flexDirection: "row", gap: theme.spacing.md, alignItems: "center" }}>
+            <Icon name="speedometer-outline" size={28} color={theme.colors.textMuted} />
+            <Label variant="heading" style={{ flex: 1 }}>
+              {t("live.notConnectedTitle")}
+            </Label>
+          </View>
           <Label muted>{t("live.notConnected")}</Label>
+          <Button title={t("diagnostics.connect")} icon="bluetooth" onPress={() => router.push("/connect")} />
         </Card>
         {engineerMode && <EngineeringLinks />}
       </Screen>
@@ -56,41 +76,26 @@ export default function LiveScreen() {
   const charts = Object.entries(series).slice(0, MAX_CHARTS);
 
   return (
-    <Screen>
-      <Label variant="title">{t("live.title")}</Label>
-      <Card>
-        <Label variant="caption">{t("live.drivingWarning")}</Label>
-      </Card>
+    <Screen title={t("live.title")} subtitle={t("live.subtitle")}>
+      <Notice tone="warning">{t("live.drivingWarning")}</Notice>
 
       {!streaming && (
         <Card>
-          <Label variant="heading">{t("live.selectPids", { max: MAX_SELECTED })}</Label>
+          <Label variant="label">{t("live.selectPids", { max: MAX_SELECTED })}</Label>
           {status === "loading" && <Label muted>{t("live.loading")}</Label>}
           {supported?.length === 0 && <Label muted>{t("live.noSupported")}</Label>}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.sm }}>
-            {(supported ?? []).map((pid) => {
-              const on = selected.includes(pid);
-              return (
-                <Pressable
-                  key={pid}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  onPress={() => store.toggle(pid)}
-                  style={{
-                    paddingVertical: theme.spacing.xs,
-                    paddingHorizontal: theme.spacing.sm,
-                    borderRadius: theme.radius.sm,
-                    borderWidth: 1,
-                    borderColor: on ? theme.colors.primary : theme.colors.border,
-                    backgroundColor: on ? theme.colors.primary : theme.colors.surface,
-                  }}
-                >
-                  <Label variant="caption">{pidName(pid, i18n.language)}</Label>
-                </Pressable>
-              );
-            })}
+            {(supported ?? []).map((pid) => (
+              <Chip
+                key={pid}
+                label={pidName(pid, i18n.language)}
+                selected={selected.includes(pid)}
+                disabled={!selected.includes(pid) && selected.length >= MAX_SELECTED}
+                onPress={() => store.toggle(pid)}
+              />
+            ))}
           </View>
-          <Label variant="heading">{t("live.hz")}</Label>
+          <Label variant="label">{t("live.hz")}</Label>
           <Segmented<string>
             value={String(hz)}
             onChange={(v) => store.setHz(Number(v) as Hz)}
@@ -99,9 +104,11 @@ export default function LiveScreen() {
         </Card>
       )}
 
-      {error && <Label muted>{t(`live.errors.${error}`)}</Label>}
+      {error && <Notice tone="danger">{t(`live.errors.${error}`)}</Notice>}
       <Button
         title={streaming ? t("live.stop") : t("live.start")}
+        variant={streaming ? "danger" : "primary"}
+        icon={streaming ? "stop" : "play"}
         disabled={!streaming && selected.length === 0}
         onPress={() => void (streaming ? store.stop() : store.start())}
       />
@@ -113,30 +120,27 @@ export default function LiveScreen() {
               {t("live.effectiveHz", { hz: Math.round(effective * 10) / 10 })}
             </Label>
           )}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.md }}>
-            <View style={{ flex: 1 }}>
-              <Label>
-                {recordingId !== null ? t("live.recording", { count: recordedCount }) : t("live.record")}
-              </Label>
-            </View>
-            <Switch
-              value={recordingId !== null}
-              onValueChange={(on) => void (on ? store.startRecording() : store.stopRecording())}
-            />
-          </View>
+          <Toggle
+            label={recordingId !== null ? t("live.recording", { count: recordedCount }) : t("live.record")}
+            value={recordingId !== null}
+            onValueChange={(on) => void (on ? store.startRecording() : store.stopRecording())}
+          />
         </Card>
       )}
 
-      {Object.values(latest).map((sample) => (
-        <Label key={`${sample.ecu}:${sample.pid.pid}`}>
-          {localized(sample.pid.name, i18n.language)}:{" "}
-          {sample.pid.fields
-            .map((f) =>
-              typeof f.value === "number" ? `${Math.round(f.value * 100) / 100} ${f.unit}` : String(f.value),
-            )
-            .join(", ")}
-        </Label>
-      ))}
+      {Object.keys(latest).length > 0 && <SectionTitle>{t("live.values")}</SectionTitle>}
+      <StatGrid>
+        {Object.values(latest).flatMap((sample) =>
+          sample.pid.fields.map((f) => (
+            <StatTile
+              key={`${sample.ecu}:${sample.pid.pid}:${f.key}`}
+              label={localized(sample.pid.name, i18n.language)}
+              value={typeof f.value === "number" ? String(Math.round(f.value * 100) / 100) : String(f.value)}
+              unit={f.unit}
+            />
+          )),
+        )}
+      </StatGrid>
 
       {engineerMode ? (
         <>

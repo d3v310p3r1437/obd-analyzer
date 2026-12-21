@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useWindowDimensions } from "react-native";
@@ -29,12 +28,10 @@ export default function ShareQrScreen() {
 
   if (!engineerMode) {
     return (
-      <Screen>
-        <Label variant="title">{t("engineering.qrTitle")}</Label>
+      <Screen title={t("engineering.qrTitle")} back="close">
         <Card>
           <Label muted>{t("engineering.errors.disabled")}</Label>
         </Card>
-        <Button title={t("connect.done")} onPress={() => router.back()} />
       </Screen>
     );
   }
@@ -43,8 +40,7 @@ export default function ShareQrScreen() {
   const vin = maskedVinFromTail(payload?.vin6);
 
   return (
-    <Screen>
-      <Label variant="title">{t("engineering.qrTitle")}</Label>
+    <Screen title={t("engineering.qrTitle")} back="close">
       <Label variant="caption" muted>
         {t("engineering.qrHint")}
       </Label>
@@ -98,8 +94,12 @@ export default function ShareQrScreen() {
           {t("engineering.qrPrivacy")}
         </Label>
       </Card>
-      <Button title={t("engineering.qrRefresh")} onPress={() => engineeringStore.getState().buildQr()} />
-      <Button title={t("connect.done")} onPress={() => router.back()} />
+      <Button
+        variant="secondary"
+        icon="refresh"
+        title={t("engineering.qrRefresh")}
+        onPress={() => engineeringStore.getState().buildQr()}
+      />
     </Screen>
   );
 }

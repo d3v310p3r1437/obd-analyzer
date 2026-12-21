@@ -35,3 +35,22 @@ describe("design tokens", () => {
     expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
   });
 });
+
+describe("design tokens: status colors", () => {
+  it("text on tonal fills meets WCAG AA in both themes", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const c = colors[scheme];
+      const pairs: [string, string, string][] = [
+        ["primary/primarySoft", c.primary, c.primarySoft],
+        ["danger/dangerSoft", c.danger, c.dangerSoft],
+        ["warning/warningSoft", c.warning, c.warningSoft],
+        ["success/successSoft", c.success, c.successSoft],
+        ["text/infoSoft", c.text, c.infoSoft],
+        ["onPrimary/primary", c.onPrimary, c.primary],
+        ["textMuted/surface", c.textMuted, c.surface],
+      ];
+      for (const [name, fg, bg] of pairs)
+        expect(contrastRatio(fg, bg), `${scheme} ${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

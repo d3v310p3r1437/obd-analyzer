@@ -2,9 +2,9 @@ import { isLikelyObdAdapter } from "@obda/core";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Platform, Pressable, Switch, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, TextInput } from "react-native";
 import { isWebBluetoothSupported } from "../ble/web-bluetooth";
-import { Button, Card, Label, Screen } from "../components/ui";
+import { Button, Card, Label, ListRow, Notice, Screen, SectionTitle, Toggle } from "../components/ui";
 import { connectionStore, useConnection } from "../connection";
 import { useSettings } from "../store/settings";
 import { useTheme } from "../theme/useTheme";
@@ -28,7 +28,9 @@ export default function ConnectScreen() {
     borderWidth: 1,
     borderColor: theme.colors.border,
     borderRadius: theme.radius.sm,
-    padding: theme.spacing.sm,
+    padding: theme.spacing.md,
+    minHeight: theme.layout.minTouch,
+    fontSize: 16,
     color: theme.colors.text,
     backgroundColor: theme.colors.background,
   };
@@ -40,37 +42,35 @@ export default function ConnectScreen() {
   const bleSupported = Platform.OS !== "web" || isWebBluetoothSupported();
 
   return (
-    <Screen>
-      <Label variant="title">{t("connect.title")}</Label>
-
+    <Screen title={t("connect.title")} back="close">
       <Card>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.md }}>
-          <View style={{ flex: 1 }}>
-            <Label variant="heading">{t("connect.ignition")}</Label>
-            <Label variant="caption" muted>
-              {t("connect.ignitionHint")}
-            </Label>
-          </View>
-          <Switch value={ignitionOn} onValueChange={setIgnitionOn} disabled={busy} />
-        </View>
+        <Toggle
+          label={t("connect.ignition")}
+          hint={t("connect.ignitionHint")}
+          value={ignitionOn}
+          onValueChange={setIgnitionOn}
+          disabled={busy}
+        />
       </Card>
 
-      {error && (
-        <Card>
-          <Label>{t(`connect.errors.${error}`)}</Label>
-        </Card>
-      )}
+      {error && <Notice tone="danger">{t(`connect.errors.${error}`)}</Notice>}
 
       {phase === "connected" ? (
-        <Card>
-          <Label variant="heading">{t("diagnostics.connected")}</Label>
-          {warning && <Label muted>{t(`connect.warnings.${warning}`)}</Label>}
-          <Button title={t("connect.done")} onPress={() => router.back()} />
-        </Card>
+        <>
+          <Notice tone="success" title={t("diagnostics.connected")}>
+            {warning ? t(`connect.warnings.${warning}`) : undefined}
+          </Notice>
+          <Button
+            title={t("connect.done")}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace("/diagnostics"))}
+          />
+        </>
       ) : busy ? (
         <Card>
           <ActivityIndicator color={theme.colors.primary} />
-          <Label muted>{t(phase === "connecting" ? "connect.connecting" : "connect.identifying")}</Label>
+          <Label muted style={{ textAlign: "center" }}>
+            {t(phase === "connecting" ? "connect.connecting" : "connect.identifying")}
+          </Label>
         </Card>
       ) : (
         <>
@@ -78,6 +78,8 @@ export default function ConnectScreen() {
             <>
               <Button
                 title={phase === "scanning" ? t("connect.stopScan") : t("connect.scan")}
+                variant={phase === "scanning" ? "outline" : "primary"}
+                icon={phase === "scanning" ? "stop" : "bluetooth"}
                 onPress={() => (phase === "scanning" ? stopScan() : void startScan())}
               />
               {phase === "scanning" && devices.length === 0 && <Label muted>{t("connect.scanning")}</Label>}
@@ -86,13 +88,11 @@ export default function ConnectScreen() {
               )}
             </>
           ) : (
-            <Card>
-              <Label>{t("connect.webUnsupported")}</Label>
-            </Card>
+            <Notice tone="warning">{t("connect.webUnsupported")}</Notice>
           )}
+          {showSimulator && <SectionTitle>{t("simulator.title")}</SectionTitle>}
           {showSimulator && (
             <Card>
-              <Label variant="heading">{t("simulator.title")}</Label>
               <Label variant="caption" muted>
                 {t("simulator.hint")}
               </Label>
@@ -112,31 +112,34 @@ export default function ConnectScreen() {
                 style={inputStyle}
               />
               <Button
+                variant="secondary"
                 title={t("simulator.connect")}
                 disabled={!simHost || simPort <= 0 || simPort > 65535}
                 onPress={() => void connectSimulator({ host: simHost, port: simPort, ignitionOn })}
               />
             </Card>
           )}
-          {devices.map((d) => (
-            <Pressable
-              key={d.id}
-              accessibilityRole="button"
-              onPress={() => void connect(d.id, { ignitionOn })}
-            >
-              <Card>
-                <Label variant="heading">{d.name ?? t("connect.unknownName")}</Label>
-                <Label variant="caption" muted>
-                  {[
-                    isLikelyObdAdapter(d) ? t("connect.likely") : null,
-                    d.rssi != null ? `${d.rssi} dBm` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Label>
-              </Card>
-            </Pressable>
-          ))}
+          {devices.length > 0 && (
+            <Card padded={false}>
+              {devices.map((d, i) => (
+                <ListRow
+                  key={d.id}
+                  divider={i > 0}
+                  icon="bluetooth"
+                  title={d.name ?? t("connect.unknownName")}
+                  subtitle={
+                    [
+                      isLikelyObdAdapter(d) ? t("connect.likely") : null,
+                      d.rssi != null ? `${d.rssi} dBm` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || undefined
+                  }
+                  onPress={() => void connect(d.id, { ignitionOn })}
+                />
+              ))}
+            </Card>
+          )}
         </>
       )}
     </Screen>
