@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
 } from "@nestjs/common";
@@ -19,6 +20,15 @@ import type {
   SharedDeviceDetailView,
   SharedDeviceView,
 } from "../access/access-service.js";
+import type {
+  MemberView,
+  OrgDetailView,
+  OrgDeviceView,
+  OrgInviteView,
+  OrgSummaryView,
+  ServiceAccessView,
+} from "../access/org-service.js";
+import type { OrgAuditEntry } from "../ports/orgs.js";
 import type { AlertView } from "../alerts/alert-service.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
 import type { CommandPage, CommandView } from "../commands/command-service.js";
@@ -380,6 +390,34 @@ export class DevicesController {
     await this.api.endAccessGrant(authOf(req), id, grantId);
   }
 
+  /** Car owner: workshops that can see the car, and unused service codes. */
+  @Get(":id/service-access")
+  serviceAccess(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<ServiceAccessView> {
+    return this.api.listServiceAccess(authOf(req), id);
+  }
+
+  /** Car owner: a single-use code for one workshop; with step-up on, needs `share:<id>`. */
+  @Post(":id/service-access")
+  @HttpCode(201)
+  createServiceToken(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ): Promise<{ tokenId: string; token: string; durationHours: number; expiresAt: number }> {
+    return this.api.createServiceToken(authOf(req), id, body, stepUpProofOf(req));
+  }
+
+  /** Car owner: cancels an unused code or ends a workshop's look at the car. */
+  @Delete(":id/service-access/:accessId")
+  @HttpCode(204)
+  async endServiceAccess(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Param("accessId") accessId: string,
+  ): Promise<void> {
+    await this.api.endServiceAccess(authOf(req), id, accessId);
+  }
+
   @Get(":id/commands")
   listCommands(
     @Req() req: HttpRequestLike,
@@ -421,6 +459,183 @@ export class AccessController {
   }
 }
 
+/** Fleets and workshops (docs/specs/access-control.md §6). A non-member gets 404 for all of an organization. */
+@Controller("v1/orgs")
+export class OrgsController {
+  constructor(@Inject(API) private readonly api: Api) {}
+
+  @Get()
+  list(@Req() req: HttpRequestLike): Promise<OrgSummaryView[]> {
+    return this.api.listOrgs(authOf(req));
+  }
+
+  @Post()
+  @HttpCode(201)
+  create(@Req() req: HttpRequestLike, @Body() body: unknown): Promise<OrgDetailView> {
+    return this.api.createOrg(authOf(req), body);
+  }
+
+  @Post("accept")
+  @HttpCode(200)
+  accept(@Req() req: HttpRequestLike, @Body() body: unknown): Promise<OrgDetailView> {
+    return this.api.acceptOrgInvite(authOf(req), body);
+  }
+
+  @Get(":org")
+  get(@Req() req: HttpRequestLike, @Param("org") org: string): Promise<OrgDetailView> {
+    return this.api.getOrg(authOf(req), org);
+  }
+
+  @Delete(":org")
+  @HttpCode(204)
+  async close(@Req() req: HttpRequestLike, @Param("org") org: string): Promise<void> {
+    await this.api.closeOrg(authOf(req), org);
+  }
+
+  @Get(":org/audit")
+  audit(@Req() req: HttpRequestLike, @Param("org") org: string): Promise<OrgAuditEntry[]> {
+    return this.api.orgAudit(authOf(req), org);
+  }
+
+  @Get(":org/members")
+  members(@Req() req: HttpRequestLike, @Param("org") org: string): Promise<MemberView[]> {
+    return this.api.listOrgMembers(authOf(req), org);
+  }
+
+  @Patch(":org/members/:member")
+  updateMember(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("member") member: string,
+    @Body() body: unknown,
+  ): Promise<MemberView> {
+    return this.api.updateOrgMember(authOf(req), org, member, body);
+  }
+
+  @Delete(":org/members/:member")
+  @HttpCode(204)
+  async removeMember(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("member") member: string,
+  ): Promise<void> {
+    await this.api.removeOrgMember(authOf(req), org, member);
+  }
+
+  @Get(":org/invites")
+  invites(@Req() req: HttpRequestLike, @Param("org") org: string): Promise<OrgInviteView[]> {
+    return this.api.listOrgInvites(authOf(req), org);
+  }
+
+  /** With step-up on, needs `X-Obda-Step-Up` made for `share:<org>`. */
+  @Post(":org/invites")
+  @HttpCode(201)
+  createInvite(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Body() body: unknown,
+  ): Promise<OrgInviteView & { token: string }> {
+    return this.api.createOrgInvite(authOf(req), org, body, stepUpProofOf(req));
+  }
+
+  @Delete(":org/invites/:invite")
+  @HttpCode(204)
+  async cancelInvite(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("invite") invite: string,
+  ): Promise<void> {
+    await this.api.cancelOrgInvite(authOf(req), org, invite);
+  }
+
+  @Post(":org/groups")
+  @HttpCode(201)
+  createGroup(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Body() body: unknown,
+  ): Promise<{ groupId: string; name: string }> {
+    return this.api.createOrgGroup(authOf(req), org, body);
+  }
+
+  @Delete(":org/groups/:group")
+  @HttpCode(204)
+  async deleteGroup(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("group") group: string,
+  ): Promise<void> {
+    await this.api.deleteOrgGroup(authOf(req), org, group);
+  }
+
+  @Get(":org/devices")
+  devices(@Req() req: HttpRequestLike, @Param("org") org: string): Promise<OrgDeviceView[]> {
+    return this.api.listOrgDevices(authOf(req), org);
+  }
+
+  /** The car's owner adds their car; with step-up on, needs `share:<deviceId>`. */
+  @Post(":org/devices")
+  @HttpCode(201)
+  addDevice(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Body() body: unknown,
+  ): Promise<OrgDeviceView> {
+    return this.api.addOrgDevice(authOf(req), org, body, stepUpProofOf(req));
+  }
+
+  @Get(":org/devices/:device")
+  device(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("device") device: string,
+  ): Promise<OrgDeviceView> {
+    return this.api.getOrgDevice(authOf(req), org, device);
+  }
+
+  @Patch(":org/devices/:device")
+  moveDevice(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("device") device: string,
+    @Body() body: unknown,
+  ): Promise<OrgDeviceView> {
+    return this.api.moveOrgDevice(authOf(req), org, device, body);
+  }
+
+  @Delete(":org/devices/:device")
+  @HttpCode(204)
+  async removeDevice(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("device") device: string,
+  ): Promise<void> {
+    await this.api.removeOrgDevice(authOf(req), org, device);
+  }
+
+  /** The car's owner only; with step-up on, needs `share:<deviceId>`. */
+  @Put(":org/devices/:device/engine")
+  setEngine(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Param("device") device: string,
+    @Body() body: unknown,
+  ): Promise<OrgDeviceView> {
+    return this.api.setOrgEngine(authOf(req), org, device, body, stepUpProofOf(req));
+  }
+
+  /** A workshop redeems a car owner's service code. */
+  @Post(":org/service/redeem")
+  @HttpCode(201)
+  redeem(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Body() body: unknown,
+  ): Promise<OrgDeviceView> {
+    return this.api.redeemServiceToken(authOf(req), org, body);
+  }
+}
+
 export const CONTROLLERS = [
   AuthController,
   MeController,
@@ -432,4 +647,5 @@ export const CONTROLLERS = [
   KbController,
   DevicesController,
   AccessController,
+  OrgsController,
 ];

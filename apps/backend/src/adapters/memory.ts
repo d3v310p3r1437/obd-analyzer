@@ -1,4 +1,5 @@
 import { MemoryAccessAuditStore, MemoryAccessStore } from "./memory-access.js";
+import { MemoryOrgAuditStore, MemoryOrgStore } from "./memory-orgs.js";
 import type { RecordKind, StoredRecord } from "../ports/records.js";
 import type {
   OtpChallenge,
@@ -299,6 +300,8 @@ export interface MemoryRepositories extends Repositories {
   commandAudit: MemoryCommandAuditStore;
   access: MemoryAccessStore;
   accessAudit: MemoryAccessAuditStore;
+  orgs: MemoryOrgStore;
+  orgAudit: MemoryOrgAuditStore;
 }
 
 export function createMemoryRepositories(clock: Clock): MemoryRepositories {
@@ -316,5 +319,7 @@ export function createMemoryRepositories(clock: Clock): MemoryRepositories {
     commandAudit: new MemoryCommandAuditStore(),
     access: new MemoryAccessStore(),
     accessAudit: new MemoryAccessAuditStore(),
+    orgs: new MemoryOrgStore(),
+    orgAudit: new MemoryOrgAuditStore(),
   };
 }

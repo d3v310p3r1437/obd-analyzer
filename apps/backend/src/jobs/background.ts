@@ -13,7 +13,10 @@ export function createScheduler(config: JobsConfig, services: Pick<AppServices, 
  * retention.
  */
 export function deviceJobs(
-  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "access" | "logger">,
+  services: Pick<
+    AppServices,
+    "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "access" | "orgs" | "logger"
+  >,
   config: JobsConfig,
   bridge: MqttBridge | null,
 ): Job[] {
@@ -52,6 +55,8 @@ export function deviceJobs(
       intervalMs: config.commandExpiryIntervalMs,
       run: async () => {
         await services.access.expireDue();
+        // Workshop service links past their end (they hold no key: nothing to sync).
+        await services.orgs.expireDue();
       },
     },
   ];

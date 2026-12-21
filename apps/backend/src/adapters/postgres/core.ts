@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PgAccessAuditStore, PgAccessStore } from "./access.js";
+import { PgOrgAuditStore, PgOrgStore } from "./orgs.js";
 import { RECORD_KINDS, type RecordKind, type StoredRecord } from "../../ports/records.js";
 import type {
   OtpChallenge,
@@ -531,7 +532,15 @@ export class PgShareLinkRepository implements ShareLinkRepository {
 /** The ports that follow DATA_STORE. The rate limiter stays in process memory (see README). */
 export type DataStores = Pick<
   Repositories,
-  "users" | "otpChallenges" | "sessions" | "records" | "shareLinks" | "access" | "accessAudit"
+  | "users"
+  | "otpChallenges"
+  | "sessions"
+  | "records"
+  | "shareLinks"
+  | "access"
+  | "accessAudit"
+  | "orgs"
+  | "orgAudit"
 >;
 
 export function createPgDataStores(db: SqlTransactionalClient): DataStores {
@@ -543,5 +552,7 @@ export function createPgDataStores(db: SqlTransactionalClient): DataStores {
     shareLinks: new PgShareLinkRepository(db),
     access: new PgAccessStore(db),
     accessAudit: new PgAccessAuditStore(db),
+    orgs: new PgOrgStore(db),
+    orgAudit: new PgOrgAuditStore(db),
   };
 }

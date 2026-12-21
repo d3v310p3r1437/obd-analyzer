@@ -19,6 +19,7 @@ import {
 import { type PoolLike, pgTransactional } from "../src/adapters/postgres/pool.js";
 import { STEP_UP_SQL } from "../src/adapters/postgres/step-up.js";
 import { ACCESS_SQL } from "../src/adapters/postgres/access.js";
+import { ORGS_SQL } from "../src/adapters/postgres/orgs.js";
 import { initialAlertState } from "../src/alerts/rules.js";
 import { normalizeClaimCode } from "../src/devices/claim-code.js";
 import type {
@@ -245,6 +246,7 @@ describe("SQL migrations", () => {
       CORE_STORES_SQL,
       STEP_UP_SQL,
       ACCESS_SQL,
+      ORGS_SQL,
     ]);
   });
 
@@ -270,7 +272,14 @@ describe("SQL migrations", () => {
     const first = MIGRATIONS[0]!;
     const { db, log } = fakeDb([{ id: first.id, checksum: migrationChecksum(first.sql) }]);
     expect(await migrate(db)).toEqual({
-      applied: ["002_devices", "003_commands", "004_core_stores", "005_step_up", "006_access"],
+      applied: [
+        "002_devices",
+        "003_commands",
+        "004_core_stores",
+        "005_step_up",
+        "006_access",
+        "007_organizations",
+      ],
       alreadyApplied: [first.id],
     });
     expect(log[0]?.text).toContain("pg_advisory_xact_lock");

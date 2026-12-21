@@ -194,3 +194,61 @@ export function kidRoleForShare(role: ShareRole, engineAllowed: boolean): KidRol
   if (role === "viewer") return "viewer";
   return engineAllowed && role === "driver" ? "owner" : "driver";
 }
+
+// --- organizations: fleet and workshop (docs/specs/access-control.md §6) ------------------------------------
+
+export const ORG_KINDS = ["fleet", "workshop"] as const;
+export type OrgKind = (typeof ORG_KINDS)[number];
+
+/** Roles a member of an organization can hold. `owner` here is the organization's owner, not a car's. */
+export const ORG_ROLES = [
+  "owner",
+  "admin",
+  "fleet_manager",
+  "supervisor",
+  "mechanic",
+  "driver",
+  "viewer",
+] as const;
+export type OrgRole = (typeof ORG_ROLES)[number];
+
+/** The roles each kind of organization uses (research: model B fleet, model C workshop). */
+export const ORG_KIND_ROLES: Record<OrgKind, readonly OrgRole[]> = {
+  fleet: ORG_ROLES,
+  workshop: ["owner", "admin", "mechanic"],
+};
+
+/**
+ * Who may invite, change or remove whom. Nobody hands out more than they hold: an admin cannot make admins
+ * or owners, a fleet manager only drivers and viewers of their own groups. Everyone else invites no one.
+ */
+export const ORG_ASSIGNABLE: Record<OrgRole, readonly OrgRole[]> = {
+  owner: ["admin", "fleet_manager", "supervisor", "mechanic", "driver", "viewer"],
+  admin: ["fleet_manager", "supervisor", "mechanic", "driver", "viewer"],
+  fleet_manager: ["driver", "viewer"],
+  supervisor: [],
+  mechanic: [],
+  driver: [],
+  viewer: [],
+};
+
+/** Organization roles that see every car of the organization (others: only their groups). */
+export const ORG_SEES_ALL: ReadonlySet<OrgRole> = new Set(["owner", "admin"]);
+
+/**
+ * The matrix row an organization role's car permissions come from. The organization's owner is not the
+ * car's owner: for cars they act like an admin, and remote engine start needs the car owner's switch for
+ * them like for anyone else.
+ */
+export function orgMatrixRole(role: OrgRole): Role {
+  return role === "owner" ? "admin" : role;
+}
+
+/** The device key role of an organization member on one car; null when the role sends no remote command. */
+export function kidRoleForOrg(role: OrgRole, engineAllowed: boolean): KidRole | null {
+  const r = orgMatrixRole(role);
+  if (engineAllowed && roleAllows(r, "remote.engine")) return "owner";
+  if (roleAllows(r, "remote.body")) return "driver";
+  if (roleAllows(r, "remote.status")) return "viewer";
+  return null;
+}

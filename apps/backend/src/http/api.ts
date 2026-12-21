@@ -10,6 +10,24 @@ import {
   acceptInviteSchema,
   createInviteSchema,
 } from "../access/access-service.js";
+import {
+  type MemberView,
+  type OrgDetailView,
+  type OrgDeviceView,
+  type OrgInviteView,
+  type OrgSummaryView,
+  type ServiceAccessView,
+  addOrgDeviceSchema,
+  createGroupSchema,
+  createOrgInviteSchema,
+  createOrgSchema,
+  createServiceTokenSchema,
+  moveOrgDeviceSchema,
+  orgTokenSchema,
+  setEngineSchema,
+  updateMemberSchema,
+} from "../access/org-service.js";
+import type { OrgAuditEntry } from "../ports/orgs.js";
 import { kbLookupParamsSchema } from "../ai/ai-service.js";
 import { type AlertView, alertListQuerySchema } from "../alerts/alert-service.js";
 import type { AppServices } from "../app.js";
@@ -400,6 +418,158 @@ export class Api {
   /** One device shared with the caller: what the share allows and the device state for the remote screen. */
   async getSharedDevice(auth: AuthContext, deviceId: string): Promise<SharedDeviceDetailView> {
     return this.s.access.sharedDetail(auth.userId, deviceId);
+  }
+
+  // --- fleets and workshops (docs/specs/access-control.md §6) ------------------------------------------------
+
+  /** With step-up on, these need `X-Obda-Step-Up` made for `share:<id>` (the car's or the organization's). */
+  private async shareStepUp(auth: AuthContext, id: string, stepUpProof: string | undefined): Promise<void> {
+    if (this.s.stepUp.requiredForCommands) {
+      await this.s.stepUp.require(auth, stepUpProof, stepUpSharePurpose(id));
+    }
+  }
+
+  async createOrg(auth: AuthContext, body: unknown): Promise<OrgDetailView> {
+    return this.s.orgs.create(auth, parseInput(createOrgSchema, body));
+  }
+
+  async listOrgs(auth: AuthContext): Promise<OrgSummaryView[]> {
+    return this.s.orgs.listMine(auth.userId);
+  }
+
+  async getOrg(auth: AuthContext, orgId: string): Promise<OrgDetailView> {
+    return this.s.orgs.get(auth.userId, orgId);
+  }
+
+  async closeOrg(auth: AuthContext, orgId: string): Promise<void> {
+    await this.s.orgs.close(auth, orgId);
+  }
+
+  async orgAudit(auth: AuthContext, orgId: string): Promise<OrgAuditEntry[]> {
+    return this.s.orgs.auditLog(auth.userId, orgId);
+  }
+
+  async listOrgMembers(auth: AuthContext, orgId: string): Promise<MemberView[]> {
+    return this.s.orgs.listMembers(auth.userId, orgId);
+  }
+
+  /** A single-use invite for one role and groups; step-up for `share:<orgId>` when required. */
+  async createOrgInvite(
+    auth: AuthContext,
+    orgId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<OrgInviteView & { token: string }> {
+    const input = parseInput(createOrgInviteSchema, body);
+    await this.shareStepUp(auth, orgId, stepUpProof);
+    return this.s.orgs.createInvite(auth, orgId, input);
+  }
+
+  async listOrgInvites(auth: AuthContext, orgId: string): Promise<OrgInviteView[]> {
+    return this.s.orgs.listInvites(auth.userId, orgId);
+  }
+
+  async cancelOrgInvite(auth: AuthContext, orgId: string, inviteId: string): Promise<void> {
+    await this.s.orgs.cancelInvite(auth, orgId, inviteId);
+  }
+
+  async acceptOrgInvite(auth: AuthContext, body: unknown): Promise<OrgDetailView> {
+    return this.s.orgs.accept(auth, parseInput(orgTokenSchema, body));
+  }
+
+  async updateOrgMember(
+    auth: AuthContext,
+    orgId: string,
+    memberId: string,
+    body: unknown,
+  ): Promise<MemberView> {
+    return this.s.orgs.updateMember(auth, orgId, memberId, parseInput(updateMemberSchema, body));
+  }
+
+  async removeOrgMember(auth: AuthContext, orgId: string, memberId: string): Promise<void> {
+    await this.s.orgs.removeMember(auth, orgId, memberId);
+  }
+
+  async createOrgGroup(
+    auth: AuthContext,
+    orgId: string,
+    body: unknown,
+  ): Promise<{ groupId: string; name: string }> {
+    return this.s.orgs.createGroup(auth, orgId, parseInput(createGroupSchema, body));
+  }
+
+  async deleteOrgGroup(auth: AuthContext, orgId: string, groupId: string): Promise<void> {
+    await this.s.orgs.deleteGroup(auth, orgId, groupId);
+  }
+
+  /** The car's owner puts their car in the fleet; step-up for `share:<deviceId>` when required. */
+  async addOrgDevice(
+    auth: AuthContext,
+    orgId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<OrgDeviceView> {
+    const input = parseInput(addOrgDeviceSchema, body);
+    await this.shareStepUp(auth, input.deviceId, stepUpProof);
+    return this.s.orgs.addDevice(auth, orgId, input);
+  }
+
+  async listOrgDevices(auth: AuthContext, orgId: string): Promise<OrgDeviceView[]> {
+    return this.s.orgs.listDevices(auth.userId, orgId);
+  }
+
+  async getOrgDevice(auth: AuthContext, orgId: string, deviceId: string): Promise<OrgDeviceView> {
+    return this.s.orgs.getDevice(auth.userId, orgId, deviceId);
+  }
+
+  async moveOrgDevice(
+    auth: AuthContext,
+    orgId: string,
+    deviceId: string,
+    body: unknown,
+  ): Promise<OrgDeviceView> {
+    return this.s.orgs.moveDevice(auth, orgId, deviceId, parseInput(moveOrgDeviceSchema, body));
+  }
+
+  async removeOrgDevice(auth: AuthContext, orgId: string, deviceId: string): Promise<void> {
+    await this.s.orgs.removeDevice(auth, orgId, deviceId);
+  }
+
+  /** The car's owner turns engine start on or off for one member; step-up for `share:<deviceId>`. */
+  async setOrgEngine(
+    auth: AuthContext,
+    orgId: string,
+    deviceId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<OrgDeviceView> {
+    const input = parseInput(setEngineSchema, body);
+    await this.shareStepUp(auth, deviceId, stepUpProof);
+    return this.s.orgs.setEngine(auth, orgId, deviceId, input);
+  }
+
+  async redeemServiceToken(auth: AuthContext, orgId: string, body: unknown): Promise<OrgDeviceView> {
+    return this.s.orgs.redeemServiceToken(auth, orgId, parseInput(orgTokenSchema, body));
+  }
+
+  /** The car's owner: a single-use code for one workshop; step-up for `share:<deviceId>`. */
+  async createServiceToken(
+    auth: AuthContext,
+    deviceId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<{ tokenId: string; token: string; durationHours: number; expiresAt: number }> {
+    const input = parseInput(createServiceTokenSchema, body ?? {});
+    await this.shareStepUp(auth, deviceId, stepUpProof);
+    return this.s.orgs.createServiceToken(auth, deviceId, input);
+  }
+
+  async listServiceAccess(auth: AuthContext, deviceId: string): Promise<ServiceAccessView> {
+    return this.s.orgs.listServiceAccess(auth.userId, deviceId);
+  }
+
+  async endServiceAccess(auth: AuthContext, deviceId: string, id: string): Promise<void> {
+    await this.s.orgs.endServiceAccess(auth, deviceId, id);
   }
 
   async getCommand(auth: AuthContext, deviceId: string, commandId: string): Promise<CommandView> {
