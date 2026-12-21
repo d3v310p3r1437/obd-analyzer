@@ -45,6 +45,19 @@ describe("command catalogue", () => {
 });
 
 describe("commandAvailability", () => {
+  it("shows a shared car only the commands its share allows", () => {
+    const viewer = commandAvailability(input({ allowed: new Set<CommandCode>(["STATUS", "LOCATE"]) }));
+    expect(viewer.filter((c) => c.visible).map((c) => c.code)).toEqual(["STATUS", "LOCATE"]);
+    const driver = commandAvailability(
+      input({
+        allowed: new Set<CommandCode>(["STATUS", "LOCATE", "LOCK", "UNLOCK", "MIRROR_FOLD", "MIRROR_UNFOLD"]),
+        lastRemoteStartAt: T0 - 1000,
+      }),
+    );
+    expect(byCode(driver, "ENGINE_START").visible).toBe(false);
+    expect(byCode(driver, "ENGINE_STOP").visible).toBe(false);
+  });
+
   it("offers every command but ENGINE_STOP on an active device", () => {
     const list = commandAvailability(input());
     expect(list.filter((c) => c.visible).map((c) => c.code)).toEqual([

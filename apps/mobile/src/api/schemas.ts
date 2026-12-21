@@ -291,3 +291,16 @@ export const sharedDeviceSchema = z.object({
 });
 export type SharedDevice = z.infer<typeof sharedDeviceSchema>;
 export const sharedDeviceListSchema = z.array(sharedDeviceSchema).max(100);
+
+/** One shared car for its remote screen (`GET /v1/access/shared/:id`): never a position. */
+export const sharedDeviceDetailSchema = sharedDeviceSchema.extend({
+  device: z.object({
+    status: z.string().regex(/^[a-z_]{1,32}$/),
+    locationConsent: z.boolean(),
+    lastSeenAt: epochMs.nullable(),
+  }),
+  latest: z
+    .object({ ts: epochMs, speedKmh: z.number().nullable(), motion: z.boolean().nullable() })
+    .nullable(),
+});
+export type SharedDeviceDetail = z.infer<typeof sharedDeviceDetailSchema>;

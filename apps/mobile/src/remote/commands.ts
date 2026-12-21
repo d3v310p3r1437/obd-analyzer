@@ -99,6 +99,11 @@ export interface AvailabilityInput {
   lastRemoteStartAt: number | null;
   telemetry: { at: number; speedKmh: number | null; motion: boolean | null } | null;
   now: number;
+  /**
+   * A car shared with this user (docs/specs/access-control.md): only the commands the share's role allows
+   * are shown. Absent for the owner. The server and the device check the role again.
+   */
+  allowed?: ReadonlySet<CommandCode>;
 }
 
 /** i18n key suffixes under `remote.disabled.*`. */
@@ -148,9 +153,9 @@ export function commandAvailability(input: AvailabilityInput): CommandAvailabili
 
     // ENGINE_STOP is only relevant right after a remote start of this device (the device refuses any
     // other stop: NOT_REMOTE_STARTED); with no module there is nothing to stop.
-    let visible = true;
+    let visible = input.allowed === undefined || input.allowed.has(info.code);
     if (info.code === "ENGINE_STOP") {
-      visible = input.remoteStart !== "absent" && recentRemoteStart(input);
+      visible = visible && input.remoteStart !== "absent" && recentRemoteStart(input);
     }
 
     let disabledReason: DisabledReason | null = null;

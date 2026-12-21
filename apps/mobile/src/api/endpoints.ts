@@ -6,9 +6,11 @@ import {
   type DeviceAccess,
   type ShareRole,
   type SharedDevice,
+  type SharedDeviceDetail,
   createdInviteSchema,
   deviceAccessSchema,
   sharedDeviceListSchema,
+  sharedDeviceDetailSchema,
   sharedDeviceSchema,
 } from "./schemas";
 import {
@@ -365,6 +367,8 @@ export interface AccessApi {
   endGrant(deviceId: string, grantId: string, o?: CallOptions): Promise<void>;
   accept(token: string, o?: CallOptions): Promise<SharedDevice>;
   listShared(o?: CallOptions): Promise<SharedDevice[]>;
+  /** One car shared with the caller, for its remote screen. */
+  sharedDetail(deviceId: string, o?: CallOptions): Promise<SharedDeviceDetail>;
 }
 
 export function createAccessApi(client: ApiClient): AccessApi {
@@ -417,6 +421,14 @@ export function createAccessApi(client: ApiClient): AccessApi {
         path: "/v1/access/shared",
         auth: true,
         schema: sharedDeviceListSchema,
+        ...sig(o),
+      }),
+    sharedDetail: (deviceId, o) =>
+      client.request({
+        method: "GET",
+        path: `/v1/access/shared/${pathSegment(deviceId)}`,
+        auth: true,
+        schema: sharedDeviceDetailSchema,
         ...sig(o),
       }),
   };

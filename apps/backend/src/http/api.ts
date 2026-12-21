@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   type DeviceAccessView,
   type InviteView,
+  type SharedDeviceDetailView,
   type SharedDeviceView,
   acceptInviteSchema,
   createInviteSchema,
@@ -394,6 +395,11 @@ export class Api {
 
   async listSharedDevices(auth: AuthContext): Promise<SharedDeviceView[]> {
     return this.s.access.listShared(auth.userId);
+  }
+
+  /** One device shared with the caller: what the share allows and the device state for the remote screen. */
+  async getSharedDevice(auth: AuthContext, deviceId: string): Promise<SharedDeviceDetailView> {
+    return this.s.access.sharedDetail(auth.userId, deviceId);
   }
 
   async getCommand(auth: AuthContext, deviceId: string, commandId: string): Promise<CommandView> {

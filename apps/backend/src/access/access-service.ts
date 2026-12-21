@@ -13,7 +13,7 @@ import type {
   AccessStore,
   GrantEndReason,
 } from "../ports/access.js";
-import type { DeviceRecord, DeviceRepository } from "../ports/devices.js";
+import type { DeviceRecord, DeviceRepository, TelemetryStore } from "../ports/devices.js";
 import type { RateLimiter } from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
 import { type ServerKeys, keyedHash, randomToken, randomUuid } from "../shared/crypto.js";
@@ -121,10 +121,22 @@ export interface SharedDeviceView {
   vehicle: { make: string | null; model: string | null; year: number | null } | null;
 }
 
+/**
+ * One shared device for the remote control screen of the person it is shared with: what the share allows,
+ * the device's state and only the newest telemetry the command buttons need (time, speed, motion; never a
+ * position, which needs a LOCATE the role allows).
+ */
+export interface SharedDeviceDetailView extends SharedDeviceView {
+  device: { status: DeviceRecord["status"]; locationConsent: boolean; lastSeenAt: number | null };
+  latest: { ts: number; speedKmh: number | null; motion: boolean | null } | null;
+}
+
 export interface AccessServiceDeps {
   store: AccessStore;
   audit: AccessAuditStore;
   devices: DeviceRepository;
+  /** Newest telemetry for the shared detail (the buttons' moving-car warning). */
+  telemetry?: Pick<TelemetryStore, "latest">;
   records: Pick<RecordStore, "get">;
   limiter: RateLimiter;
   keys: ServerKeys;
@@ -380,6 +392,30 @@ export class AccessService implements AccessResolver {
       out.push(await this.sharedView(g, device));
     }
     return out;
+  }
+
+  /** One device shared with the caller (an open share of the current ownership period); 404 otherwise. */
+  async sharedDetail(userId: string, rawDeviceId: string): Promise<SharedDeviceDetailView> {
+    const parsed = deviceIdSchema.safeParse(rawDeviceId);
+    if (!parsed.success) throw badRequest("invalid_id");
+    const device = await this.deps.devices.get(parsed.data);
+    const binding = device?.binding ?? null;
+    if (!device || binding === null) throw notFound();
+    const now = this.deps.clock.now();
+    const grant = (await this.deps.store.listOpenGrantsForGrantee(userId)).find(
+      (g) => g.deviceId === device.id && isOpenGrant(g, binding.id, now),
+    );
+    if (grant === undefined) throw notFound();
+    const point = (await this.deps.telemetry?.latest(device.id, binding.id)) ?? null;
+    return {
+      ...(await this.sharedView(grant, device)),
+      device: {
+        status: device.status,
+        locationConsent: binding.locationConsent,
+        lastSeenAt: device.lastSeenAt,
+      },
+      latest: point === null ? null : { ts: point.ts, speedKmh: point.speedKmh, motion: point.motion },
+    };
   }
 
   // --- jobs and account deletion -----------------------------------------------------------------------
