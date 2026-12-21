@@ -1,4 +1,5 @@
 import type { AccessService, GrantView } from "../access/access-service.js";
+import type { OrgMembershipExport, OrgService } from "../access/org-service.js";
 import type { SessionView } from "../auth/session-service.js";
 import type { DeviceService, DeviceView } from "../devices/device-service.js";
 import type { Repositories } from "../ports/repositories.js";
@@ -27,12 +28,15 @@ export interface DataExport {
   devices: DeviceView[];
   /** Devices other people shared with this account (docs/specs/access-control.md). */
   sharesReceived: GrantView[];
+  /** Fleets and workshops this account is a member of (docs/specs/access-control.md §6). */
+  organizations: OrgMembershipExport[];
 }
 
 export interface PrivacyServiceDeps {
   repos: Repositories;
   devices: DeviceService;
   access: Pick<AccessService, "forgetUser" | "exportFor">;
+  orgs: Pick<OrgService, "forgetUser" | "exportFor">;
   clock: Clock;
   logger: Logger;
 }
@@ -85,6 +89,7 @@ export class PrivacyService {
       shareLinks,
       devices: await this.deps.devices.list(userId),
       sharesReceived: await this.deps.access.exportFor(userId),
+      organizations: await this.deps.orgs.exportFor(userId),
     };
   }
 
@@ -101,6 +106,8 @@ export class PrivacyService {
     // Shares this user holds leave the devices' kid tables first; their own devices end their shares by
     // being released (a new ownership period starts with none).
     await this.deps.access.forgetUser(userId);
+    // Memberships end too; an organization whose only owner this was is closed (its cars leave it).
+    await this.deps.orgs.forgetUser(userId);
     await this.deps.devices.releaseAllForUser(userId);
     await repos.sessions.deleteAllForUser(userId);
     await repos.shareLinks.deleteAllForUser(userId);

@@ -1,6 +1,7 @@
 import type { LlmClient } from "@obda/diag-ai";
 import { AnthropicLlm } from "@obda/diag-ai/anthropic";
 import { AccessService } from "./access/access-service.js";
+import { OrgService } from "./access/org-service.js";
 import { createMemoryRepositories } from "./adapters/memory.js";
 import type { DataStores } from "./adapters/postgres/core.js";
 import { AiService } from "./ai/ai-service.js";
@@ -69,6 +70,8 @@ export interface AppServices {
   kidSync: KidSyncService | null;
   /** Sharing a device with other people (docs/specs/access-control.md). */
   access: AccessService;
+  /** Fleets and workshops (docs/specs/access-control.md §6). */
+  orgs: OrgService;
 }
 
 export interface CreateServicesOptions {
@@ -203,8 +206,25 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     logger,
     policy: config.access,
   });
+  const orgs = new OrgService({
+    store: repos.orgs,
+    audit: repos.orgAudit,
+    devices: repos.devices,
+    telemetry: repos.telemetry,
+    records: store,
+    limiter: repos.rateLimiter,
+    keys,
+    clock,
+    logger,
+    policy: config.orgs,
+    slots: access,
+  });
+  access.attachOrgs(orgs);
   const kidSync = createKidSync(config, options, { repos, signer, mqtt, keys, clock, logger, access });
-  if (kidSync !== null) access.attachKidSync(kidSync);
+  if (kidSync !== null) {
+    access.attachKidSync(kidSync);
+    orgs.attachKidSync(kidSync);
+  }
   const vehicles = new VehicleService(store, keys);
   const devices = new DeviceService({
     devices: repos.devices,
@@ -278,7 +298,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       clock,
       logger,
     }),
-    privacy: new PrivacyService({ repos, devices, access, clock, logger }),
+    privacy: new PrivacyService({ repos, devices, access, orgs, clock, logger }),
     ai: new AiService({
       kbEntries: options.kb?.entries ?? [],
       kbVersion: options.kb?.version ?? "empty",
@@ -314,6 +334,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     mqtt,
     kidSync,
     access,
+    orgs,
   };
 }
 

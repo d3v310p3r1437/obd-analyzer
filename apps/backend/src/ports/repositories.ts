@@ -1,4 +1,5 @@
 import type { AccessAuditStore, AccessStore } from "./access.js";
+import type { OrgAuditStore, OrgStore } from "./orgs.js";
 import type { CommandAuditStore, CommandStore } from "./commands.js";
 import type { AlertStore, DeviceRepository, TelemetryStore } from "./devices.js";
 import type { RecordKind, StoredRecord } from "./records.js";
@@ -156,4 +157,6 @@ export interface Repositories {
   commandAudit: CommandAuditStore;
   access: AccessStore;
   accessAudit: AccessAuditStore;
+  orgs: OrgStore;
+  orgAudit: OrgAuditStore;
 }

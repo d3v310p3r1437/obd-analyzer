@@ -94,6 +94,45 @@ export interface AccessPolicy {
   maxAcceptsPerHour: number;
 }
 
+/**
+ * Fleets and workshops (access/org-service.ts, docs/specs/access-control.md §6). Like AccessPolicy, every
+ * value is a default the owner may change (docs/OWNER-ACTIONS.md "Хэрэглэгчийн эрх", organizations); the
+ * comments name the decision each answers.
+ */
+export interface OrgPolicy {
+  /** Organizations on. Off: every /v1/orgs route is a 404 and no member holds a key. */
+  enabled: boolean;
+  /**
+   * Decision O1: each member who sends commands holds their own key on the car (per-person revoke), sharing
+   * the car's MAX_KEY_SLOTS (6) with the owner's family shares; members past that get `no_key_slot`.
+   */
+  keySlots: "per_person_shared";
+  /** Decision O2: owners and admins see every car, but hold a key only on cars of groups they joined. */
+  adminKeys: "assigned_groups";
+  /** Decision O3: engine start/stop for a fleet manager or driver only when the car's owner turns it on. */
+  engineForMembers: boolean;
+  /** Decision O4: a workshop sees a customer's car only through the owner's single-use code, for a time. */
+  serviceDefaultTtlMs: number;
+  serviceMaxTtlMs: number;
+  /** How long the owner's service code can be redeemed. */
+  serviceTokenTtlMs: number;
+  /** Decision O5: a workshop never sees the car's position, and holds no key. */
+  workshopLocation: false;
+  /** Decision O6: anyone signed in may create an organization (no platform approval, no billing yet). */
+  creation: "self_serve";
+  maxOrgsPerUser: number;
+  maxMembersPerOrg: number;
+  maxGroupsPerOrg: number;
+  maxDevicesPerOrg: number;
+  maxServiceLinksPerDevice: number;
+  /** Member invites: single use, this long. */
+  inviteTtlMs: number;
+  /** Member invites (per organization) and service codes (per car owner and car) per hour. */
+  maxInvitesPerHour: number;
+  /** Invite accepts and service code redemptions tried per user per hour. */
+  maxAcceptsPerHour: number;
+}
+
 export type SmsProviderName = "console" | "outbox";
 
 export type CertificateIssuerName = "none";
@@ -257,6 +296,7 @@ export interface AppConfig {
   devices: DevicePolicy;
   commands: CommandPolicy;
   access: AccessPolicy;
+  orgs: OrgPolicy;
 }
 
 const SECOND = 1000;
@@ -282,6 +322,26 @@ export const DEFAULT_SHARE_LINK_POLICY: ShareLinkPolicy = {
   defaultTtlMs: 7 * DAY,
   maxTtlMs: 30 * DAY,
   maxActivePerReport: 10,
+};
+
+export const DEFAULT_ORG_POLICY: OrgPolicy = {
+  enabled: true,
+  keySlots: "per_person_shared",
+  adminKeys: "assigned_groups",
+  engineForMembers: true,
+  serviceDefaultTtlMs: DAY,
+  serviceMaxTtlMs: 7 * DAY,
+  serviceTokenTtlMs: DAY,
+  workshopLocation: false,
+  creation: "self_serve",
+  maxOrgsPerUser: 5,
+  maxMembersPerOrg: 200,
+  maxGroupsPerOrg: 100,
+  maxDevicesPerOrg: 500,
+  maxServiceLinksPerDevice: 3,
+  inviteTtlMs: 3 * DAY,
+  maxInvitesPerHour: 30,
+  maxAcceptsPerHour: 10,
 };
 
 export const DEFAULT_ACCESS_POLICY: AccessPolicy = {
@@ -404,6 +464,11 @@ const envSchema = z.object({
   ACCESS_GUEST_DEFAULT_TTL_SECONDS: seconds(DEFAULT_ACCESS_POLICY.guestDefaultTtlMs, HOUR, 30 * DAY),
   ACCESS_GUEST_MAX_TTL_SECONDS: seconds(DEFAULT_ACCESS_POLICY.guestMaxTtlMs, HOUR, 30 * DAY),
   ACCESS_ENGINE_FOR_SHARES: z.enum(["0", "1"], "must be 0 or 1").default("1"),
+  ORGS_ENABLED: z.enum(["0", "1"], "must be 0 or 1").default("1"),
+  ORGS_ENGINE_FOR_MEMBERS: z.enum(["0", "1"], "must be 0 or 1").default("1"),
+  ORGS_SERVICE_DEFAULT_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.serviceDefaultTtlMs, HOUR, 30 * DAY),
+  ORGS_SERVICE_MAX_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.serviceMaxTtlMs, HOUR, 30 * DAY),
+  ORGS_INVITE_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.inviteTtlMs, 10 * MINUTE, 14 * DAY),
   AI_PROVIDER: z.enum(["none", "anthropic"], "must be none or anthropic").default("none"),
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MODEL: z
@@ -550,6 +615,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
 
   if (e.SHARE_LINK_DEFAULT_TTL_SECONDS > e.SHARE_LINK_MAX_TTL_SECONDS) {
     problems.push("SHARE_LINK_DEFAULT_TTL_SECONDS: must not exceed SHARE_LINK_MAX_TTL_SECONDS");
+  }
+  if (e.ORGS_SERVICE_DEFAULT_TTL_SECONDS > e.ORGS_SERVICE_MAX_TTL_SECONDS) {
+    problems.push("ORGS_SERVICE_DEFAULT_TTL_SECONDS: must not exceed ORGS_SERVICE_MAX_TTL_SECONDS");
   }
   if (e.ACCESS_GUEST_DEFAULT_TTL_SECONDS > e.ACCESS_GUEST_MAX_TTL_SECONDS) {
     problems.push("ACCESS_GUEST_DEFAULT_TTL_SECONDS: must not exceed ACCESS_GUEST_MAX_TTL_SECONDS");
@@ -719,6 +787,14 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       guestDefaultTtlMs: e.ACCESS_GUEST_DEFAULT_TTL_SECONDS * SECOND,
       guestMaxTtlMs: e.ACCESS_GUEST_MAX_TTL_SECONDS * SECOND,
       engineForShares: e.ACCESS_ENGINE_FOR_SHARES === "1",
+    },
+    orgs: {
+      ...DEFAULT_ORG_POLICY,
+      enabled: e.ORGS_ENABLED === "1",
+      engineForMembers: e.ORGS_ENGINE_FOR_MEMBERS === "1",
+      serviceDefaultTtlMs: e.ORGS_SERVICE_DEFAULT_TTL_SECONDS * SECOND,
+      serviceMaxTtlMs: e.ORGS_SERVICE_MAX_TTL_SECONDS * SECOND,
+      inviteTtlMs: e.ORGS_INVITE_TTL_SECONDS * SECOND,
     },
     devices: {
       ...DEFAULT_DEVICE_POLICY,

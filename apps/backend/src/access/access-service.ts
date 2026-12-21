@@ -21,6 +21,7 @@ import { ApiError, badRequest, conflict, notFound, tooManyRequests } from "../sh
 import type { Logger } from "../shared/logger.js";
 import { uuidSchema } from "../shared/schemas.js";
 import type { RecordStore } from "../sync/record-store.js";
+import type { OrgAccessSource } from "./org-service.js";
 import {
   COMMAND_PERMISSION,
   type KidRole,
@@ -32,6 +33,12 @@ import {
 } from "./roles.js";
 
 const HOUR = 3_600_000;
+/**
+ * Keys a car holds besides its owner's: family shares and organization members together. The owner and six
+ * more fill one kid table message (1024 bytes, command-protocol §9); the device's 8 rows leave room for
+ * recently revoked keys.
+ */
+export const MAX_KEY_SLOTS = 6;
 const EXPIRY_PAGE = 100;
 const EXPIRY_MAX_PAGES = 10;
 /** `inv_` + 32 random bytes in base64url (crypto.randomToken). */
@@ -58,8 +65,13 @@ export interface EffectiveAccess {
   kidRole: KidRole;
   keySubject: string;
   engineAllowed: boolean;
-  /** The share behind it; null for the owner. */
+  /** The share behind it; null for the owner and organization members. */
   grant: AccessGrantRecord | null;
+  /**
+   * An organization member whose role sends commands but who has no key on the car: its key slots are full
+   * (MAX_KEY_SLOTS). Commands are refused with `no_key_slot`; the device would not know the key.
+   */
+  noKeySlot?: boolean;
 }
 
 /** One active share as the device's kid table holds it. */
@@ -72,7 +84,10 @@ export interface ActiveShareKey {
 export interface AccessResolver {
   /** The caller's access to the device, or null when they have none. */
   resolve(userId: string, device: DeviceRecord): Promise<EffectiveAccess | null>;
-  /** The device's active shares (current owner period, not ended, not past their end), oldest first. */
+  /**
+   * The keys the device's table holds besides the owner's: active family shares (current owner period, not
+   * ended, not past their end), oldest first, then organization members, at most MAX_KEY_SLOTS.
+   */
   activeShareKeys(device: DeviceRecord): Promise<ActiveShareKey[]>;
 }
 
@@ -144,6 +159,8 @@ export interface AccessServiceDeps {
   logger: Logger;
   policy: AccessPolicy;
   kidSync?: AccessKidHooks;
+  /** Fleets (docs/specs/access-control.md §6); attached after both services exist. */
+  orgs?: OrgAccessSource;
 }
 
 const COMMANDS: readonly CommandCode[] = Object.keys(COMMAND_PERMISSION) as CommandCode[];
@@ -186,6 +203,11 @@ export class AccessService implements AccessResolver {
     this.deps.kidSync = hooks;
   }
 
+  /** Organizations read the key slots from here and add their members' keys to them. */
+  attachOrgs(orgs: OrgAccessSource): void {
+    this.deps.orgs = orgs;
+  }
+
   // --- resolver ------------------------------------------------------------------------------------------
 
   async resolve(userId: string, device: DeviceRecord): Promise<EffectiveAccess | null> {
@@ -197,7 +219,7 @@ export class AccessService implements AccessResolver {
     const now = this.deps.clock.now();
     const grants = await this.deps.store.listOpenGrantsForGrantee(userId);
     const grant = grants.find((g) => g.deviceId === device.id && isOpenGrant(g, binding.id, now));
-    if (grant === undefined) return null;
+    if (grant === undefined) return this.resolveOrg(userId, device);
     const engineAllowed = this.engineAllowed(grant);
     return {
       role: grant.role,
@@ -212,13 +234,33 @@ export class AccessService implements AccessResolver {
     const binding = device.binding;
     if (binding === null) return [];
     const now = this.deps.clock.now();
-    return (await this.deps.store.listGrants(device.id, binding.id))
+    const shares = (await this.deps.store.listGrants(device.id, binding.id))
       .filter((g) => isOpenGrant(g, binding.id, now))
       .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
       .map((g) => ({
         keySubject: grantSubject(g.id),
         kidRole: kidRoleForShare(g.role, this.engineAllowed(g)),
       }));
+    // Family shares first (the owner chose them for this car), then fleet members in the order they joined.
+    const members = (await this.deps.orgs?.deviceKeys(device)) ?? [];
+    return [...shares, ...members.map((m) => ({ keySubject: m.keySubject, kidRole: m.kidRole }))].slice(
+      0,
+      MAX_KEY_SLOTS,
+    );
+  }
+
+  /** Fleet access to the car; `noKeySlot` when the member's key did not fit in the car's table. */
+  private async resolveOrg(userId: string, device: DeviceRecord): Promise<EffectiveAccess | null> {
+    const access = (await this.deps.orgs?.resolveMember(userId, device)) ?? null;
+    if (access === null) return null;
+    const keys = await this.activeShareKeys(device);
+    const { memberId: _memberId, ...rest } = access;
+    return keys.some((k) => k.keySubject === access.keySubject) ? rest : { ...rest, noKeySlot: true };
+  }
+
+  /** Organization members holding a key on the car (their slots count against new shares). */
+  private async memberKeyCount(device: DeviceRecord): Promise<number> {
+    return ((await this.deps.orgs?.deviceKeys(device)) ?? []).length;
   }
 
   // --- owner ---------------------------------------------------------------------------------------------
@@ -245,7 +287,8 @@ export class AccessService implements AccessResolver {
     );
     if (!rate.allowed) throw tooManyRequests(rate.retryAfterMs / 1000);
     const now = clock.now();
-    if ((await this.sharesInUse(device.id, binding.id, now)) >= policy.maxSharesPerDevice) {
+    const inUse = await this.sharesInUse(device.id, binding.id, now);
+    if (inUse >= policy.maxSharesPerDevice || inUse + (await this.memberKeyCount(device)) >= MAX_KEY_SLOTS) {
       throw conflict("too_many_shares");
     }
 
@@ -354,7 +397,12 @@ export class AccessService implements AccessResolver {
       isOpenGrant(g, binding.id, now),
     );
     if (openGrants.some((g) => g.granteeUserId === auth.userId)) throw conflict("already_shared");
-    if (openGrants.length >= policy.maxSharesPerDevice) throw conflict("too_many_shares");
+    if (
+      openGrants.length >= policy.maxSharesPerDevice ||
+      openGrants.length + (await this.memberKeyCount(device)) >= MAX_KEY_SLOTS
+    ) {
+      throw conflict("too_many_shares");
+    }
 
     const grant: AccessGrantRecord = {
       id: randomUuid(),

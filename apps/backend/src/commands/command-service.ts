@@ -149,6 +149,8 @@ export class CommandService implements CommandReplyIngest {
     // The role matrix (docs/specs/access-control.md): a viewer may not unlock, only the owner and drivers
     // the owner chose may start the engine. The device checks the key's role again.
     if (!accessAllowsCommand(access, parsed.command)) return denied(new ApiError(403, "role_not_allowed"));
+    // A fleet member whose key did not fit in the car's kid table: the device would refuse an unknown key.
+    if (access.noKeySlot === true) return denied(conflict("no_key_slot"));
     if (device.status !== "active") return denied(conflict("device_inactive"));
     if (CONFIRM_REQUIRED.has(parsed.command) && input.confirm !== true) {
       return denied(badRequest("confirm_required"));
