@@ -1241,7 +1241,11 @@
       "you": "You",
       "remove": "Remove",
       "removeTitle": "Remove the member?",
-      "removeText": "This person will no longer see the organization's cars; their key leaves the cars."
+      "removeText": "This person will no longer see the organization's cars; their key leaves the cars.",
+      "edit": "Edit",
+      "editTitle": "{{name}}: role and groups",
+      "editHint": "Their keys on the cars change to the new role at once.",
+      "save": "Save"
     },
     "invite": {
       "title": "Invite a member",
@@ -1309,6 +1313,14 @@
       "step_up_cancelled": "Confirmation cancelled.",
       "no_session": "Please sign in again.",
       "failed": "Something went wrong. Try again."
+    },
+    "engine": {
+      "title": "Engine start (only you, the car's owner)",
+      "intro": "Lets a fleet manager or driver of this car's group start and stop the engine remotely. The car's safety checks still apply.",
+      "nobody": "No fleet manager or driver in this car's group.",
+      "count": "{{count}} people can start the engine",
+      "confirmOn": "Confirm giving engine start",
+      "confirmOff": "Confirm taking engine start away"
     }
   }
 }

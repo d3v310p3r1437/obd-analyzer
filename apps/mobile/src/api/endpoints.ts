@@ -30,6 +30,7 @@ import {
   orgGroupSchema,
   orgInviteListSchema,
   orgMemberListSchema,
+  orgMemberSchema,
   orgSummaryListSchema,
   serviceAccessSchema,
 } from "./schemas";
@@ -463,6 +464,13 @@ export interface OrgsApi {
   accept(token: string, o?: CallOptions): Promise<OrgDetail>;
   members(orgId: string, o?: CallOptions): Promise<OrgMember[]>;
   removeMember(orgId: string, memberId: string, o?: CallOptions): Promise<void>;
+  /** Changes another member's role and groups (never more than the caller may hand out). */
+  updateMember(
+    orgId: string,
+    memberId: string,
+    body: { role?: OrgRole; groupIds?: string[] },
+    o?: CallOptions,
+  ): Promise<OrgMember>;
   invites(orgId: string, o?: CallOptions): Promise<OrgInvite[]>;
   createInvite(
     orgId: string,
@@ -480,6 +488,13 @@ export interface OrgsApi {
   ): Promise<OrgDevice>;
   moveDevice(orgId: string, deviceId: string, groupId: string | null, o?: CallOptions): Promise<OrgDevice>;
   removeDevice(orgId: string, deviceId: string, o?: CallOptions): Promise<void>;
+  /** The car's owner only: remote engine start/stop for one fleet manager or driver on this car. */
+  setEngine(
+    orgId: string,
+    deviceId: string,
+    body: { memberId: string; allowed: boolean },
+    o?: CallOptions & { stepUpProof?: string },
+  ): Promise<OrgDevice>;
   redeemService(orgId: string, token: string, o?: CallOptions): Promise<OrgDevice>;
   /** Car owner: a single-use code for one workshop. */
   createServiceToken(
@@ -540,6 +555,15 @@ export function createOrgsApi(client: ApiClient): OrgsApi {
         method: "DELETE",
         path: `${org(orgId)}/members/${pathSegment(memberId)}`,
         auth: true,
+        ...sig(o),
+      }),
+    updateMember: (orgId, memberId, body, o) =>
+      client.request({
+        method: "PATCH",
+        path: `${org(orgId)}/members/${pathSegment(memberId)}`,
+        auth: true,
+        body,
+        schema: orgMemberSchema,
         ...sig(o),
       }),
     invites: (orgId, o) =>
@@ -617,6 +641,16 @@ export function createOrgsApi(client: ApiClient): OrgsApi {
         path: `${org(orgId)}/devices/${pathSegment(deviceId)}`,
         auth: true,
         ...sig(o),
+      }),
+    setEngine: (orgId, deviceId, body, o) =>
+      client.request({
+        method: "PUT",
+        path: `${org(orgId)}/devices/${pathSegment(deviceId)}/engine`,
+        auth: true,
+        body,
+        schema: orgDeviceSchema,
+        ...sig(o),
+        ...proof(o),
       }),
     redeemService: (orgId, token, o) =>
       client.request({

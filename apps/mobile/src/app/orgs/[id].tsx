@@ -22,13 +22,16 @@ import {
   addCar,
   assignableGroups,
   carTitle,
+  engineCandidates,
   invitableRoles,
   inviteMember,
   managesOrg,
+  memberChange,
   orgErrorOf,
   orgFlowDeps,
   orgsApi,
   parseCode,
+  setEngine,
 } from "../../orgs";
 import { confirmAction } from "../../platform/confirm";
 import { devicesStore, summarizeDevice, useDevices } from "../../telematics";
@@ -64,6 +67,9 @@ export default function OrgScreen() {
   const [groupName, setGroupName] = useState("");
   const [carGroup, setCarGroup] = useState<string>(NO_GROUP);
   const [serviceCode, setServiceCode] = useState("");
+  const [editing, setEditing] = useState<{ memberId: string; role: OrgRole; groupIds: string[] } | null>(
+    null,
+  );
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -124,6 +130,8 @@ export default function OrgScreen() {
   const date = (ms: number) => new Date(ms).toLocaleString(i18n.language);
   const prompt = { message: t("orgs.confirmPrompt"), cancelLabel: t("orgs.cancel") };
   const inOrg = new Set(cars.map((c) => c.deviceId));
+  // Cars the signed-in user owns: only their owner turns engine start on for a member.
+  const ownCars = new Set(myDevices.devices.map((d) => d.id));
   const addable = myDevices.devices
     .map((d) => summarizeDevice(d, myDevices.vehicles))
     .filter((d) => d.active && !inOrg.has(d.id));
@@ -169,6 +177,32 @@ export default function OrgScreen() {
     if (!r.ok) setError(r.error);
     else setError(null);
     void load();
+  };
+
+  const toggleEngine = async (deviceId: string, memberId: string, allowed: boolean) => {
+    setBusy(true);
+    const r = await setEngine(orgFlowDeps, org.orgId, deviceId, memberId, allowed, {
+      message: t(allowed ? "orgs.engine.confirmOn" : "orgs.engine.confirmOff"),
+      cancelLabel: t("orgs.cancel"),
+    });
+    setBusy(false);
+    setError(r.ok ? null : r.error);
+    void load();
+  };
+
+  const editedMember =
+    editing === null ? null : (members.find((m) => m.memberId === editing.memberId) ?? null);
+  const saveMember = () => {
+    if (editing === null || editedMember === null) return;
+    const change = memberChange(editedMember, editing);
+    if (change === null) {
+      setEditing(null);
+      return;
+    }
+    void run(async () => {
+      await orgsApi.updateMember(org.orgId, editing.memberId, change);
+      setEditing(null);
+    });
   };
 
   const redeem = () => {
@@ -265,6 +299,36 @@ export default function OrgScreen() {
             </Label>
           )}
           {!c.keySlot && <Badge tone="warning" icon="key-outline" text={t("orgs.cars.noKeySlot")} />}
+          {c.kind === "fleet" && ownCars.has(c.deviceId) && (
+            <>
+              <Label variant="caption">{t("orgs.engine.title")}</Label>
+              <Label variant="caption" muted>
+                {t("orgs.engine.intro")}
+              </Label>
+              {engineCandidates(members, c.groupId).length === 0 && (
+                <Label variant="caption" muted>
+                  {t("orgs.engine.nobody")}
+                </Label>
+              )}
+              {engineCandidates(members, c.groupId).map((m) => (
+                <Toggle
+                  key={m.memberId}
+                  label={m.label ?? t(`orgs.role.${m.role}`)}
+                  hint={t(`orgs.role.${m.role}`)}
+                  value={c.engineMemberIds?.includes(m.memberId) === true}
+                  disabled={busy}
+                  onValueChange={(on) => void toggleEngine(c.deviceId, m.memberId, on)}
+                />
+              ))}
+              {(c.engineMemberIds?.length ?? 0) > 0 && (
+                <Badge
+                  tone="warning"
+                  icon="warning-outline"
+                  text={t("orgs.engine.count", { count: c.engineMemberIds?.length ?? 0 })}
+                />
+              )}
+            </>
+          )}
           {c.commands.length > 0 && (
             <Button
               icon="key-outline"
@@ -385,26 +449,85 @@ export default function OrgScreen() {
                   t(`orgs.role.${m.role}`),
                   ...(isFleet && m.groupIds.length > 0 ? [m.groupIds.map(groupLabel).join(", ")] : []),
                 ].join(" · ")}
-                value={
-                  !m.you && roles.includes(m.role) ? (
-                    <Button
-                      variant="outline"
-                      title={t("orgs.members.remove")}
-                      disabled={busy}
-                      onPress={() =>
-                        confirm(
-                          t("orgs.members.removeTitle"),
-                          t("orgs.members.removeText"),
-                          t("orgs.members.remove"),
-                          () => orgsApi.removeMember(org.orgId, m.memberId),
-                        )
-                      }
-                    />
-                  ) : undefined
-                }
+                {...(!m.you && roles.includes(m.role)
+                  ? {
+                      onPress: () =>
+                        setEditing({ memberId: m.memberId, role: m.role, groupIds: [...m.groupIds] }),
+                      value: (
+                        <Label variant="caption" muted>
+                          {t("orgs.members.edit")}
+                        </Label>
+                      ),
+                    }
+                  : {})}
               />
             ))}
           </Card>
+
+          {editing !== null && editedMember !== null && (
+            <Card>
+              <Label variant="heading">
+                {t("orgs.members.editTitle", {
+                  name: editedMember.label ?? t(`orgs.role.${editedMember.role}`),
+                })}
+              </Label>
+              <Segmented<OrgRole>
+                value={editing.role}
+                accessibilityLabel={t("orgs.invite.role")}
+                options={roles.map((r) => ({ value: r, label: t(`orgs.role.${r}`) }))}
+                onChange={(role) => setEditing((e) => (e === null ? e : { ...e, role }))}
+              />
+              <Label variant="caption" muted>
+                {t(`orgs.roleHint.${editing.role}`)}
+              </Label>
+              {isFleet &&
+                groupsToAssign.map((g) => (
+                  <Toggle
+                    key={g.groupId}
+                    label={g.name}
+                    value={editing.groupIds.includes(g.groupId)}
+                    onValueChange={(on) =>
+                      setEditing((e) =>
+                        e === null
+                          ? e
+                          : {
+                              ...e,
+                              groupIds: on
+                                ? [...e.groupIds, g.groupId]
+                                : e.groupIds.filter((x) => x !== g.groupId),
+                            },
+                      )
+                    }
+                  />
+                ))}
+              <Label variant="caption" muted>
+                {t("orgs.members.editHint")}
+              </Label>
+              <Button icon="checkmark" title={t("orgs.members.save")} disabled={busy} onPress={saveMember} />
+              <Button
+                variant="outline"
+                title={t("orgs.members.remove")}
+                disabled={busy}
+                onPress={() =>
+                  confirm(
+                    t("orgs.members.removeTitle"),
+                    t("orgs.members.removeText"),
+                    t("orgs.members.remove"),
+                    async () => {
+                      await orgsApi.removeMember(org.orgId, editedMember.memberId);
+                      setEditing(null);
+                    },
+                  )
+                }
+              />
+              <Button
+                variant="ghost"
+                title={t("orgs.cancel")}
+                disabled={busy}
+                onPress={() => setEditing(null)}
+              />
+            </Card>
+          )}
 
           {invites.length > 0 && (
             <>

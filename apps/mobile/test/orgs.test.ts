@@ -6,12 +6,15 @@ import {
   addCar,
   assignableGroups,
   carTitle,
+  engineCandidates,
   invitableRoles,
   inviteMember,
   makeServiceCode,
   managesOrg,
+  memberChange,
   orgErrorOf,
   parseCode,
+  setEngine,
 } from "../src/orgs/org-flow";
 import { AT, json } from "./telematics-fixtures";
 
@@ -57,6 +60,10 @@ function deps(over: Partial<OrgFlowDeps> = {}): OrgFlowDeps & { calls: unknown[]
       addDevice: async (orgId, body, o) => {
         calls.push({ orgId, body, o });
         return { ...CAR, kind: "fleet" as const };
+      },
+      setEngine: async (orgId, deviceId, body, o) => {
+        calls.push({ orgId, deviceId, body, o });
+        return { ...CAR, kind: "fleet" as const, engineMemberIds: body.allowed ? [body.memberId] : [] };
       },
       createServiceToken: async (deviceId, body, o) => {
         calls.push({ deviceId, body, o });
@@ -115,6 +122,69 @@ describe("roles on the screen", () => {
   it("names a car by its vehicle, else its device id", () => {
     expect(carTitle(CAR)).toBe("Hyundai Porter 2019");
     expect(carTitle({ ...CAR, vehicle: null })).toBe("OBDA1");
+  });
+});
+
+describe("editing members and engine start", () => {
+  const member = (
+    memberId: string,
+    role: "driver" | "viewer" | "fleet_manager",
+    groupIds: string[],
+    you = false,
+  ) => ({
+    memberId,
+    role,
+    groupIds,
+    label: null,
+    createdAt: 1,
+    you,
+  });
+
+  it("offers engine start only to fleet managers and drivers of the car's group, not to the owner", () => {
+    const members = [
+      member("a", "driver", [GROUP]),
+      member("b", "viewer", [GROUP]),
+      member("c", "driver", [OTHER_GROUP]),
+      member("d", "fleet_manager", [GROUP, OTHER_GROUP]),
+      member("e", "fleet_manager", [GROUP], true),
+    ];
+    expect(engineCandidates(members, GROUP).map((m) => m.memberId)).toEqual(["a", "d"]);
+    expect(engineCandidates(members, null)).toEqual([]);
+  });
+
+  it("sends only what changed for a member", () => {
+    const current = { role: "driver" as const, groupIds: [GROUP] };
+    expect(memberChange(current, { role: "driver", groupIds: [GROUP] })).toBeNull();
+    expect(memberChange(current, { role: "viewer", groupIds: [GROUP] })).toEqual({ role: "viewer" });
+    expect(memberChange(current, { role: "driver", groupIds: [OTHER_GROUP, OTHER_GROUP] })).toEqual({
+      groupIds: [OTHER_GROUP],
+    });
+    expect(memberChange(current, { role: "driver", groupIds: [] })).toEqual({ groupIds: [] });
+  });
+
+  it("turns engine start on and off only through the phone's gate and the car's step-up", async () => {
+    const proof = vi.fn(async () => ({ ok: true as const, proof: "c.sig" }));
+    const d = deps({ serverStepUp: { proof } });
+    const on = await setEngine(d, ORG, "OBDA1", "a", true, PROMPT);
+    expect(on.ok && on.value.engineMemberIds).toEqual(["a"]);
+    expect(proof).toHaveBeenLastCalledWith("share:OBDA1");
+    expect(d.calls[0]).toEqual({
+      orgId: ORG,
+      deviceId: "OBDA1",
+      body: { memberId: "a", allowed: true },
+      o: { stepUpProof: "c.sig" },
+    });
+    const cancelled = deps({
+      stepUp: {
+        availability: async () => "ready",
+        authenticate: async () => ({ ok: false, reason: "cancelled" }),
+      },
+    });
+    expect(await setEngine(cancelled, ORG, "OBDA1", "a", false, PROMPT)).toEqual({
+      ok: false,
+      error: "step_up_cancelled",
+    });
+    expect(cancelled.calls).toEqual([]);
   });
 });
 
@@ -228,6 +298,53 @@ describe("organizations API", () => {
     });
     expect(await api.serviceAccess("OBDA1")).toEqual({ links: [], tokens: [] });
     expect(calls[3]?.url).toBe("https://api.example.mn/v1/devices/OBDA1/service-access");
+  });
+
+  it("changes a member with PATCH and the engine switch with PUT and the step-up header", async () => {
+    const calls: { url: string; method: string; headers: Record<string, string>; body?: string }[] = [];
+    const member = {
+      memberId: INVITE.inviteId,
+      role: "viewer",
+      groupIds: [],
+      label: null,
+      createdAt: 1,
+      you: false,
+    };
+    const replies = [json(200, member), json(200, { ...CAR, engineMemberIds: [INVITE.inviteId] })];
+    const fetch: HttpFetch = async (url, init) => {
+      calls.push({
+        url,
+        method: init.method,
+        headers: init.headers,
+        ...(init.body ? { body: init.body } : {}),
+      });
+      return replies.shift() ?? json(500, null);
+    };
+    const api = createOrgsApi(
+      createApiClient({
+        apiUrl: "https://api.example.mn",
+        fetch,
+        tokens: { getAccessToken: () => Promise.resolve(AT) },
+      }),
+    );
+    expect((await api.updateMember(ORG, INVITE.inviteId, { role: "viewer" })).role).toBe("viewer");
+    expect(calls[0]).toMatchObject({
+      method: "PATCH",
+      url: `https://api.example.mn/v1/orgs/${ORG}/members/${INVITE.inviteId}`,
+      body: JSON.stringify({ role: "viewer" }),
+    });
+    const car = await api.setEngine(
+      ORG,
+      "OBDA1",
+      { memberId: INVITE.inviteId, allowed: true },
+      { stepUpProof: `${"0".repeat(36)}.${"b".repeat(86)}` },
+    );
+    expect(car.engineMemberIds).toEqual([INVITE.inviteId]);
+    expect(calls[1]).toMatchObject({
+      method: "PUT",
+      url: `https://api.example.mn/v1/orgs/${ORG}/devices/OBDA1/engine`,
+    });
+    expect(calls[1]?.headers["X-Obda-Step-Up"]).toBeDefined();
   });
 
   it("refuses a reply whose code is not an invite code", async () => {
