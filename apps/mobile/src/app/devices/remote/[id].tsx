@@ -13,8 +13,8 @@ import {
   useNow,
 } from "../../../components/telematics-ui";
 import { Button, Card, Label, Notice, Screen, type IconName } from "../../../components/ui";
-import { type AccessErrorKey, accessApi, accessErrorOf } from "../../../access";
-import type { SharedDeviceDetail } from "../../../api/schemas";
+import { accessApi, accessErrorOf } from "../../../access";
+import { orgErrorOf, orgsApi } from "../../../orgs";
 import { MapView } from "../../../map/MapView";
 import {
   type CommandAvailability,
@@ -29,6 +29,16 @@ import {
 } from "../../../remote";
 import { devicesStore, useDevices } from "../../../telematics";
 import { useTheme } from "../../../theme/useTheme";
+
+/** A car this user does not own (shared with them, or a fleet car), as the screen needs it. */
+interface NotOwnedCar {
+  deviceId: string;
+  device: { status: string; locationConsent: boolean; lastSeenAt: number | null };
+  latest: { ts: number; speedKmh: number | null; motion: boolean | null } | null;
+  commands: string[];
+  /** Whose car and why the user may use it, already worded. */
+  note: string;
+}
 
 /** Icon and emphasis per command: actions that open or start the car stand out as "danger". */
 const COMMAND_STYLE: Partial<
@@ -46,16 +56,19 @@ const COMMAND_STYLE: Partial<
 
 /**
  * Remote control of one T2 device (P4-05): command buttons, status tracking and the SMS fallback. With
- * `?shared=1` the same screen serves a car someone shared with this user (docs/specs/access-control.md):
- * only the commands the share allows, no SMS fallback (its key is the owner's).
+ * `?shared=1` the same screen serves a car someone shared with this user, with `?org=<id>` a car of a fleet the
+ * user works in (docs/specs/access-control.md): only the commands their role allows, no SMS fallback (its
+ * key is the owner's).
  */
 export default function RemoteControlScreen() {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
-  const { id, shared } = useLocalSearchParams<{ id: string; shared?: string }>();
-  const isShared = shared === "1";
-  const [sharedDetail, setSharedDetail] = useState<SharedDeviceDetail | null>(null);
-  const [sharedError, setSharedError] = useState<AccessErrorKey | null>(null);
+  const { id, shared, org } = useLocalSearchParams<{ id: string; shared?: string; org?: string }>();
+  const orgId = typeof org === "string" && org.length > 0 ? org : null;
+  const isShared = shared === "1" || orgId !== null;
+  const [sharedDetail, setSharedDetail] = useState<NotOwnedCar | null>(null);
+  /** Full i18n key of why the car could not be loaded. */
+  const [sharedError, setSharedError] = useState<string | null>(null);
   const session = useSession((s) => s.status);
   const detail = useDevices((s) => s.detail);
   const remote = useRemote((s) => s);
@@ -67,19 +80,42 @@ export default function RemoteControlScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!BACKEND_CONFIGURED || session !== "signed_in" || !id) return;
-      if (isShared) {
+      if (orgId !== null) {
+        orgsApi
+          .device(orgId, id)
+          .then((d) => {
+            setSharedDetail({
+              deviceId: d.deviceId,
+              device: { status: d.status, locationConsent: d.locationConsent, lastSeenAt: d.lastSeenAt },
+              latest: d.latest,
+              commands: d.commands,
+              note: d.keySlot ? t("orgs.remote.member") : t("orgs.remote.noKeySlot"),
+            });
+            setSharedError(null);
+          })
+          .catch((err: unknown) => setSharedError(`orgs.error.${orgErrorOf(err)}`));
+      } else if (isShared) {
         accessApi
           .sharedDetail(id)
           .then((d) => {
-            setSharedDetail(d);
+            setSharedDetail({
+              ...d,
+              note: t("access.shared.asRole", {
+                role: t(`access.role.${d.role}`),
+                until:
+                  d.expiresAt === null
+                    ? t("access.noEnd")
+                    : t("access.until", { date: new Date(d.expiresAt).toLocaleString(i18n.language) }),
+              }),
+            });
             setSharedError(null);
           })
-          .catch((err: unknown) => setSharedError(accessErrorOf(err)));
+          .catch((err: unknown) => setSharedError(`access.error.${accessErrorOf(err)}`));
       } else if (devicesStore.getState().detail.deviceId !== id) {
         void devicesStore.getState().loadDetail(id);
       }
       void remoteStore.getState().open(id);
-    }, [id, session, isShared]),
+    }, [id, session, isShared, orgId]),
   );
 
   const sharedHere = isShared && sharedDetail?.deviceId === id ? sharedDetail : null;
@@ -240,21 +276,11 @@ export default function RemoteControlScreen() {
         </Card>
       )}
 
-      {sharedHere && (
-        <Notice tone="info">
-          {t("access.shared.asRole", {
-            role: t(`access.role.${sharedHere.role}`),
-            until:
-              sharedHere.expiresAt === null
-                ? t("access.noEnd")
-                : t("access.until", { date: new Date(sharedHere.expiresAt).toLocaleString(i18n.language) }),
-          })}
-        </Notice>
-      )}
+      {sharedHere && <Notice tone="info">{sharedHere.note}</Notice>}
 
       {!device &&
         (isShared && sharedError !== null ? (
-          <ErrorCard>{t(`access.error.${sharedError}`)}</ErrorCard>
+          <ErrorCard>{t(sharedError)}</ErrorCard>
         ) : !isShared && detail.deviceId === id && detail.status === "error" && detail.error ? (
           <ErrorCard>{t(`devices.error.${detail.error}`)}</ErrorCard>
         ) : (

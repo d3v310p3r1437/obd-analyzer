@@ -12,6 +12,26 @@ import {
   sharedDeviceListSchema,
   sharedDeviceDetailSchema,
   sharedDeviceSchema,
+  type CreatedOrgInvite,
+  type CreatedServiceToken,
+  type OrgDetail,
+  type OrgDevice,
+  type OrgInvite,
+  type OrgKind,
+  type OrgMember,
+  type OrgRole,
+  type OrgSummary,
+  type ServiceAccess,
+  createdOrgInviteSchema,
+  createdServiceTokenSchema,
+  orgDetailSchema,
+  orgDeviceListSchema,
+  orgDeviceSchema,
+  orgGroupSchema,
+  orgInviteListSchema,
+  orgMemberListSchema,
+  orgSummaryListSchema,
+  serviceAccessSchema,
 } from "./schemas";
 import {
   type Alert,
@@ -429,6 +449,207 @@ export function createAccessApi(client: ApiClient): AccessApi {
         path: `/v1/access/shared/${pathSegment(deviceId)}`,
         auth: true,
         schema: sharedDeviceDetailSchema,
+        ...sig(o),
+      }),
+  };
+}
+
+/** Fleets and workshops (docs/specs/access-control.md §6). A non-member gets 404 for all of an organization. */
+export interface OrgsApi {
+  list(o?: CallOptions): Promise<OrgSummary[]>;
+  create(body: { kind: OrgKind; name: string }, o?: CallOptions): Promise<OrgDetail>;
+  get(orgId: string, o?: CallOptions): Promise<OrgDetail>;
+  close(orgId: string, o?: CallOptions): Promise<void>;
+  accept(token: string, o?: CallOptions): Promise<OrgDetail>;
+  members(orgId: string, o?: CallOptions): Promise<OrgMember[]>;
+  removeMember(orgId: string, memberId: string, o?: CallOptions): Promise<void>;
+  invites(orgId: string, o?: CallOptions): Promise<OrgInvite[]>;
+  createInvite(
+    orgId: string,
+    body: { role: OrgRole; groupIds?: string[]; label?: string },
+    o?: CallOptions & { stepUpProof?: string },
+  ): Promise<CreatedOrgInvite>;
+  cancelInvite(orgId: string, inviteId: string, o?: CallOptions): Promise<void>;
+  createGroup(orgId: string, name: string, o?: CallOptions): Promise<{ groupId: string; name: string }>;
+  devices(orgId: string, o?: CallOptions): Promise<OrgDevice[]>;
+  device(orgId: string, deviceId: string, o?: CallOptions): Promise<OrgDevice>;
+  addDevice(
+    orgId: string,
+    body: { deviceId: string; groupId?: string },
+    o?: CallOptions & { stepUpProof?: string },
+  ): Promise<OrgDevice>;
+  moveDevice(orgId: string, deviceId: string, groupId: string | null, o?: CallOptions): Promise<OrgDevice>;
+  removeDevice(orgId: string, deviceId: string, o?: CallOptions): Promise<void>;
+  redeemService(orgId: string, token: string, o?: CallOptions): Promise<OrgDevice>;
+  /** Car owner: a single-use code for one workshop. */
+  createServiceToken(
+    deviceId: string,
+    body: { durationHours?: number },
+    o?: CallOptions & { stepUpProof?: string },
+  ): Promise<CreatedServiceToken>;
+  serviceAccess(deviceId: string, o?: CallOptions): Promise<ServiceAccess>;
+  endServiceAccess(deviceId: string, id: string, o?: CallOptions): Promise<void>;
+}
+
+export function createOrgsApi(client: ApiClient): OrgsApi {
+  const org = (orgId: string) => `/v1/orgs/${pathSegment(orgId)}`;
+  const service = (deviceId: string) => `/v1/devices/${pathSegment(deviceId)}/service-access`;
+  const proof = (o?: { stepUpProof?: string }) =>
+    o?.stepUpProof !== undefined ? { stepUpProof: o.stepUpProof } : {};
+  return {
+    list: (o) =>
+      client.request({
+        method: "GET",
+        path: "/v1/orgs",
+        auth: true,
+        schema: orgSummaryListSchema,
+        ...sig(o),
+      }),
+    create: (body, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/orgs",
+        auth: true,
+        body,
+        schema: orgDetailSchema,
+        ...sig(o),
+      }),
+    get: (orgId, o) =>
+      client.request({ method: "GET", path: org(orgId), auth: true, schema: orgDetailSchema, ...sig(o) }),
+    close: (orgId, o) =>
+      client.requestNoContent({ method: "DELETE", path: org(orgId), auth: true, ...sig(o) }),
+    accept: (token, o) =>
+      client.request({
+        method: "POST",
+        path: "/v1/orgs/accept",
+        auth: true,
+        body: { token },
+        schema: orgDetailSchema,
+        ...sig(o),
+      }),
+    members: (orgId, o) =>
+      client.request({
+        method: "GET",
+        path: `${org(orgId)}/members`,
+        auth: true,
+        schema: orgMemberListSchema,
+        ...sig(o),
+      }),
+    removeMember: (orgId, memberId, o) =>
+      client.requestNoContent({
+        method: "DELETE",
+        path: `${org(orgId)}/members/${pathSegment(memberId)}`,
+        auth: true,
+        ...sig(o),
+      }),
+    invites: (orgId, o) =>
+      client.request({
+        method: "GET",
+        path: `${org(orgId)}/invites`,
+        auth: true,
+        schema: orgInviteListSchema,
+        ...sig(o),
+      }),
+    createInvite: (orgId, body, o) =>
+      client.request({
+        method: "POST",
+        path: `${org(orgId)}/invites`,
+        auth: true,
+        body,
+        schema: createdOrgInviteSchema,
+        ...sig(o),
+        ...proof(o),
+      }),
+    cancelInvite: (orgId, inviteId, o) =>
+      client.requestNoContent({
+        method: "DELETE",
+        path: `${org(orgId)}/invites/${pathSegment(inviteId)}`,
+        auth: true,
+        ...sig(o),
+      }),
+    createGroup: (orgId, name, o) =>
+      client.request({
+        method: "POST",
+        path: `${org(orgId)}/groups`,
+        auth: true,
+        body: { name },
+        schema: orgGroupSchema,
+        ...sig(o),
+      }),
+    devices: (orgId, o) =>
+      client.request({
+        method: "GET",
+        path: `${org(orgId)}/devices`,
+        auth: true,
+        schema: orgDeviceListSchema,
+        ...sig(o),
+      }),
+    device: (orgId, deviceId, o) =>
+      client.request({
+        method: "GET",
+        path: `${org(orgId)}/devices/${pathSegment(deviceId)}`,
+        auth: true,
+        schema: orgDeviceSchema,
+        ...sig(o),
+      }),
+    addDevice: (orgId, body, o) =>
+      client.request({
+        method: "POST",
+        path: `${org(orgId)}/devices`,
+        auth: true,
+        body,
+        schema: orgDeviceSchema,
+        ...sig(o),
+        ...proof(o),
+      }),
+    moveDevice: (orgId, deviceId, groupId, o) =>
+      client.request({
+        method: "PATCH",
+        path: `${org(orgId)}/devices/${pathSegment(deviceId)}`,
+        auth: true,
+        body: { groupId },
+        schema: orgDeviceSchema,
+        ...sig(o),
+      }),
+    removeDevice: (orgId, deviceId, o) =>
+      client.requestNoContent({
+        method: "DELETE",
+        path: `${org(orgId)}/devices/${pathSegment(deviceId)}`,
+        auth: true,
+        ...sig(o),
+      }),
+    redeemService: (orgId, token, o) =>
+      client.request({
+        method: "POST",
+        path: `${org(orgId)}/service/redeem`,
+        auth: true,
+        body: { token },
+        schema: orgDeviceSchema,
+        ...sig(o),
+      }),
+    createServiceToken: (deviceId, body, o) =>
+      client.request({
+        method: "POST",
+        path: service(deviceId),
+        auth: true,
+        body,
+        schema: createdServiceTokenSchema,
+        ...sig(o),
+        ...proof(o),
+      }),
+    serviceAccess: (deviceId, o) =>
+      client.request({
+        method: "GET",
+        path: service(deviceId),
+        auth: true,
+        schema: serviceAccessSchema,
+        ...sig(o),
+      }),
+    endServiceAccess: (deviceId, id, o) =>
+      client.requestNoContent({
+        method: "DELETE",
+        path: `${service(deviceId)}/${pathSegment(id)}`,
+        auth: true,
         ...sig(o),
       }),
   };
