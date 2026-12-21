@@ -36,6 +36,7 @@ import {
   userKid,
 } from "./schema.js";
 import type { KidSyncHooks } from "./kid-sync-service.js";
+import { type AccessResolver, type EffectiveAccess, accessAllowsCommand } from "../access/access-service.js";
 
 /** What the API returns for one command (COMMAND-API contract). Times are ISO 8601 strings. */
 export interface CommandView {
@@ -90,6 +91,8 @@ export interface CommandServiceDeps {
   policy: CommandPolicy;
   /** Kid table sync (KID_SYNC=on): told when a device answers UNKNOWN_KID, so it gets its table again. */
   kidSync?: Pick<KidSyncHooks, "unknownKid">;
+  /** Who may use a device besides its owner (shares). Without it only the owner may. */
+  access?: Pick<AccessResolver, "resolve">;
 }
 
 const DEFAULT_PAGE = 20;
@@ -120,9 +123,10 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * `CommandSigner` port, payload per command-protocol §4) with a fresh `cmd_id`, a strictly increasing
  * per-device counter and a short expiry, publishes it to `v1/dev/{device_id}/cmd` and follows the device's
  * ack and result. The device re-checks everything (signature, counter, expiry, interlocks, its own limits);
- * this service is the first line: ownership, confirmation, rate limits, audit.
+ * this service is the first line: ownership or share and its role, confirmation, rate limits, audit.
  *
- * Every call is scoped to the caller: a device or command they do not own is a 404.
+ * Every call is scoped to the caller: a device they neither own nor have a share of, or a command they did
+ * not send, is a 404.
  */
 export class CommandService implements CommandReplyIngest {
   constructor(private readonly deps: CommandServiceDeps) {}
@@ -136,12 +140,15 @@ export class CommandService implements CommandReplyIngest {
     const { commands, signer, transport, clock, logger, policy } = this.deps;
     const parsed = parseCommand(input.command, input.params);
     if (parsed === null) throw badRequest("invalid_command");
-    const { device, binding } = await this.owned(auth.userId, rawDeviceId);
+    const { device, binding, access } = await this.owned(auth.userId, rawDeviceId);
     const denied = async (error: ApiError): Promise<never> => {
       await this.auditDenied(auth, device.id, parsed.command, error.code);
       throw error;
     };
 
+    // The role matrix (docs/specs/access-control.md): a viewer may not unlock, only the owner and drivers
+    // the owner chose may start the engine. The device checks the key's role again.
+    if (!accessAllowsCommand(access, parsed.command)) return denied(new ApiError(403, "role_not_allowed"));
     if (device.status !== "active") return denied(conflict("device_inactive"));
     if (CONFIRM_REQUIRED.has(parsed.command) && input.confirm !== true) {
       return denied(badRequest("confirm_required"));
@@ -168,7 +175,7 @@ export class CommandService implements CommandReplyIngest {
       device_id: device.id,
       expires_at: nowS + ttlS,
       issued_at: nowS,
-      kid: userKid(this.deps.keys, device.id, auth.userId, device.keyEpoch),
+      kid: userKid(this.deps.keys, device.id, access.keySubject, device.keyEpoch),
       params: parsed.params,
       v: 1,
     };
@@ -384,17 +391,25 @@ export class CommandService implements CommandReplyIngest {
 
   // --- internals ----------------------------------------------------------------------------------------
 
-  /** The caller's device; 404 when it does not exist or is not bound to them. */
+  /**
+   * The caller's device (they own it or it is shared with them); 404 when it does not exist or they have
+   * no access to it.
+   */
   private async owned(
     userId: string,
     rawId: string,
-  ): Promise<{ device: DeviceRecord; binding: DeviceBinding }> {
+  ): Promise<{ device: DeviceRecord; binding: DeviceBinding; access: EffectiveAccess }> {
     const parsed = deviceIdSchema.safeParse(rawId);
     if (!parsed.success) throw badRequest("invalid_id");
     const device = await this.deps.devices.get(parsed.data);
     const binding = device?.binding ?? null;
-    if (!device || binding === null || binding.userId !== userId) throw notFound();
-    return { device, binding };
+    if (!device || binding === null) throw notFound();
+    const access: EffectiveAccess | null =
+      binding.userId === userId
+        ? { role: "owner", kidRole: "owner", keySubject: userId, engineAllowed: true, grant: null }
+        : ((await this.deps.access?.resolve(userId, device)) ?? null);
+    if (access === null) throw notFound();
+    return { device, binding, access };
   }
 
   /** An idempotent retry: the same command and parameters get the stored command, anything else 409. */

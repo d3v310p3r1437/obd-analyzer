@@ -50,6 +50,7 @@ export {
   isValidStepUpPublicKey,
   signStepUp,
   stepUpCommandPurpose,
+  stepUpSharePurpose,
   stepUpMessage,
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,

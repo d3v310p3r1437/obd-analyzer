@@ -1,5 +1,6 @@
 import type { LlmClient } from "@obda/diag-ai";
 import { AnthropicLlm } from "@obda/diag-ai/anthropic";
+import { AccessService } from "./access/access-service.js";
 import { createMemoryRepositories } from "./adapters/memory.js";
 import type { DataStores } from "./adapters/postgres/core.js";
 import { AiService } from "./ai/ai-service.js";
@@ -66,6 +67,8 @@ export interface AppServices {
   mqtt: MqttTransport | null;
   /** Kid table sync (command-protocol §9); null unless KID_SYNC=on. */
   kidSync: KidSyncService | null;
+  /** Sharing a device with other people (docs/specs/access-control.md). */
+  access: AccessService;
 }
 
 export interface CreateServicesOptions {
@@ -188,7 +191,19 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
   if (config.env === "production" && !smsKeyDeriver.productionReady) {
     throw new Error(`SMS key vault "${smsKeyDeriver.name}" is not production-ready; refusing to start`);
   }
-  const kidSync = createKidSync(config, options, { repos, signer, mqtt, keys, clock, logger });
+  const access = new AccessService({
+    store: repos.access,
+    audit: repos.accessAudit,
+    devices: repos.devices,
+    records: store,
+    limiter: repos.rateLimiter,
+    keys,
+    clock,
+    logger,
+    policy: config.access,
+  });
+  const kidSync = createKidSync(config, options, { repos, signer, mqtt, keys, clock, logger, access });
+  if (kidSync !== null) access.attachKidSync(kidSync);
   const vehicles = new VehicleService(store, keys);
   const devices = new DeviceService({
     devices: repos.devices,
@@ -262,7 +277,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       clock,
       logger,
     }),
-    privacy: new PrivacyService({ repos, devices, clock, logger }),
+    privacy: new PrivacyService({ repos, devices, access, clock, logger }),
     ai: new AiService({
       kbEntries: options.kb?.entries ?? [],
       kbVersion: options.kb?.version ?? "empty",
@@ -292,10 +307,12 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       clock,
       logger,
       policy: config.commands,
+      access,
       ...(kidSync === null ? {} : { kidSync }),
     }),
     mqtt,
     kidSync,
+    access,
   };
 }
 
@@ -315,6 +332,7 @@ function createKidSync(
     keys: ServerKeys;
     clock: Clock;
     logger: Logger;
+    access: AccessService;
   },
 ): KidSyncService | null {
   const policy = config.commands.kidSync;
@@ -341,5 +359,6 @@ function createKidSync(
     clock: deps.clock,
     logger: deps.logger,
     policy,
+    shares: deps.access,
   });
 }

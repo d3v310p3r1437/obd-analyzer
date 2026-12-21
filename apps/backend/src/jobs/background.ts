@@ -8,9 +8,12 @@ export function createScheduler(config: JobsConfig, services: Pick<AppServices, 
   return config.scheduler === "interval" ? new IntervalScheduler(services.logger) : new NoopScheduler();
 }
 
-/** The periodic jobs of the telematics backend (P3-06), the command service (P4-01) and login retention. */
+/**
+ * The periodic jobs of the telematics backend (P3-06), the command service (P4-01), device shares and login
+ * retention.
+ */
 export function deviceJobs(
-  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "logger">,
+  services: Pick<AppServices, "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "access" | "logger">,
   config: JobsConfig,
   bridge: MqttBridge | null,
 ): Job[] {
@@ -41,6 +44,14 @@ export function deviceJobs(
       run: async () => {
         const expired = await services.commands.expireStale();
         if (expired > 0) services.logger.info("command expiry", { expired });
+      },
+    },
+    {
+      // Shares past their end date leave the devices' kid tables (the API refuses them from that moment).
+      name: "access-expiry",
+      intervalMs: config.commandExpiryIntervalMs,
+      run: async () => {
+        await services.access.expireDue();
       },
     },
   ];

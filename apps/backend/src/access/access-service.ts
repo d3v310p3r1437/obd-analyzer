@@ -1,0 +1,587 @@
+import { base64urlEncode, hexToBytes } from "@obda/core";
+import type { CommandCode } from "@obda/protocol";
+import { z } from "zod";
+import type { AuthContext } from "../auth/session-service.js";
+import type { AccessPolicy } from "../config.js";
+import { deviceIdSchema } from "../devices/claim-code.js";
+import type {
+  AccessAuditEntry,
+  AccessAuditEvent,
+  AccessAuditStore,
+  AccessGrantRecord,
+  AccessInviteRecord,
+  AccessStore,
+  GrantEndReason,
+} from "../ports/access.js";
+import type { DeviceRecord, DeviceRepository } from "../ports/devices.js";
+import type { RateLimiter } from "../ports/repositories.js";
+import type { Clock } from "../shared/clock.js";
+import { type ServerKeys, keyedHash, randomToken, randomUuid } from "../shared/crypto.js";
+import { ApiError, badRequest, conflict, notFound, tooManyRequests } from "../shared/errors.js";
+import type { Logger } from "../shared/logger.js";
+import { uuidSchema } from "../shared/schemas.js";
+import type { RecordStore } from "../sync/record-store.js";
+import {
+  COMMAND_PERMISSION,
+  type KidRole,
+  type Role,
+  SHARE_ROLES,
+  type ShareRole,
+  kidRoleForShare,
+  roleAllows,
+} from "./roles.js";
+
+const HOUR = 3_600_000;
+const EXPIRY_PAGE = 100;
+const EXPIRY_MAX_PAGES = 10;
+/** `inv_` + 32 random bytes in base64url (crypto.randomToken). */
+const INVITE_TOKEN_FORMAT = /^inv_[A-Za-z0-9_-]{43}$/;
+
+export const createInviteSchema = z.strictObject({
+  role: z.enum(SHARE_ROLES),
+  /** Remote engine start/stop for this person (drivers only). Default off. */
+  engineAllowed: z.boolean().optional(),
+  /** How long the share lasts once accepted. Guests: default and maximum from the policy. */
+  durationHours: z.number().int().min(1).max(8760).optional(),
+  /** The owner's own name for the person ("Bat", "Ээж"); shown only to the owner. */
+  label: z.string().trim().min(1).max(40).optional(),
+});
+export const acceptInviteSchema = z.strictObject({ token: z.string().min(1).max(128) });
+
+/**
+ * What one user may do with one device right now. `keySubject` is the `user_id` of their row in the device's
+ * kid table (command-protocol §9): the owner's user id, or `grantSubject(grant id)` for a share, so each share has its
+ * own kid and a person shared again after a revoke gets a new one (the device never un-revokes a kid).
+ */
+export interface EffectiveAccess {
+  role: Role;
+  kidRole: KidRole;
+  keySubject: string;
+  engineAllowed: boolean;
+  /** The share behind it; null for the owner. */
+  grant: AccessGrantRecord | null;
+}
+
+/** One active share as the device's kid table holds it. */
+export interface ActiveShareKey {
+  keySubject: string;
+  kidRole: KidRole;
+}
+
+/** What the command service and the kid table sync need. */
+export interface AccessResolver {
+  /** The caller's access to the device, or null when they have none. */
+  resolve(userId: string, device: DeviceRecord): Promise<EffectiveAccess | null>;
+  /** The device's active shares (current owner period, not ended, not past their end), oldest first. */
+  activeShareKeys(device: DeviceRecord): Promise<ActiveShareKey[]>;
+}
+
+/** Kid table sync hook (KID_SYNC=on). Never throws. */
+export interface AccessKidHooks {
+  deviceChanged(deviceId: string, trigger: "share"): Promise<void>;
+}
+
+/** The owner's view of one share. Times are epoch ms. */
+export interface GrantView {
+  grantId: string;
+  role: ShareRole;
+  engineAllowed: boolean;
+  label: string | null;
+  createdAt: number;
+  expiresAt: number | null;
+}
+
+export interface InviteView {
+  inviteId: string;
+  role: ShareRole;
+  engineAllowed: boolean;
+  label: string | null;
+  /** Length of the share once accepted, in hours; null = until revoked. */
+  durationHours: number | null;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface DeviceAccessView {
+  grants: GrantView[];
+  invites: InviteView[];
+  maxShares: number;
+}
+
+/** A device shared with the caller. No owner identity: they know who shared it with them. */
+export interface SharedDeviceView {
+  grantId: string;
+  deviceId: string;
+  role: ShareRole;
+  engineAllowed: boolean;
+  /** The commands this share may send (whitelist order). */
+  commands: CommandCode[];
+  createdAt: number;
+  expiresAt: number | null;
+  vehicle: { make: string | null; model: string | null; year: number | null } | null;
+}
+
+export interface AccessServiceDeps {
+  store: AccessStore;
+  audit: AccessAuditStore;
+  devices: DeviceRepository;
+  records: Pick<RecordStore, "get">;
+  limiter: RateLimiter;
+  keys: ServerKeys;
+  clock: Clock;
+  logger: Logger;
+  policy: AccessPolicy;
+  kidSync?: AccessKidHooks;
+}
+
+const COMMANDS: readonly CommandCode[] = Object.keys(COMMAND_PERMISSION) as CommandCode[];
+
+/** True when this access may send the command (role matrix + the per-share engine switch). */
+export function accessAllowsCommand(access: EffectiveAccess, command: CommandCode): boolean {
+  const permission = COMMAND_PERMISSION[command];
+  if (!roleAllows(access.role, permission)) return false;
+  return permission !== "remote.engine" || access.engineAllowed;
+}
+
+const isOpenGrant = (g: AccessGrantRecord, bindingId: string, now: number) =>
+  g.bindingId === bindingId && g.endedAt === null && (g.expiresAt === null || g.expiresAt > now);
+
+const isOpenInvite = (i: AccessInviteRecord, bindingId: string, now: number) =>
+  i.bindingId === bindingId && i.acceptedAt === null && i.cancelledAt === null && i.expiresAt > now;
+
+/**
+ * The kid-table `user_id` of a share: `g_` and the grant's 16 UUID bytes in base64url (24 characters). Short,
+ * so the owner and seven shares still fit in one kid table message (1024 bytes, command-protocol §9).
+ */
+export function grantSubject(grantId: string): string {
+  return `g_${base64urlEncode(hexToBytes(grantId.replaceAll("-", "")))}`;
+}
+
+/**
+ * Sharing a car (family model, docs/specs/access-control.md): the owner invites someone with a single-use
+ * link for one role (driver, viewer or guest), the invitee accepts it with their own account, and either of
+ * them can end the share. Every change is audited and, with KID_SYNC=on, puts the share's key in the
+ * device's kid table (or revokes it there). Shares belong to the current ownership period: a new owner
+ * starts with none.
+ *
+ * Every owner call is scoped to the caller: a device they do not own is a 404, like the device API.
+ */
+export class AccessService implements AccessResolver {
+  constructor(private readonly deps: AccessServiceDeps) {}
+
+  /** KID_SYNC=on: the sync is built after this service (it reads the shares), so it is attached here. */
+  attachKidSync(hooks: AccessKidHooks): void {
+    this.deps.kidSync = hooks;
+  }
+
+  // --- resolver ------------------------------------------------------------------------------------------
+
+  async resolve(userId: string, device: DeviceRecord): Promise<EffectiveAccess | null> {
+    const binding = device.binding;
+    if (binding === null) return null;
+    if (binding.userId === userId) {
+      return { role: "owner", kidRole: "owner", keySubject: userId, engineAllowed: true, grant: null };
+    }
+    const now = this.deps.clock.now();
+    const grants = await this.deps.store.listOpenGrantsForGrantee(userId);
+    const grant = grants.find((g) => g.deviceId === device.id && isOpenGrant(g, binding.id, now));
+    if (grant === undefined) return null;
+    const engineAllowed = this.engineAllowed(grant);
+    return {
+      role: grant.role,
+      kidRole: kidRoleForShare(grant.role, engineAllowed),
+      keySubject: grantSubject(grant.id),
+      engineAllowed,
+      grant,
+    };
+  }
+
+  async activeShareKeys(device: DeviceRecord): Promise<ActiveShareKey[]> {
+    const binding = device.binding;
+    if (binding === null) return [];
+    const now = this.deps.clock.now();
+    return (await this.deps.store.listGrants(device.id, binding.id))
+      .filter((g) => isOpenGrant(g, binding.id, now))
+      .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
+      .map((g) => ({
+        keySubject: grantSubject(g.id),
+        kidRole: kidRoleForShare(g.role, this.engineAllowed(g)),
+      }));
+  }
+
+  // --- owner ---------------------------------------------------------------------------------------------
+
+  async createInvite(
+    auth: AuthContext,
+    rawDeviceId: string,
+    input: z.output<typeof createInviteSchema>,
+  ): Promise<InviteView & { token: string }> {
+    const { store, limiter, clock, logger, policy } = this.deps;
+    const device = await this.owned(auth.userId, rawDeviceId);
+    const binding = device.binding;
+    if (binding === null) throw notFound();
+    if (device.status !== "active") throw conflict("device_inactive");
+    const engineAllowed = input.engineAllowed === true;
+    if (engineAllowed && input.role !== "driver") throw badRequest("engine_not_for_role");
+    if (engineAllowed && !policy.engineForShares) throw badRequest("engine_sharing_disabled");
+    const grantTtlMs = this.grantTtl(input.role, input.durationHours);
+
+    const rate = await limiter.hit(
+      `access-invite:${auth.userId}:${device.id}`,
+      policy.maxInvitesPerHour,
+      HOUR,
+    );
+    if (!rate.allowed) throw tooManyRequests(rate.retryAfterMs / 1000);
+    const now = clock.now();
+    if ((await this.sharesInUse(device.id, binding.id, now)) >= policy.maxSharesPerDevice) {
+      throw conflict("too_many_shares");
+    }
+
+    const token = randomToken("inv");
+    const invite: AccessInviteRecord = {
+      id: randomUuid(),
+      deviceId: device.id,
+      bindingId: binding.id,
+      ownerUserId: auth.userId,
+      tokenHash: this.tokenHash(token),
+      role: input.role,
+      engineAllowed,
+      label: input.label ?? null,
+      grantTtlMs,
+      createdAt: now,
+      expiresAt: now + policy.inviteTtlMs,
+      acceptedAt: null,
+      acceptedBy: null,
+      cancelledAt: null,
+    };
+    // Audited before the invite exists: no token is handed out without its audit line.
+    await this.audit(
+      "invite_created",
+      auth,
+      invite,
+      null,
+      null,
+      grantTtlMs === null ? null : now + grantTtlMs,
+      true,
+    );
+    await store.putInvite(invite);
+    logger.info("access invite created", { inviteId: invite.id, deviceId: device.id, role: invite.role });
+    return { ...inviteView(invite), token };
+  }
+
+  async listForDevice(userId: string, rawDeviceId: string): Promise<DeviceAccessView> {
+    const device = await this.owned(userId, rawDeviceId);
+    const binding = device.binding;
+    if (binding === null) throw notFound();
+    const now = this.deps.clock.now();
+    const grants = (await this.deps.store.listGrants(device.id, binding.id)).filter((g) =>
+      isOpenGrant(g, binding.id, now),
+    );
+    const invites = (await this.deps.store.listInvites(device.id, binding.id)).filter((i) =>
+      isOpenInvite(i, binding.id, now),
+    );
+    return {
+      grants: grants.map((g) => grantView(g, this.engineAllowed(g))),
+      invites: invites.map(inviteView),
+      maxShares: this.deps.policy.maxSharesPerDevice,
+    };
+  }
+
+  async cancelInvite(auth: AuthContext, rawDeviceId: string, rawInviteId: string): Promise<void> {
+    const device = await this.owned(auth.userId, rawDeviceId);
+    const inviteId = uuidSchema.safeParse(rawInviteId);
+    if (!inviteId.success) throw badRequest("invalid_id");
+    const invite = await this.deps.store.getInvite(inviteId.data);
+    if (!invite || invite.deviceId !== device.id || invite.bindingId !== device.binding?.id) throw notFound();
+    if (!(await this.deps.store.cancelInvite(invite.id, this.deps.clock.now()))) throw notFound();
+    await this.audit("invite_cancelled", auth, invite, null, null, null);
+  }
+
+  /**
+   * Ends a share: the owner of the device revokes it, or the person it was shared with leaves it. Anyone
+   * else gets a 404.
+   */
+  async endGrant(auth: AuthContext, rawDeviceId: string, rawGrantId: string): Promise<void> {
+    const parsedDevice = deviceIdSchema.safeParse(rawDeviceId);
+    const grantId = uuidSchema.safeParse(rawGrantId);
+    if (!parsedDevice.success || !grantId.success) throw badRequest("invalid_id");
+    const { store, devices, clock } = this.deps;
+    const device = await devices.get(parsedDevice.data);
+    const grant = await store.getGrant(grantId.data);
+    const binding = device?.binding ?? null;
+    if (!device || binding === null || !grant || grant.deviceId !== device.id) throw notFound();
+    if (!isOpenGrant(grant, binding.id, clock.now())) throw notFound();
+    const isOwner = binding.userId === auth.userId;
+    const isGrantee = grant.granteeUserId === auth.userId;
+    if (!isOwner && !isGrantee) throw notFound();
+    const reason: GrantEndReason = isOwner ? "revoked" : "left";
+    if (!(await store.endGrant(grant.id, clock.now(), reason))) throw notFound();
+    await this.auditGrant(isOwner ? "grant_revoked" : "grant_left", auth, grant, null);
+    this.deps.logger.info("access share ended", { grantId: grant.id, deviceId: device.id, reason });
+    await this.deps.kidSync?.deviceChanged(device.id, "share");
+  }
+
+  // --- invitee -------------------------------------------------------------------------------------------
+
+  async accept(auth: AuthContext, input: z.output<typeof acceptInviteSchema>): Promise<SharedDeviceView> {
+    const { store, devices, limiter, clock, logger, policy } = this.deps;
+    // Every try counts, so tokens cannot be guessed; unknown, used, cancelled and expired look alike.
+    const rate = await limiter.hit(`access-accept:${auth.userId}`, policy.maxAcceptsPerHour, HOUR);
+    if (!rate.allowed) throw tooManyRequests(rate.retryAfterMs / 1000);
+    if (!INVITE_TOKEN_FORMAT.test(input.token)) throw notFound();
+    const now = clock.now();
+    const invite = await store.getInviteByTokenHash(this.tokenHash(input.token));
+    if (!invite || !isOpenInvite(invite, invite.bindingId, now)) throw notFound();
+    const device = await devices.get(invite.deviceId);
+    const binding = device?.binding ?? null;
+    // The car changed hands since the invite was made: the new owner shared nothing.
+    if (!device || binding === null || binding.id !== invite.bindingId) throw notFound();
+    if (device.status !== "active") throw conflict("device_inactive");
+    if (binding.userId === auth.userId) throw conflict("own_device");
+    const openGrants = (await store.listGrants(device.id, binding.id)).filter((g) =>
+      isOpenGrant(g, binding.id, now),
+    );
+    if (openGrants.some((g) => g.granteeUserId === auth.userId)) throw conflict("already_shared");
+    if (openGrants.length >= policy.maxSharesPerDevice) throw conflict("too_many_shares");
+
+    const grant: AccessGrantRecord = {
+      id: randomUuid(),
+      deviceId: device.id,
+      bindingId: binding.id,
+      ownerUserId: invite.ownerUserId,
+      granteeUserId: auth.userId,
+      role: invite.role,
+      engineAllowed: invite.engineAllowed,
+      label: invite.label,
+      createdAt: now,
+      expiresAt: invite.grantTtlMs === null ? null : now + invite.grantTtlMs,
+      endedAt: null,
+      endReason: null,
+      inviteId: invite.id,
+    };
+    if (!(await store.accept(invite.id, grant))) {
+      const again = await store.getInvite(invite.id);
+      if (again?.acceptedAt === null && again.cancelledAt === null) throw conflict("already_shared");
+      throw notFound();
+    }
+    await this.audit("invite_accepted", auth, invite, grant.id, auth.userId, grant.expiresAt);
+    logger.info("access invite accepted", { inviteId: invite.id, grantId: grant.id, deviceId: device.id });
+    await this.deps.kidSync?.deviceChanged(device.id, "share");
+    return this.sharedView(grant, device);
+  }
+
+  async listShared(userId: string): Promise<SharedDeviceView[]> {
+    const now = this.deps.clock.now();
+    const out: SharedDeviceView[] = [];
+    for (const g of await this.deps.store.listOpenGrantsForGrantee(userId)) {
+      const device = await this.deps.devices.get(g.deviceId);
+      const binding = device?.binding ?? null;
+      if (!device || binding === null || !isOpenGrant(g, binding.id, now)) continue;
+      out.push(await this.sharedView(g, device));
+    }
+    return out;
+  }
+
+  // --- jobs and account deletion -----------------------------------------------------------------------
+
+  /** Ends shares past their end date and syncs each device's kid table. Returns how many ended. */
+  async expireDue(): Promise<number> {
+    const { store, clock } = this.deps;
+    let ended = 0;
+    const touched = new Set<string>();
+    for (let page = 0; page < EXPIRY_MAX_PAGES; page++) {
+      const due = await store.listExpired(clock.now(), EXPIRY_PAGE);
+      for (const g of due) {
+        if (await store.endGrant(g.id, clock.now(), "expired")) {
+          ended += 1;
+          touched.add(g.deviceId);
+          await this.auditGrant("grant_expired", null, g, null);
+        }
+      }
+      if (due.length < EXPIRY_PAGE) break;
+    }
+    for (const deviceId of touched) await this.deps.kidSync?.deviceChanged(deviceId, "share");
+    if (ended > 0) this.deps.logger.info("access shares expired", { ended });
+    return ended;
+  }
+
+  /**
+   * Account deletion: ends every share the user holds (their keys leave the devices' tables). The devices
+   * they own are released by the device service, which ends their shares with the ownership period.
+   */
+  async forgetUser(userId: string): Promise<void> {
+    const touched = new Set<string>();
+    for (const g of await this.deps.store.listOpenGrantsForGrantee(userId)) {
+      if (await this.deps.store.endGrant(g.id, this.deps.clock.now(), "account_deleted")) {
+        touched.add(g.deviceId);
+        await this.auditGrant("grant_ended", null, g, "account_deleted");
+      }
+    }
+    for (const deviceId of touched) await this.deps.kidSync?.deviceChanged(deviceId, "share");
+  }
+
+  /** Shares the user holds, for the data export. */
+  async exportFor(userId: string): Promise<GrantView[]> {
+    return (await this.deps.store.listOpenGrantsForGrantee(userId)).map((g) =>
+      grantView({ ...g, label: null }, this.engineAllowed(g)),
+    );
+  }
+
+  // --- internals ----------------------------------------------------------------------------------------
+
+  private engineAllowed(g: AccessGrantRecord): boolean {
+    return g.role === "driver" && g.engineAllowed && this.deps.policy.engineForShares;
+  }
+
+  private grantTtl(role: ShareRole, durationHours: number | undefined): number | null {
+    const { policy } = this.deps;
+    if (role === "guest") {
+      const ttl = durationHours === undefined ? policy.guestDefaultTtlMs : durationHours * HOUR;
+      if (ttl > policy.guestMaxTtlMs) throw badRequest("duration_too_long");
+      return ttl;
+    }
+    if (durationHours === undefined) return null;
+    if (durationHours * HOUR > policy.grantMaxTtlMs) throw badRequest("duration_too_long");
+    return durationHours * HOUR;
+  }
+
+  /** Open shares plus open invites of the ownership period: both will take a row of the kid table. */
+  private async sharesInUse(deviceId: string, bindingId: string, now: number): Promise<number> {
+    const grants = await this.deps.store.listGrants(deviceId, bindingId);
+    const invites = await this.deps.store.listInvites(deviceId, bindingId);
+    return (
+      grants.filter((g) => isOpenGrant(g, bindingId, now)).length +
+      invites.filter((i) => isOpenInvite(i, bindingId, now)).length
+    );
+  }
+
+  /** The caller's own device (current owner); 404 otherwise. */
+  private async owned(userId: string, rawId: string): Promise<DeviceRecord> {
+    const parsed = deviceIdSchema.safeParse(rawId);
+    if (!parsed.success) throw badRequest("invalid_id");
+    const device = await this.deps.devices.get(parsed.data);
+    if (!device || device.binding === null || device.binding.userId !== userId) throw notFound();
+    return device;
+  }
+
+  private tokenHash(token: string): string {
+    return keyedHash(this.deps.keys.share, "access-invite", token);
+  }
+
+  private async sharedView(g: AccessGrantRecord, device: DeviceRecord): Promise<SharedDeviceView> {
+    const engineAllowed = this.engineAllowed(g);
+    const access: EffectiveAccess = {
+      role: g.role,
+      kidRole: kidRoleForShare(g.role, engineAllowed),
+      keySubject: grantSubject(g.id),
+      engineAllowed,
+      grant: g,
+    };
+    let vehicle: SharedDeviceView["vehicle"] = null;
+    const binding = device.binding;
+    if (binding !== null) {
+      const v = await this.deps.records.get(binding.userId, "vehicle", binding.vehicleId);
+      if (v?.data && !v.deleted) vehicle = { make: v.data.make, model: v.data.model, year: v.data.year };
+    }
+    return {
+      grantId: g.id,
+      deviceId: device.id,
+      role: g.role,
+      engineAllowed,
+      commands: COMMANDS.filter((c) => accessAllowsCommand(access, c)),
+      createdAt: g.createdAt,
+      expiresAt: g.expiresAt,
+      vehicle,
+    };
+  }
+
+  private async audit(
+    event: AccessAuditEvent,
+    auth: AuthContext | null,
+    invite: AccessInviteRecord,
+    grantId: string | null,
+    granteeUserId: string | null,
+    expiresAt: number | null,
+    required = false,
+  ): Promise<void> {
+    await this.append(required, {
+      id: randomUuid(),
+      at: this.deps.clock.now(),
+      event,
+      actorUserId: auth?.userId ?? null,
+      sessionId: auth?.sessionId ?? null,
+      deviceId: invite.deviceId,
+      bindingId: invite.bindingId,
+      inviteId: invite.id,
+      grantId,
+      granteeUserId,
+      role: invite.role,
+      engineAllowed: invite.engineAllowed,
+      expiresAt,
+      reason: null,
+    });
+  }
+
+  private async auditGrant(
+    event: AccessAuditEvent,
+    auth: AuthContext | null,
+    g: AccessGrantRecord,
+    reason: string | null,
+  ): Promise<void> {
+    await this.append(false, {
+      id: randomUuid(),
+      at: this.deps.clock.now(),
+      event,
+      actorUserId: auth?.userId ?? null,
+      sessionId: auth?.sessionId ?? null,
+      deviceId: g.deviceId,
+      bindingId: g.bindingId,
+      inviteId: g.inviteId,
+      grantId: g.id,
+      granteeUserId: g.granteeUserId,
+      role: g.role,
+      engineAllowed: g.engineAllowed,
+      expiresAt: g.expiresAt,
+      reason,
+    });
+  }
+
+  /**
+   * `required`: a failed write stops the request (nothing was changed yet). Otherwise the change is done
+   * already (a share ended must still leave the device): the failure is logged, not hidden.
+   */
+  private async append(required: boolean, entry: AccessAuditEntry): Promise<void> {
+    try {
+      await this.deps.audit.append(entry);
+    } catch (err) {
+      this.deps.logger.error("access audit write failed", {
+        event: entry.event,
+        error: err instanceof Error ? err.name : typeof err,
+      });
+      if (required) throw new ApiError(500, "audit_failed");
+    }
+  }
+}
+
+function grantView(g: AccessGrantRecord, engineAllowed: boolean): GrantView {
+  return {
+    grantId: g.id,
+    role: g.role,
+    engineAllowed,
+    label: g.label,
+    createdAt: g.createdAt,
+    expiresAt: g.expiresAt,
+  };
+}
+
+function inviteView(i: AccessInviteRecord): InviteView {
+  return {
+    inviteId: i.id,
+    role: i.role,
+    engineAllowed: i.engineAllowed,
+    label: i.label,
+    durationHours: i.grantTtlMs === null ? null : i.grantTtlMs / HOUR,
+    createdAt: i.createdAt,
+    expiresAt: i.expiresAt,
+  };
+}

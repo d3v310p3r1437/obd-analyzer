@@ -1,3 +1,4 @@
+import type { AccessService, GrantView } from "../access/access-service.js";
 import type { SessionView } from "../auth/session-service.js";
 import type { DeviceService, DeviceView } from "../devices/device-service.js";
 import type { Repositories } from "../ports/repositories.js";
@@ -24,11 +25,14 @@ export interface DataExport {
   }[];
   /** Telematics devices bound to the account (telemetry history export is a follow-up, see TASKS P3-06). */
   devices: DeviceView[];
+  /** Devices other people shared with this account (docs/specs/access-control.md). */
+  sharesReceived: GrantView[];
 }
 
 export interface PrivacyServiceDeps {
   repos: Repositories;
   devices: DeviceService;
+  access: Pick<AccessService, "forgetUser" | "exportFor">;
   clock: Clock;
   logger: Logger;
 }
@@ -80,6 +84,7 @@ export class PrivacyService {
       records,
       shareLinks,
       devices: await this.deps.devices.list(userId),
+      sharesReceived: await this.deps.access.exportFor(userId),
     };
   }
 
@@ -93,6 +98,9 @@ export class PrivacyService {
     const { repos, logger } = this.deps;
     const user = await repos.users.get(userId);
     if (!user) throw notFound();
+    // Shares this user holds leave the devices' kid tables first; their own devices end their shares by
+    // being released (a new ownership period starts with none).
+    await this.deps.access.forgetUser(userId);
     await this.deps.devices.releaseAllForUser(userId);
     await repos.sessions.deleteAllForUser(userId);
     await repos.shareLinks.deleteAllForUser(userId);

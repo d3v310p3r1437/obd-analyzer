@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import type { Diagnosis } from "@obda/diag-ai";
 import type { DtcLookup } from "@obda/dtc-kb";
+import type { DeviceAccessView, InviteView, SharedDeviceView } from "../access/access-service.js";
 import type { AlertView } from "../alerts/alert-service.js";
 import type { OtpRequestResult } from "../auth/otp-service.js";
 import type { CommandPage, CommandView } from "../commands/command-service.js";
@@ -336,6 +337,44 @@ export class DevicesController {
     return this.api.issueSmsKey(authOf(req), id, stepUpProofOf(req));
   }
 
+  /** Owner: who else may use the device (open shares and invites). */
+  @Get(":id/access")
+  access(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<DeviceAccessView> {
+    return this.api.listDeviceAccess(authOf(req), id);
+  }
+
+  /** Owner: a single-use invite; with step-up on, needs `X-Obda-Step-Up` made for `share:<id>`. */
+  @Post(":id/access/invites")
+  @HttpCode(201)
+  createInvite(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ): Promise<InviteView & { token: string }> {
+    return this.api.createAccessInvite(authOf(req), id, body, stepUpProofOf(req));
+  }
+
+  @Delete(":id/access/invites/:inviteId")
+  @HttpCode(204)
+  async cancelInvite(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Param("inviteId") inviteId: string,
+  ): Promise<void> {
+    await this.api.cancelAccessInvite(authOf(req), id, inviteId);
+  }
+
+  /** The owner revokes a share, or the person it was shared with leaves it. */
+  @Delete(":id/access/grants/:grantId")
+  @HttpCode(204)
+  async endGrant(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Param("grantId") grantId: string,
+  ): Promise<void> {
+    await this.api.endAccessGrant(authOf(req), id, grantId);
+  }
+
   @Get(":id/commands")
   listCommands(
     @Req() req: HttpRequestLike,
@@ -355,6 +394,23 @@ export class DevicesController {
   }
 }
 
+/** Devices other people shared with the caller, and accepting an invite (docs/specs/access-control.md). */
+@Controller("v1/access")
+export class AccessController {
+  constructor(@Inject(API) private readonly api: Api) {}
+
+  @Get("shared")
+  shared(@Req() req: HttpRequestLike): Promise<SharedDeviceView[]> {
+    return this.api.listSharedDevices(authOf(req));
+  }
+
+  @Post("accept")
+  @HttpCode(200)
+  accept(@Req() req: HttpRequestLike, @Body() body: unknown): Promise<SharedDeviceView> {
+    return this.api.acceptAccessInvite(authOf(req), body);
+  }
+}
+
 export const CONTROLLERS = [
   AuthController,
   MeController,
@@ -365,4 +421,5 @@ export const CONTROLLERS = [
   AiController,
   KbController,
   DevicesController,
+  AccessController,
 ];

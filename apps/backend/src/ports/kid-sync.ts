@@ -61,6 +61,7 @@ export const KID_SYNC_TRIGGERS = [
   "seen",
   "unknown_kid",
   "ack",
+  "share",
 ] as const;
 export type KidSyncTrigger = (typeof KID_SYNC_TRIGGERS)[number];
 
