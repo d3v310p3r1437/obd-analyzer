@@ -1,5 +1,5 @@
 /*
- * Cellular modem (LTE Cat-1 + GSM fallback, e.g. SIMCom A7670E / Quectel EG915U): hardware-free
+ * Cellular modem (LTE Cat-1 + GSM fallback; SIMCom A7670SA by default, Quectel EG915U possible): hardware-free
  * helpers. Everything here is pure C with no I/O, so the host tests can run it.
  *
  *   obda_modem.h       response parsers, log redaction, RI wake decision, retry backoff (this file)

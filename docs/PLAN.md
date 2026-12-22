@@ -142,7 +142,7 @@
 | MCU | ESP32-S3 (BLE 5, TWAI, 8MB+ flash, PSRAM) |
 | CAN | TJA1051T/3 (эсвэл SN65HVD230). Listen-only горимыг дэмжинэ. MCP2518FD-ийн footprint нөөцлөнө |
 | K-Line | L9637D (OBD pin 7) |
-| Модем | LTE Cat-1 + GSM fallback (SIMCom A7670E, Quectel EG915U зэрэг). **Шаардлага:** LTE B3/B28, GSM 900/1800, SMS, RI пинээр сэрэх, −40°C |
+| Модем | LTE Cat-1 + GSM fallback. **Анхдагч: SIMCom A7670SA** (LTE B1/B2/B3/B4/B5/B7/B8/B28/B66, GSM 850/900/1800/1900); A7670E-д B28 байхгүй тул Монголд тохирохгүй (эзэмшигчийн шийдвэр 2026-12-22). Quectel EG915U нөөц сонголт. **Шаардлага:** LTE B3/B28, GSM 900/1800, SMS, RI пинээр сэрэх, −40°C |
 | GNSS | Модемын эсвэл тусдаа (u-blox M10), гадаад/PCB антенн |
 | SIM | Прототип: nano-SIM слот. Үйлдвэрлэл: MFF2 гагнаастай eSIM (M2M тариф) |
 | Хурдатгал мэдрэгч | LIS2DH12 — хөдөлгөөн/цохилтоор сэрээх |
