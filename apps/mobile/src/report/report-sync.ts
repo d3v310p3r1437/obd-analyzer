@@ -46,6 +46,8 @@ export interface ReportSyncState {
   hydrate(): Promise<void>;
   /** Pulls and pushes once (a call during a sync waits for it and then runs again). */
   sync(): Promise<void>;
+  /** Forgets what the sync remembered on this device (web sign-out); the server copy stays. */
+  wipe(): Promise<void>;
 }
 
 /** Where a report's garage vehicle stands with the garage sync. */
@@ -339,6 +341,16 @@ export function createReportSync(deps: ReportSyncDeps) {
         } finally {
           running = null;
         }
+      },
+
+      async wipe() {
+        await get().hydrate();
+        if (running) await running.catch(() => undefined);
+        boundUserId = null;
+        cursor = "0";
+        versions = new Map();
+        set({ status: "signed_out", error: null, lastSyncedAt: null, pending: 0, localOnly: {} });
+        await save();
       },
     };
   });

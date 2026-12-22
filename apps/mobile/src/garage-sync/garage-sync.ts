@@ -62,6 +62,12 @@ export interface GarageSyncState {
   /** Saves the garage now (called on every garage change). */
   persist(): Promise<void>;
   dismissNotices(): void;
+  /**
+   * Removes the garage from this device, with what the sync remembered, as if it had never been used here
+   * (web sign-out). Nothing is sent: the account keeps its copy on the server, and a later sign-in pulls it
+   * back. Changes not synced yet are lost. Call it only when signed out, so no sync can push the removal.
+   */
+  wipe(): Promise<void>;
 }
 
 export interface GarageSyncDeps {
@@ -326,6 +332,17 @@ export function createGarageSync(deps: GarageSyncDeps) {
 
       dismissNotices() {
         set({ notices: [] });
+      },
+
+      async wipe() {
+        await get().hydrate();
+        if (running) await running.catch(() => undefined);
+        bases = new Map();
+        cursor = "0";
+        boundUserId = null;
+        garage.getState().replaceVehicles([]);
+        set({ status: "signed_out", error: null, lastSyncedAt: null, pendingIds: [], notices: [] });
+        await persist();
       },
     };
   });

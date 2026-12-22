@@ -394,6 +394,41 @@ describe("garage sync", () => {
     expect(other.records.has(local)).toBe(false);
   });
 
+  it("wipes the garage from this device without telling the server, and gets it back at sign-in", async () => {
+    const t = setup();
+    const synced = t.garage.getState().addVehicle({ vin: VIN, name: "Приус" });
+    await t.sync.getState().sync();
+    const notYet = t.garage.getState().addVehicle({ vin: VIN2, name: "Шинэ" });
+    await t.sync.getState().persist();
+    expect(t.sync.getState().pendingIds).toEqual([notYet]);
+    const pushesBefore = t.server.pushes.length;
+
+    t.setUser(null);
+    await t.sync.getState().wipe();
+    expect(t.garage.getState().vehicles).toEqual([]);
+    expect(t.sync.getState()).toMatchObject({ status: "signed_out", pendingIds: [], lastSyncedAt: null });
+    const saved = t.storage.value ?? "";
+    expect(saved).not.toContain(VIN);
+    expect(saved).not.toContain(VIN2);
+    expect(saved).not.toContain("Приус");
+    expect(JSON.parse(saved)).toMatchObject({ userId: null, cursor: "0", vehicles: [], bases: {} });
+    expect(t.server.pushes).toHaveLength(pushesBefore); // nothing was deleted in the account
+    expect(t.server.records.get(synced)?.deleted).toBe(false);
+
+    // A restart reads the empty garage; the next person's sign-in is not bound to the old account.
+    const t2 = setup({ user: "u2", saved, server: new FakeServer() });
+    await t2.sync.getState().sync();
+    expect(t2.sync.getState().status).toBe("idle");
+    expect(t2.garage.getState().vehicles).toEqual([]);
+
+    // The same account signing in again pulls back what was synced (the unsynced vehicle is gone).
+    t.setUser("u1");
+    await t.sync.getState().sync();
+    expect(t.garage.getState().vehicles.map((v) => v.id)).toEqual([synced]);
+    expect(t.server.records.has(notYet)).toBe(false);
+    expect(t.server.pushes.flat().some((c) => c.deleted)).toBe(false);
+  });
+
   it("ignores a corrupt saved garage and keeps vehicles added before it was read", async () => {
     const t = setup({ saved: "{not json" });
     const id = t.garage.getState().addVehicle({ vin: null, name: "A" });

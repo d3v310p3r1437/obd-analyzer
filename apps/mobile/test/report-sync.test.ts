@@ -132,8 +132,9 @@ function phone(
     vehicle?: (id: string | null) => VehicleOnServer;
   } = {},
 ) {
+  const historyStorage = createMemorySyncStorage();
   const history = createReportHistory({
-    storage: createMemorySyncStorage(),
+    storage: historyStorage,
     print: async () => "file:///x.pdf",
     share: async () => undefined,
     newId: ids(),
@@ -148,7 +149,7 @@ function phone(
     vehicleFor: opts.vehicle ?? ((id) => ({ ready: true, id })),
     now: () => 42,
   });
-  return { history, sync, storage };
+  return { history, sync, storage, historyStorage };
 }
 
 describe("report sync", () => {
@@ -287,6 +288,41 @@ describe("report sync", () => {
     await a.sync.getState().sync();
     expect(a.sync.getState()).toMatchObject({ status: "error", error: "network" });
     expect(server.pushes).toHaveLength(1);
+  });
+
+  it("wipes reports from this device at web sign-out and gets the account's back at sign-in", async () => {
+    const server = new FakeServer();
+    let user: string | null = "user-1";
+    const a = phone(server, { user: () => user });
+    const first = await a.history.getState().add(model("One"), VEHICLE);
+    const second = await a.history.getState().add(model("Two"), null);
+    await a.sync.getState().sync();
+    await a.history.getState().remove(first); // a deletion not synced yet
+    await a.history.getState().add(model("Local"), null); // a report not synced yet
+    const pushesBefore = server.pushes.length;
+
+    user = null;
+    await a.sync.getState().wipe();
+    await a.history.getState().wipe();
+    expect(a.history.getState()).toMatchObject({ reports: [], deletedIds: [] });
+    expect(a.sync.getState()).toMatchObject({ status: "signed_out", pending: 0, lastSyncedAt: null });
+    for (const saved of [a.historyStorage.value ?? "", a.storage.value ?? ""]) {
+      expect(saved).not.toContain(VIN);
+      expect(saved).not.toContain("One");
+    }
+    expect(JSON.parse(a.historyStorage.value ?? "{}")).toEqual({ v: 1, reports: [], deletedIds: [] });
+    expect(JSON.parse(a.storage.value ?? "{}")).toMatchObject({ userId: null, cursor: "0", versions: {} });
+    expect(server.pushes).toHaveLength(pushesBefore);
+
+    user = "user-1";
+    await a.sync.getState().sync();
+    expect(
+      a.history
+        .getState()
+        .reports.map((r) => r.id)
+        .sort(),
+    ).toEqual([first, second].sort());
+    expect(server.pushes.flat().some((c) => c.deleted)).toBe(false);
   });
 
   it("keeps the cursor and versions across restarts", async () => {

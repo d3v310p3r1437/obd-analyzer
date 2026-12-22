@@ -71,6 +71,11 @@ export interface ServiceNotesState {
   removeForVehicle(vehicleId: string): Promise<void>;
   sync(): Promise<void>;
   dismissNotices(): void;
+  /**
+   * Removes every note from this device, with what the sync remembered (web sign-out). Nothing is sent:
+   * the account keeps its copy, and a later sign-in pulls it back. Changes not synced yet are lost.
+   */
+  wipe(): Promise<void>;
 }
 
 export interface ServiceNotesDeps {
@@ -414,6 +419,19 @@ export function createServiceNotes(deps: ServiceNotesDeps) {
       },
 
       dismissNotices: () => set({ notices: [] }),
+
+      async wipe() {
+        await get().hydrate();
+        if (running) await running.catch(() => undefined);
+        boundUserId = null;
+        cursor = "0";
+        versions = new Map();
+        dirty = new Set();
+        deleted = new Map();
+        localOnly = new Set();
+        set({ notes: [], status: "signed_out", error: null, lastSyncedAt: null, notices: [] });
+        await persist();
+      },
     };
   });
 }

@@ -2,7 +2,8 @@ import { router } from "expo-router";
 import { View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { confirmAction } from "../../platform/confirm";
-import { BACKEND_CONFIGURED, sessionStore, useSession } from "../../auth";
+import { BACKEND_CONFIGURED, useSession } from "../../auth";
+import { signOut } from "../../sign-out";
 import {
   Button,
   Card,
@@ -31,15 +32,23 @@ export default function SettingsScreen() {
   const phoneMasked = useSession((s) => s.phoneMasked);
   const expired = useSession((s) => s.expired);
 
-  const confirmSignOut = () =>
+  const confirmSignOut = () => {
+    // Web: sign-out also removes the browser's saved data, and with it changes not in the account yet.
+    const unsynced = signOut.unsyncedCount();
+    const message = signOut.clearsLocalData
+      ? [t("auth.signOutTextWeb"), unsynced > 0 ? t("auth.signOutUnsynced", { count: unsynced }) : null]
+          .filter((line): line is string => line !== null)
+          .join("\n\n")
+      : t("auth.signOutText");
     confirmAction({
       title: t("auth.signOutTitle"),
-      message: t("auth.signOutText"),
+      message,
       cancelLabel: t("auth.cancel"),
       confirmLabel: t("auth.signOut"),
       destructive: true,
-      onConfirm: () => void sessionStore.getState().signOut(),
+      onConfirm: () => void signOut.signOut(),
     });
+  };
 
   return (
     <Screen title={t("settings.title")}>

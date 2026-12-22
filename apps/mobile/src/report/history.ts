@@ -53,6 +53,8 @@ export interface ReportHistoryState {
   applyRemote(add: SavedReport[], removeIds: string[]): Promise<void>;
   /** The sync has handled these deletions. */
   forgetDeleted(ids: string[]): Promise<void>;
+  /** Removes every saved report from this device, deletions to sync included (web sign-out). */
+  wipe(): Promise<void>;
 }
 
 export interface ReportHistoryDeps {
@@ -204,6 +206,12 @@ export function createReportHistory(deps: ReportHistoryDeps) {
         const done = new Set(ids);
         if (!get().deletedIds.some((d) => done.has(d))) return;
         set((s) => ({ deletedIds: s.deletedIds.filter((d) => !done.has(d)) }));
+        await persist();
+      },
+
+      async wipe() {
+        await get().hydrate();
+        set({ reports: [], deletedIds: [], sharingId: null, error: null });
         await persist();
       },
 
