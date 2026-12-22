@@ -10,3 +10,8 @@ packages:
 allowBuilds:
   esbuild: true
   "@shopify/react-native-skia": true
+
+# Security floors for transitive dependencies (pnpm audit):
+# - ws: memory exhaustion via unbounded automatic pong responses (< 8.23.0), reached through mqtt in the backend.
+overrides:
+  "ws@>=8.0.0 <8.23.0": "^8.23.4"
