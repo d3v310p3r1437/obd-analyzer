@@ -21,6 +21,7 @@ import { STEP_UP_SQL } from "../src/adapters/postgres/step-up.js";
 import { ACCESS_SQL } from "../src/adapters/postgres/access.js";
 import { ORGS_SQL } from "../src/adapters/postgres/orgs.js";
 import { RATE_LIMITS_SQL } from "../src/adapters/postgres/rate-limit.js";
+import { KID_SYNC_SQL } from "../src/adapters/postgres/kid-sync.js";
 import { initialAlertState } from "../src/alerts/rules.js";
 import { normalizeClaimCode } from "../src/devices/claim-code.js";
 import type {
@@ -249,6 +250,7 @@ describe("SQL migrations", () => {
       ACCESS_SQL,
       ORGS_SQL,
       RATE_LIMITS_SQL,
+      KID_SYNC_SQL,
     ]);
   });
 
@@ -282,6 +284,7 @@ describe("SQL migrations", () => {
         "006_access",
         "007_organizations",
         "008_rate_limits",
+        "009_kid_sync",
       ],
       alreadyApplied: [first.id],
     });
