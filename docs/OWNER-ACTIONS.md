@@ -439,8 +439,8 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - [ ] **Rate limit-ийн утгууд** (`apps/backend/src/config.ts` `DEFAULT_COMMAND_POLICY`) — төхөөрөмж: бүгд 6/мин;
     STATUS/LOCATE 1/сек ба 6/мин; кузов 1/2 сек ба 4/мин; ENGINE_START 1/мин, 2/30 мин, 3/24 цаг; ENGINE_STOP
     6/10 мин. Хэрэглэгч: 20/мин, 200/өдөр. Хариу: төхөөрөмж тутам 60/мин. Командын хугацаа 30 сек
-    (`COMMAND_TTL_SECONDS`), ack-ийн дараах хүлээлт 2 мин (`COMMAND_RESULT_TIMEOUT_SECONDS`). Rate limiter одоо
-    процесс дотор (memory) — олон instance бол хуваалцсан (Redis/PostgreSQL) хэрэгтэй.
+    (`COMMAND_TTL_SECONDS`), ack-ийн дараах хүлээлт 2 мин (`COMMAND_RESULT_TIMEOUT_SECONDS`). Rate limiter `DATA_STORE=postgres` үед бүх instance-д хуваалцсан PostgreSQL хүснэгт (`008_rate_limits`, түлхүүр зөвхөн HMAC), бусад үед
+    процесс дотор (memory). Redis руу шилжих эсэх — ачаалал ихсэхэд л.
   - [ ] **Дараагийн ажил (шийдвэрийн дараа)** — kid хүснэгтийг төхөөрөмжид серверийн гарын үсэгтэй `admin`
     мессежээр синк хийх формат (spec-д байхгүй; түүнгүй firmware `DENIED UNKNOWN_KID` хариулна); `confirm`-ийг
     сервер дээр step-up token-оор баталгаажуулах эсэх (одоо апп биометрийн дараа тавьдаг гэдэгт итгэнэ); командын

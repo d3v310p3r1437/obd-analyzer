@@ -66,7 +66,12 @@ async function main(): Promise<void> {
     smsKeyDeriver,
     mqttTransport: transport,
     ...(postgres && config.dataStore === "postgres"
-      ? { dataStores: createPgDataStores(postgres.db), stepUpStore: new PgStepUpStore(postgres.db) }
+      ? {
+          dataStores: createPgDataStores(postgres.db),
+          stepUpStore: new PgStepUpStore(postgres.db),
+          // Limits hold across instances and restarts (sign-in codes, commands, invites, ...).
+          rateLimitDb: postgres.db,
+        }
       : {}),
     ...(postgres && config.deviceStore === "postgres"
       ? { deviceStores: { ...createPgDeviceStores(postgres.db), ...createPgCommandStores(postgres.db) } }

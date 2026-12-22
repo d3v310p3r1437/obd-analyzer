@@ -141,6 +141,8 @@ export interface RateLimitResult {
 /** Fixed-window counter. Production needs a shared store (Redis, PLAN §4.1) when running >1 instance. */
 export interface RateLimiter {
   hit(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;
+  /** Drops windows that have ended (retention job). Returns how many. */
+  purgeExpired(): Promise<number>;
 }
 
 export interface Repositories {

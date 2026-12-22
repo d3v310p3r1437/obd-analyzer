@@ -4,6 +4,7 @@ import { AccessService } from "./access/access-service.js";
 import { OrgService } from "./access/org-service.js";
 import { createMemoryRepositories } from "./adapters/memory.js";
 import type { DataStores } from "./adapters/postgres/core.js";
+import { PgRateLimiter } from "./adapters/postgres/rate-limit.js";
 import { AiService } from "./ai/ai-service.js";
 import { createAlertNotifier } from "./adapters/alert-notifier.js";
 import { createCertificateIssuer } from "./adapters/certificate-issuer.js";
@@ -26,7 +27,8 @@ import type { CommandSigner } from "./ports/commands.js";
 import type { KidSyncAuditStore, KidSyncStore } from "./ports/kid-sync.js";
 import type { AlertNotifier, CertificateIssuer } from "./ports/devices.js";
 import type { MqttTransport } from "./ports/mqtt.js";
-import type { Repositories } from "./ports/repositories.js";
+import type { RateLimiter, Repositories } from "./ports/repositories.js";
+import type { SqlClient } from "./ports/sql.js";
 import type { SmsSender } from "./ports/sms-sender.js";
 import { PrivacyService } from "./privacy/privacy-service.js";
 import { ReportService } from "./reports/report-service.js";
@@ -72,6 +74,8 @@ export interface AppServices {
   access: AccessService;
   /** Fleets and workshops (docs/specs/access-control.md §6). */
   orgs: OrgService;
+  /** Every service's rate limiter (the retention job drops ended windows). */
+  rateLimiter: RateLimiter;
 }
 
 export interface CreateServicesOptions {
@@ -81,7 +85,7 @@ export interface CreateServicesOptions {
   repositories?: Repositories;
   /**
    * User, login, session, record and share-link stores replacing those of `repositories` (DATA_STORE=postgres;
-   * main.ts opens the pool and passes `createPgDataStores`). The rate limiter stays the in-memory one.
+   * main.ts opens the pool and passes `createPgDataStores`). The rate limiter follows `rateLimitDb`.
    */
   dataStores?: DataStores;
   /** SMS sender. Default: the one named by `config.smsProvider`. */
@@ -113,6 +117,11 @@ export interface CreateServicesOptions {
   smsKeyDeriver?: SmsKeyDeriver;
   /** Kid sync state and audit (KID_SYNC=on). Default: in-memory, refused in production. */
   kidSyncStores?: { store: KidSyncStore; audit: KidSyncAuditStore };
+  /**
+   * Database for the rate limiter shared by all instances (DATA_STORE=postgres: main.ts passes its pool).
+   * Default: the limiter of `repositories`, kept in this process's memory.
+   */
+  rateLimitDb?: SqlClient;
 }
 
 function createLlm(config: AppConfig): LlmClient | undefined {
@@ -147,6 +156,9 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     ...options.dataStores,
     ...options.deviceStores,
   };
+  if (options.rateLimitDb !== undefined) {
+    repos.rateLimiter = new PgRateLimiter(options.rateLimitDb, keys.rateLimit, clock);
+  }
   if (config.dataStore === "postgres" && options.dataStores === undefined) {
     // Never fall back to memory silently: the operator asked for persistent accounts and sessions.
     throw new Error("DATA_STORE=postgres but no PostgreSQL data stores were given");
@@ -335,6 +347,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     kidSync,
     access,
     orgs,
+    rateLimiter: repos.rateLimiter,
   };
 }
 
