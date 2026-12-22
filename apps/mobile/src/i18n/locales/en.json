@@ -318,6 +318,19 @@
       "errors": {
         "share_failed": "Couldn't make the PDF. Please try again."
       }
+    },
+    "sync": {
+      "toggle": "Keep reports in my account",
+      "offNote": "Off: reports stay on this phone only.",
+      "signedOut": "Sign in to keep reports in your account and see them on another phone or the web.",
+      "otherAccount": "Reports on this phone belong to another account, so they are not kept in this one.",
+      "error": "Couldn't reach your account. Will try again later.",
+      "syncing": "Updating your account…",
+      "pending_one": "{{count}} change not in your account yet.",
+      "pending_other": "{{count}} changes not in your account yet.",
+      "synced": "Kept in your account · {{date}}",
+      "notYet": "Not synced with your account yet.",
+      "localOnly": "This phone only"
     }
   },
   "prepurchase": {

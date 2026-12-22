@@ -6,4 +6,8 @@ import { database } from "../store/database";
 
 export const REPORTS_KEY = "reports.v1";
 
+export const REPORT_SYNC_KEY = "reports-sync.v1";
+
 export const reportStorage: SyncStorage = createSqliteSyncStorage(database, REPORTS_KEY);
+/** The report sync's own state (./report-sync.ts): cursor, server versions, the bound account. */
+export const reportSyncStorage: SyncStorage = createSqliteSyncStorage(database, REPORT_SYNC_KEY);
