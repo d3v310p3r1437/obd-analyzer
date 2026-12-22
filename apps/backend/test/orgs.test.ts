@@ -352,6 +352,55 @@ describe("a fleet", () => {
     );
   });
 
+  it("leaves drivers and viewers in no group to the owner and admins, not to fleet managers", async () => {
+    const s = await setup();
+    const { orgId, groupId } = await fleet(s);
+    const admin = await join(s, orgId, s.boss, "admin");
+    const manager = await join(s, orgId, s.boss, "fleet_manager", [groupId]);
+    const other = await join(s, orgId, s.boss, "fleet_manager", [groupId]);
+    const loose = await join(s, orgId, s.boss, "driver");
+    const grouped = await join(s, orgId, manager.auth, "driver", [groupId]);
+    const forbidden = "403 role_not_allowed";
+
+    // A manager neither sees, changes nor removes a driver in no group.
+    const seen = (await s.app.api.listOrgMembers(manager.auth, orgId)).map((m) => m.memberId);
+    expect(seen).toContain(grouped.memberId);
+    expect(seen).not.toContain(loose.memberId);
+    expect(
+      await errorCode(s.app.api.updateOrgMember(manager.auth, orgId, loose.memberId, { role: "viewer" })),
+    ).toBe(forbidden);
+    expect(
+      await errorCode(
+        s.app.api.updateOrgMember(manager.auth, orgId, loose.memberId, { groupIds: [groupId] }),
+      ),
+    ).toBe(forbidden);
+    expect(await errorCode(s.app.api.removeOrgMember(other.auth, orgId, loose.memberId))).toBe(forbidden);
+    // Nor invites someone into no group, or takes a driver out of every group.
+    expect(await errorCode(s.app.api.createOrgInvite(manager.auth, orgId, { role: "driver" }))).toBe(
+      forbidden,
+    );
+    expect(
+      await errorCode(s.app.api.updateOrgMember(manager.auth, orgId, grouped.memberId, { groupIds: [] })),
+    ).toBe(forbidden);
+    // Inviting into their own group still works, and so does managing that driver.
+    expect(
+      (await s.app.api.createOrgInvite(manager.auth, orgId, { role: "viewer", groupIds: [groupId] })).role,
+    ).toBe("viewer");
+    expect(
+      (await s.app.api.updateOrgMember(manager.auth, orgId, grouped.memberId, { role: "viewer" })).role,
+    ).toBe("viewer");
+
+    // The admin and the owner do manage the driver in no group.
+    expect(
+      (await s.app.api.updateOrgMember(admin.auth, orgId, loose.memberId, { groupIds: [groupId] })).groupIds,
+    ).toEqual([groupId]);
+    await s.app.api.updateOrgMember(s.boss, orgId, loose.memberId, { groupIds: [] });
+    await s.app.api.removeOrgMember(s.boss, orgId, loose.memberId);
+    expect((await s.app.api.listOrgMembers(s.boss, orgId)).map((m) => m.memberId)).not.toContain(
+      loose.memberId,
+    );
+  });
+
   it("takes a member's key off the car when they leave or are removed; the last owner cannot leave", async () => {
     const s = await setup();
     const { orgId, groupId } = await fleet(s);

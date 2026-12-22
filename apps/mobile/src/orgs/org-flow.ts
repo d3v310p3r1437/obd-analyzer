@@ -152,6 +152,14 @@ export function assignableGroups<T extends { groupId: string }>(
   return managesOrg(myRole) ? [...groups] : groups.filter((g) => myGroupIds.includes(g.groupId));
 }
 
+/**
+ * Whether the caller must put an invited or edited member in at least one group: fleet managers do, since
+ * drivers and viewers in no group are for the owner and admins only (the server refuses the rest).
+ */
+export function needsGroup(kind: OrgKind, myRole: OrgRole): boolean {
+  return kind === "fleet" && !managesOrg(myRole);
+}
+
 /** Workshop code lengths offered on the screen, in hours (the server allows up to 7 days by default). */
 export const SERVICE_DURATIONS = [24, 72, 168] as const;
 

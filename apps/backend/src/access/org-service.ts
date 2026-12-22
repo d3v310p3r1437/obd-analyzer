@@ -1017,10 +1017,15 @@ export class OrgService implements OrgAccessSource {
     };
   }
 
-  /** May `me` hand out `role` for these groups (no one gives more than they hold)? */
+  /**
+   * May `me` hand out `role` for these groups (no one gives more than they hold)? A fleet manager names at
+   * least one group, all theirs: someone in no group belongs to the owner and admins only (decided by the
+   * owner on 2026-12-22), so a manager cannot create or leave behind a person they could not manage.
+   */
   private mayHandOut(me: OrgMemberRecord, role: OrgRole, groupIds: readonly string[]): boolean {
     if (!ORG_ASSIGNABLE[me.role].includes(role)) return false;
-    return ORG_SEES_ALL.has(me.role) || groupIds.every((g) => me.groupIds.includes(g));
+    if (ORG_SEES_ALL.has(me.role)) return true;
+    return groupIds.length > 0 && groupIds.every((g) => me.groupIds.includes(g));
   }
 
   /** Does `me` manage `target` (change or remove them; `listing`: may see them in the member list)? */
@@ -1029,8 +1034,9 @@ export class OrgService implements OrgAccessSource {
     if (me.role === "owner") return true;
     if (!ORG_ASSIGNABLE[me.role].includes(target.role)) return false;
     if (ORG_SEES_ALL.has(me.role)) return true;
-    // A fleet manager: drivers and viewers whose groups are all theirs.
-    return target.groupIds.every((g) => me.groupIds.includes(g));
+    // A fleet manager: drivers and viewers in at least one group, all of them theirs. Drivers and viewers
+    // in no group are for the owner and admins only (decided by the owner on 2026-12-22).
+    return target.groupIds.length > 0 && target.groupIds.every((g) => me.groupIds.includes(g));
   }
 
   /** Checks a role and groups `me` wants to give: the role fits the organization, groups exist and are theirs. */
