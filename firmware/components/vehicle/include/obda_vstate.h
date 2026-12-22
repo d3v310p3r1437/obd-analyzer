@@ -103,6 +103,29 @@ typedef struct {
     uint64_t at_ms;
 } obda_vs_reading_t;
 
+/*
+ * Wired inputs of an install with a remote-start module (docs/specs/remote-start-module.md),
+ * sampled by the device glue. They let a car without OBD (or without the signal in its profile)
+ * be judged, and they only ever add caution:
+ *   IGNITION       12 V on the ignition wire. Joins the ignition reading (YES wins). With a fresh
+ *                  NO here, no other source saying YES and a fresh non-charging voltage, the
+ *                  engine reads NO (the voltage alone never says NO: smart alternators).
+ *   MODULE_RUNNING the module's status output (tach / voltage sensing of the module). YES =
+ *                  engine running; NO says nothing (Directed and Compustar drive it only while
+ *                  they run the engine, not when the key does).
+ *   HANDBRAKE      parking-brake switch; the only handbrake source (YES = on).
+ *   DOORS_CLOSED   door trigger (YES = all closed). Joined with the profile signal: open wins.
+ *   HOOD_CLOSED    hood pin (YES = closed). Joined with the profile signal: open wins.
+ */
+typedef enum {
+    OBDA_VS_WIRED_IGNITION = 0,
+    OBDA_VS_WIRED_MODULE_RUNNING,
+    OBDA_VS_WIRED_HANDBRAKE,
+    OBDA_VS_WIRED_DOORS_CLOSED,
+    OBDA_VS_WIRED_HOOD_CLOSED,
+    OBDA_VS_WIRED_COUNT
+} obda_vs_wired_t;
+
 typedef struct {
     obda_vs_config_t cfg;
     const obda_profile_entry_t *entry; /* selected profile, NULL = none */
@@ -130,6 +153,9 @@ typedef struct {
     uint64_t engine_last_ms; /* time of the last engine evidence that extended the run */
 
     uint16_t requests; /* read requests sent by the last refresh, for logs and tests */
+
+    obda_vs_reading_t charge_power;              /* YES = charging voltage in the latest sample */
+    obda_vs_reading_t wired[OBDA_VS_WIRED_COUNT]; /* UNKNOWN until fed */
 } obda_vs_t;
 
 /* OBDA_ERR_INVALID_ARG for NULL or a config outside the ranges above. cfg NULL = defaults. */
@@ -154,6 +180,9 @@ bool obda_vs_read_service_ok(const uint8_t *request, size_t len);
 
 /* Feeds one power sample. OBDA_ERR_INVALID_ARG for NULL or a time before the previous sample. */
 obda_err_t obda_vs_on_power(obda_vs_t *vs, const obda_vs_power_t *sample);
+
+/* Feeds one wired input sample (YES/NO; UNKNOWN clears it). INVALID_ARG for NULL or a bad input. */
+obda_err_t obda_vs_on_wired(obda_vs_t *vs, obda_vs_wired_t input, obda_tristate_t value, uint64_t at_ms);
 
 /* Feeds one parsed GNSS fix (valid or not) received at at_ms. OBDA_ERR_INVALID_ARG for NULL. */
 obda_err_t obda_vs_on_gnss(obda_vs_t *vs, const obda_gnss_fix_t *fix, uint64_t at_ms);

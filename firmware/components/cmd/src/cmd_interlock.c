@@ -36,6 +36,12 @@ static const char *const k_reason_names[OBDA_IL_REASON_COUNT] = {
     [OBDA_IL_STEP_SERVICE] = "STEP_SERVICE",
     [OBDA_IL_WAKE_REQUIRED] = "WAKE_REQUIRED",
     [OBDA_IL_WAKE_UNVERIFIED] = "WAKE_UNVERIFIED",
+    [OBDA_IL_TRANSMISSION_UNKNOWN] = "TRANSMISSION_UNKNOWN",
+    [OBDA_IL_MANUAL_UNSUPPORTED] = "MANUAL_UNSUPPORTED",
+    [OBDA_IL_HANDBRAKE_UNKNOWN] = "HANDBRAKE_UNKNOWN",
+    [OBDA_IL_HANDBRAKE_OFF] = "HANDBRAKE_OFF",
+    [OBDA_IL_MT_NOT_RESERVED] = "MT_NOT_RESERVED",
+    [OBDA_IL_ENGINE_NOT_RUNNING] = "ENGINE_NOT_RUNNING",
 };
 
 const char *obda_il_reason_name(obda_il_reason_t reason)
@@ -57,6 +63,7 @@ obda_il_category_t obda_il_reason_category(obda_il_reason_t reason)
     case OBDA_IL_DOORS_UNKNOWN:
     case OBDA_IL_HOOD_UNKNOWN:
     case OBDA_IL_BATTERY_UNKNOWN:
+    case OBDA_IL_HANDBRAKE_UNKNOWN:
         return OBDA_IL_CAT_UNKNOWN;
     case OBDA_IL_POWER_CUTOFF:
     case OBDA_IL_SPEED_NOT_ZERO:
@@ -68,6 +75,9 @@ obda_il_category_t obda_il_reason_category(obda_il_reason_t reason)
     case OBDA_IL_BATTERY_LOW:
     case OBDA_IL_GARAGE_ACK_MISSING:
     case OBDA_IL_NOT_REMOTE_STARTED:
+    case OBDA_IL_HANDBRAKE_OFF:
+    case OBDA_IL_MT_NOT_RESERVED:
+    case OBDA_IL_ENGINE_NOT_RUNNING:
         return OBDA_IL_CAT_FAILED;
     case OBDA_IL_UNSUPPORTED_PROFILE:
     case OBDA_IL_NO_REMOTE_START_MODULE:
@@ -76,6 +86,8 @@ obda_il_category_t obda_il_reason_category(obda_il_reason_t reason)
     case OBDA_IL_STEP_SERVICE:
     case OBDA_IL_WAKE_REQUIRED:
     case OBDA_IL_WAKE_UNVERIFIED:
+    case OBDA_IL_TRANSMISSION_UNKNOWN:
+    case OBDA_IL_MANUAL_UNSUPPORTED:
         return OBDA_IL_CAT_UNSUPPORTED;
     case OBDA_IL_COOLDOWN:
     case OBDA_IL_START_STREAK_COOLDOWN:
@@ -140,6 +152,8 @@ void obda_il_config_default(obda_il_config_t *cfg)
     }
     memset(cfg, 0, sizeof *cfg);
     cfg->remote_start_module_present = false;
+    cfg->start_module.kind = OBDA_SM_NONE; /* profile CAN steps */
+    cfg->transmission = OBDA_IL_TRANS_UNKNOWN;
     cfg->speed_max_age_ms = OBDA_IL_DEFAULT_SPEED_MAX_AGE_MS;
     cfg->state_max_age_ms = OBDA_IL_DEFAULT_STATE_MAX_AGE_MS;
     cfg->battery_max_age_ms = OBDA_IL_DEFAULT_BATTERY_MAX_AGE_MS;
@@ -179,6 +193,8 @@ obda_err_t obda_il_config_check(const obda_il_config_t *cfg)
     for (size_t i = 0; ok && i < (size_t)OBDA_IL_CLASS_COUNT; i++) {
         ok = cfg->cooldown_ms[i] <= OBDA_IL_COOLDOWN_CAP_MS;
     }
+    ok = ok && obda_sm_spec_check(&cfg->start_module) == OBDA_OK &&
+         (unsigned)cfg->transmission <= (unsigned)OBDA_IL_TRANS_MANUAL;
     return ok ? OBDA_OK : OBDA_ERR_INVALID_ARG;
 }
 
@@ -299,6 +315,7 @@ obda_err_t obda_il_history_record(obda_il_history_t *history, const obda_il_conf
         }
         history->remote_active = true;
         history->remote_started_ms = now_ms;
+        history->remote_confirmed = false;
     }
     return OBDA_OK;
 }
@@ -434,16 +451,29 @@ obda_il_reason_t obda_il_evaluate(const obda_il_input_t *in)
         return check_limits(req, cfg, h, now); /* STATUS, LOCATE: no vehicle interlock */
     }
 
+    bool engine_cmd = cmd->id == OBDA_CMD_ENGINE_START || cmd->id == OBDA_CMD_ENGINE_STOP;
+    bool module_path = engine_cmd && cfg->start_module.kind != OBDA_SM_NONE;
     const obda_profile_action_t *action = obda_profile_action(in->profile, cmd->id);
-    if (action == NULL || !action->verified) {
+    uint32_t caps = in->profile != NULL ? in->profile->caps : 0u;
+    if (!module_path && (action == NULL || !action->verified)) {
         return OBDA_IL_UNSUPPORTED_PROFILE;
     }
-    if ((action->preconditions & ~OBDA_PRECOND_ALL) != 0u || (in->profile->caps & ~OBDA_PROFILE_CAP_ALL) != 0u) {
+    /* Module path: a profile action, when present and verified, may only add conditions. */
+    uint32_t declared = (action != NULL && action->verified) ? action->preconditions : 0u;
+    if ((declared & ~OBDA_PRECOND_ALL) != 0u || (caps & ~OBDA_PROFILE_CAP_ALL) != 0u) {
         return OBDA_IL_PROFILE_INVALID;
     }
-    bool engine_cmd = cmd->id == OBDA_CMD_ENGINE_START || cmd->id == OBDA_CMD_ENGINE_STOP;
     if (engine_cmd && !cfg->remote_start_module_present) {
         return OBDA_IL_NO_REMOTE_START_MODULE;
+    }
+    bool manual = cfg->transmission == OBDA_IL_TRANS_MANUAL;
+    if (cmd->id == OBDA_CMD_ENGINE_START) {
+        if (cfg->transmission == OBDA_IL_TRANS_UNKNOWN) {
+            return OBDA_IL_TRANSMISSION_UNKNOWN;
+        }
+        if (manual && (!module_path || !cfg->start_module.supports_manual)) {
+            return OBDA_IL_MANUAL_UNSUPPORTED;
+        }
     }
     const obda_il_vehicle_t *v = in->vehicle;
     if ((unsigned)v->power_state >= (unsigned)OBDA_POWER_CUTOFF) {
@@ -452,13 +482,16 @@ obda_il_reason_t obda_il_evaluate(const obda_il_input_t *in)
 
     /* Effective conditions: the spec minimum, plus what the profile adds, plus (ENGINE_START)
      * gear and hood whenever the profile can read them ("if checkable"). Never fewer. */
-    uint32_t need = obda_precond_required(cmd->id) | action->preconditions;
+    uint32_t need = obda_precond_required(cmd->id) | declared;
     if (cmd->id == OBDA_CMD_ENGINE_START) {
-        if ((in->profile->caps & OBDA_PROFILE_CAP_GEAR) != 0u) {
+        if ((caps & OBDA_PROFILE_CAP_GEAR) != 0u && !manual) {
             need |= OBDA_PRECOND_GEAR_PARK;
         }
-        if ((in->profile->caps & OBDA_PROFILE_CAP_HOOD) != 0u) {
+        if ((caps & OBDA_PROFILE_CAP_HOOD) != 0u) {
             need |= OBDA_PRECOND_HOOD_CLOSED;
+        }
+        if (manual) {
+            need &= ~OBDA_PRECOND_GEAR_PARK; /* no P on a manual car: the reservation replaces it */
         }
     }
     if (cmd->requires_standstill) {
@@ -492,9 +525,29 @@ obda_il_reason_t obda_il_evaluate(const obda_il_input_t *in)
             return OBDA_IL_ENGINE_STATE_UNKNOWN;
         }
     }
+    if (module_path && cmd->id == OBDA_CMD_ENGINE_STOP && cfg->start_module.same_input_toggles) {
+        /* The stop pulse is the start pulse: only with the engine read running. */
+        switch (state_flag(&c, &v->engine_running)) {
+        case OBDA_YES:
+            break;
+        case OBDA_NO:
+            return OBDA_IL_ENGINE_NOT_RUNNING;
+        case OBDA_UNKNOWN:
+        default:
+            return OBDA_IL_ENGINE_STATE_UNKNOWN;
+        }
+    }
     if ((need & OBDA_PRECOND_GEAR_PARK) != 0u &&
         (r = check_flag(&c, &v->gear_park, OBDA_IL_GEAR_NOT_PARK, OBDA_IL_GEAR_UNKNOWN)) != OBDA_IL_ALLOW) {
         return r;
+    }
+    if (cmd->id == OBDA_CMD_ENGINE_START && manual) {
+        if ((r = check_flag(&c, &v->handbrake_on, OBDA_IL_HANDBRAKE_OFF, OBDA_IL_HANDBRAKE_UNKNOWN)) != OBDA_IL_ALLOW) {
+            return r;
+        }
+        if (!v->mt_reserved) {
+            return OBDA_IL_MT_NOT_RESERVED;
+        }
     }
     if ((need & OBDA_PRECOND_DOORS_CLOSED) != 0u &&
         (r = check_flag(&c, &v->doors_closed, OBDA_IL_DOORS_OPEN, OBDA_IL_DOORS_UNKNOWN)) != OBDA_IL_ALLOW) {
@@ -530,9 +583,31 @@ obda_il_rs_action_t obda_il_remote_tick(obda_il_history_t *history, const obda_i
         history->remote_active = false; /* a driver took over: never stop a moving car */
         return OBDA_IL_RS_ENDED_DRIVEN;
     }
-    if (flag_value(&vehicle->engine_running, cfg->state_max_age_ms, now_ms) == OBDA_NO) {
+    obda_tristate_t engine = flag_value(&vehicle->engine_running, cfg->state_max_age_ms, now_ms);
+    if (engine == OBDA_YES) {
+        history->remote_confirmed = true;
+    }
+    bool module_path = cfg->start_module.kind != OBDA_SM_NONE;
+    if (module_path && !history->remote_confirmed) {
+        /* Still cranking, or the module's own retries: wait up to confirm_ms, then give up. */
+        bool window_over = history->remote_started_ms > now_ms ||
+                           now_ms - history->remote_started_ms >= (uint64_t)cfg->start_module.confirm_ms;
+        if (!window_over) {
+            return OBDA_IL_RS_RUNNING;
+        }
+        if (engine != OBDA_YES) {
+            history->remote_active = false; /* never seen running: no retry */
+            return OBDA_IL_RS_START_FAILED;
+        }
+    }
+    if (engine == OBDA_NO) {
         history->remote_active = false;
         return OBDA_IL_RS_ENDED_ENGINE_OFF;
+    }
+    if (module_path && cfg->transmission == OBDA_IL_TRANS_MANUAL && !vehicle->mt_reserved) {
+        /* Manual car: a door, the hood or the handbrake ended the reservation while the engine
+         * runs with nobody at the key. Stop it (standstill confirmed), else alert. */
+        return speed == OBDA_IL_SPEED_STATE_STILL ? OBDA_IL_RS_STOP_NOW : OBDA_IL_RS_OVERDUE_UNSAFE;
     }
     /* A start stamped in the future (clock fault) counts as already overdue: stopping a
      * stationary car is the safe side. */

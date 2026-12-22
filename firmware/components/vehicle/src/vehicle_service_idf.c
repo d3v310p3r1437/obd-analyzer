@@ -15,7 +15,25 @@
 #include "obda_vident.h"
 #include "obda_vread.h"
 #include "obda_vstate.h"
+#include "obda_startmod.h"
+#include "driver/gpio.h"
 #include "sdkconfig.h"
+
+/* Wired inputs of a remote-start install (obda_vstate.h). Compiled in every build; read only
+ * with CONFIG_OBDA_STARTMOD and a pin set. All active low, `unverified` (PCB input stage, P3-08). */
+#if defined(CONFIG_OBDA_STARTMOD)
+#define W_IGN CONFIG_OBDA_WIRED_IGN_GPIO
+#define W_STATUS CONFIG_OBDA_WIRED_STATUS_GPIO
+#define W_HANDBRAKE CONFIG_OBDA_WIRED_HANDBRAKE_GPIO
+#define W_DOORS CONFIG_OBDA_WIRED_DOORS_GPIO
+#define W_HOOD CONFIG_OBDA_WIRED_HOOD_GPIO
+#else
+#define W_IGN (-1)
+#define W_STATUS (-1)
+#define W_HANDBRAKE (-1)
+#define W_DOORS (-1)
+#define W_HOOD (-1)
+#endif
 
 /* Compiled in every build (so CI checks it), used only with the option on. */
 #if CONFIG_OBDA_CMD_CAN_EXECUTOR
@@ -58,6 +76,14 @@ static obda_vread_t s_reader;
 static obda_vs_reader_t s_reader_port;
 static const obda_profile_entry_t *s_entry; /* selected entry, NULL = none */
 static const obda_profile_t *s_profile;
+
+static const int k_wired_gpio[OBDA_VS_WIRED_COUNT] = {
+    [OBDA_VS_WIRED_IGNITION] = W_IGN,           [OBDA_VS_WIRED_MODULE_RUNNING] = W_STATUS,
+    [OBDA_VS_WIRED_HANDBRAKE] = W_HANDBRAKE,     [OBDA_VS_WIRED_DOORS_CLOSED] = W_DOORS,
+    [OBDA_VS_WIRED_HOOD_CLOSED] = W_HOOD,
+};
+/* Manual-gearbox reservation (obda_startmod.h). RAM only: a reboot never leaves a car reserved. */
+static obda_mt_resv_t s_mt;
 static bool s_ident_done;     /* this ignition cycle: a result that will not change */
 static uint8_t s_ident_tries; /* this ignition cycle */
 static bool s_ident_has_last;
@@ -155,6 +181,65 @@ static void ident_step(uint64_t now)
 
 /* ---- command-service hooks (called with the command service's lock held) ---- */
 
+static void wired_setup(void)
+{
+    for (int i = 0; i < (int)OBDA_VS_WIRED_COUNT; i++) {
+        int pin = k_wired_gpio[i];
+        if (pin < 0) {
+            continue;
+        }
+        const gpio_config_t in = {
+            .pin_bit_mask = 1ull << (pin & 63),
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en = GPIO_PULLUP_ENABLE,
+            .pull_down_en = GPIO_PULLDOWN_DISABLE,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        if (gpio_config(&in) != ESP_OK) {
+            ESP_LOGW(TAG, "wired input %d not set up: stays unknown", i);
+        }
+    }
+}
+
+/* Samples the wired inputs and advances the manual reservation. Under s_lock. */
+static void wired_sample(uint64_t now)
+{
+    bool any = false;
+    for (int i = 0; i < (int)OBDA_VS_WIRED_COUNT; i++) {
+        int pin = k_wired_gpio[i];
+        if (pin < 0) {
+            continue;
+        }
+        any = true;
+        bool low = gpio_get_level((gpio_num_t)pin) == 0;
+        /* low = ignition on / running / handbrake on / door open / hood open */
+        bool closed_input = i == (int)OBDA_VS_WIRED_DOORS_CLOSED || i == (int)OBDA_VS_WIRED_HOOD_CLOSED;
+        obda_tristate_t v = (low != closed_input) ? OBDA_YES : OBDA_NO;
+        (void)obda_vs_on_wired(&s_vs, (obda_vs_wired_t)i, v, now);
+    }
+    if (!any) {
+        return;
+    }
+    obda_il_vehicle_t snap;
+    obda_il_config_t il;
+    obda_il_config_default(&il);
+    obda_vs_snapshot(&s_vs, now, &snap);
+    bool hood_readable = W_HOOD >= 0 || (s_profile != NULL && (s_profile->caps & OBDA_PROFILE_CAP_HOOD) != 0u);
+    obda_mt_inputs_t in = {
+        snap.engine_running.value,
+        snap.handbrake_on.value,
+        snap.doors_closed.value,
+        snap.hood_closed.value,
+        hood_readable,
+        obda_il_speed_state(&snap, &il, now) == OBDA_IL_SPEED_STATE_STILL ? OBDA_YES : OBDA_UNKNOWN,
+    };
+    obda_mt_state_t before = s_mt.state;
+    obda_mt_state_t after = obda_mt_update(&s_mt, &in, now);
+    if (after != before) {
+        ESP_LOGI(TAG, "manual reservation %d -> %d", (int)before, (int)after);
+    }
+}
+
 static void hook_snapshot(obda_il_vehicle_t *out)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -162,7 +247,9 @@ static void hook_snapshot(obda_il_vehicle_t *out)
     if (CAN_READS_ON && s_can_ready) {
         (void)obda_vs_refresh(&s_vs, &s_reader_port, now);
     }
+    wired_sample(mono_ms(NULL));
     obda_vs_snapshot(&s_vs, mono_ms(NULL), out);
+    out->mt_reserved = obda_mt_reserved(&s_mt);
     xSemaphoreGive(s_lock);
 }
 
@@ -176,6 +263,7 @@ static void hook_report(const obda_pipe_exec_request_t *req, obda_pipe_exec_resu
 static const obda_profile_t *hook_poll(void)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    wired_sample(mono_ms(NULL));
     ident_step(mono_ms(NULL));
     const obda_profile_t *p = s_profile;
     xSemaphoreGive(s_lock);
@@ -230,6 +318,8 @@ obda_err_t obda_vehicle_service_start(void)
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     (void)obda_vs_init(&s_vs, NULL); /* defaults: `unverified`, bench check (OWNER-ACTIONS) */
+    (void)obda_mt_init(&s_mt, 0u, mono_ms(NULL));
+    wired_setup();
     if (s_power_magic != SEL_MAGIC || obda_power_state(&s_power_sm) == OBDA_POWER_DRIVING ||
         s_power_sm.last_ms > mono_ms(NULL)) {
         /* cold boot, a state that must not survive a reset, or a clock that restarted: parked,

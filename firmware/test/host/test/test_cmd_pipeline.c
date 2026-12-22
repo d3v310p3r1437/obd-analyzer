@@ -275,6 +275,7 @@ void setUp(void)
 
     obda_il_config_default(&g_cfg);
     g_cfg.remote_start_module_present = true;
+    g_cfg.transmission = OBDA_IL_TRANS_AUTOMATIC;
     g_now = T0;
     g_wall = 1727600000u;
     g_wall_trusted = false;

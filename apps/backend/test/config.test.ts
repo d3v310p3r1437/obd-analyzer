@@ -17,6 +17,13 @@ function problems(env: Record<string, string>): string[] {
 }
 
 describe("configuration", () => {
+  it("keeps the StarLine path off and refuses to turn it on", () => {
+    expect(testConfig().remoteStart.starline.enabled).toBe(false);
+    expect(problems({ NODE_ENV: "development", REMOTE_START_STARLINE: "1" }).join("\n")).toMatch(
+      /REMOTE_START_STARLINE/,
+    );
+  });
+
   it("has the documented defaults", () => {
     const config = testConfig();
     expect(config.auth.otpTtlMs).toBe(5 * 60_000);

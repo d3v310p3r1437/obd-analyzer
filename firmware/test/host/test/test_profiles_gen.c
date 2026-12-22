@@ -27,6 +27,7 @@ void setUp(void)
 {
     obda_il_config_default(&cfg);
     cfg.remote_start_module_present = true;
+    cfg.transmission = OBDA_IL_TRANS_AUTOMATIC;
     memset(&veh, 0, sizeof veh);
     ignition(OBDA_NO);
     memset(&plan, 0xA5, sizeof plan);
