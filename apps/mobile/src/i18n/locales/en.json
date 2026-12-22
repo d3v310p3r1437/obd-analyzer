@@ -1355,5 +1355,40 @@
       "confirmOn": "Confirm giving engine start",
       "confirmOff": "Confirm taking engine start away"
     }
+  },
+  "serviceNotes": {
+    "title": "Service history",
+    "open": "Service history",
+    "openCount": "Service history ({{count}})",
+    "addTitle": "New entry",
+    "editTitle": "Edit entry",
+    "what": "What was done",
+    "whatPlaceholder": "e.g. oil and filter change",
+    "date": "Date (YYYY-MM-DD)",
+    "odometer": "Odometer (km)",
+    "cost": "Cost (₮)",
+    "notes": "Notes",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteTitle": "Delete this entry?",
+    "deleteBody": "\"{{title}}\" will be deleted.",
+    "empty": "No entries yet. Keep track of oil changes, tyres and other service here.",
+    "km": "{{km}} km",
+    "mnt": "₮{{amount}}",
+    "notSynced": "Not in your account yet",
+    "dismiss": "OK",
+    "invalid": {
+      "title": "Write what was done.",
+      "date": "Write the date as YYYY-MM-DD (e.g. 2026-12-22).",
+      "odometerKm": "Write the odometer as a whole number.",
+      "costMnt": "Write the cost as a whole number.",
+      "notes": "The notes are too long."
+    },
+    "notices": {
+      "overwritten": "An entry was also edited somewhere else, so that version was kept.",
+      "removed_elsewhere": "An entry you edited here was deleted somewhere else, so it was removed here too."
+    }
   }
 }

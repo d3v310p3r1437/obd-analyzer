@@ -6,6 +6,7 @@ import { BACKEND_CONFIGURED } from "../../auth";
 import { Field } from "../../components/telematics-ui";
 import { Button, Card, Label, Screen, Toggle } from "../../components/ui";
 import { shareableVin, useGarageSync } from "../../garage-sync";
+import { useServiceNotes } from "../../service-notes";
 import { MAX_VEHICLE_NAME, garageStore, useGarage } from "../../store/garage";
 
 /**
@@ -18,6 +19,7 @@ export default function VehicleScreen() {
   const vehicle = useGarage((s) => s.vehicles.find((v) => v.id === id) ?? null);
   const pending = useGarageSync((s) => (id ? s.pendingIds.includes(id) : false));
   const syncStatus = useGarageSync((s) => s.status);
+  const noteCount = useServiceNotes((s) => s.notes.filter((n) => n.vehicleId === id).length);
   const [name, setName] = useState(vehicle?.name ?? "");
 
   useEffect(() => setName(vehicle?.name ?? ""), [vehicle?.name]);
@@ -71,6 +73,13 @@ export default function VehicleScreen() {
           onPress={() => garageStore.getState().renameVehicle(id, name)}
         />
       </Card>
+
+      <Button
+        variant="secondary"
+        icon="construct-outline"
+        title={noteCount > 0 ? t("serviceNotes.openCount", { count: noteCount }) : t("serviceNotes.open")}
+        onPress={() => router.push({ pathname: "/garage/notes/[id]", params: { id } })}
+      />
 
       {BACKEND_CONFIGURED && (
         <Card>

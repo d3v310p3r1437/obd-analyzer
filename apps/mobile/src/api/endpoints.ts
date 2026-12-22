@@ -368,10 +368,30 @@ export interface ReportSyncInput {
   content: unknown;
 }
 
-/** Offline-first sync of the signed-in user's garage and reports (`/v1/sync/pull`, `/v1/sync/push`). */
+/** A service note in `POST /v1/sync/push` (apps/backend `serviceNoteSchema`). */
+export interface ServiceNotePushChange {
+  kind: "serviceNote";
+  id: string;
+  baseVersion: number | null;
+  deleted: boolean;
+  /** The whole note (absent when deleted). */
+  data?: {
+    vehicleId: string;
+    date: string;
+    odometerKm: number | null;
+    title: string;
+    notes: string | null;
+    costMnt: number | null;
+  };
+}
+
+/** Offline-first sync of the signed-in user's garage, reports and service notes (`/v1/sync/*`). */
 export interface SyncApi {
   pull(cursor: string, limit: number, o?: CallOptions): Promise<PullResult>;
-  push(changes: (PushChangeBody | ReportPushChange)[], o?: CallOptions): Promise<PushResult[]>;
+  push(
+    changes: (PushChangeBody | ReportPushChange | ServiceNotePushChange)[],
+    o?: CallOptions,
+  ): Promise<PushResult[]>;
 }
 
 export function createSyncApi(client: ApiClient): SyncApi {
