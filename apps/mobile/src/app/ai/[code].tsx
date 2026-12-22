@@ -47,7 +47,7 @@ export default function AiDiagnosisScreen() {
   const inputStyle = {
     ...theme.typography.body,
     color: theme.colors.text,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.control,
     borderWidth: 1,
     borderRadius: theme.radius.sm,
     padding: theme.spacing.sm,

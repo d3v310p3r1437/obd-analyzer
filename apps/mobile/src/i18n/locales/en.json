@@ -1142,7 +1142,7 @@
     "codeTitle": "Invite code",
     "codeHint": "Send this code only to the person you invite. It works once within 24 hours and is not shown again.",
     "shareCode": "Send the code",
-    "shareMessage": "I shared my car with you in the OBD Analyzer app. Enter this code under \"Accept an invite\": {{code}}",
+    "shareMessage": "I shared my car with you in the OBD Assistant app. Enter this code under \"Accept an invite\": {{code}}",
     "people": "People ({{count}}/{{max}})",
     "nobody": "Not shared with anyone yet.",
     "pending": "Pending invites",
@@ -1291,7 +1291,7 @@
       "cancel": "Cancel",
       "codeTitle": "Invite code",
       "codeHint": "Send this code only to the person you invite. Usable once within 3 days. It will not be shown again.",
-      "shareMessage": "You are invited to \"{{name}}\" in the OBD Analyzer app. Enter this code under \"Fleets and workshops\": {{code}}"
+      "shareMessage": "You are invited to \"{{name}}\" in the OBD Assistant app. Enter this code under \"Fleets and workshops\": {{code}}"
     },
     "service": {
       "open": "Show to a workshop",
@@ -1311,7 +1311,7 @@
       "create": "Create code",
       "codeTitle": "Workshop code",
       "codeHint": "Give this code only to the workshop. Usable once within 24 hours. Access lasts {{hours}}.",
-      "shareMessage": "OBD Analyzer: workshop code for my car: {{code}}",
+      "shareMessage": "OBD Assistant: workshop code for my car: {{code}}",
       "redeemTitle": "Customer's code",
       "redeemIntro": "Enter the code starting with svc_ the car's owner gave you.",
       "code": "Code",
