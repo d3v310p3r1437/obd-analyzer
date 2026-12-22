@@ -3,7 +3,7 @@ import { Redirect, Tabs } from "expo-router";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { useWindowDimensions } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "../../platform/safe-area";
 import { useSettings } from "../../store/settings";
 import { useTheme } from "../../theme/useTheme";
 
@@ -56,8 +56,13 @@ export default function TabsLayout() {
           name={tab.name}
           options={{
             title: t(tab.title),
-            tabBarIcon: ({ focused, color, size }) => (
-              <Ionicons name={focused ? tab.iconActive : tab.icon} size={size} color={color} />
+            // The same colors as the tint above: the navigator's color may be a value Ionicons does not take.
+            tabBarIcon: ({ focused, size }) => (
+              <Ionicons
+                name={focused ? tab.iconActive : tab.icon}
+                size={size}
+                color={focused ? theme.colors.primary : theme.colors.textMuted}
+              />
             ),
           }}
         />

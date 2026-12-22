@@ -12,9 +12,9 @@ export function LineChart({ title, series }: { title: string; series: Series }) 
   const t = useTheme();
   const [width, setWidth] = useState(0);
   const { path, min, max, last } = useMemo(() => {
-    const p = Skia.Path.Make();
+    const p = Skia.PathBuilder.Make();
     const n = series.v.length;
-    if (n === 0 || width === 0) return { path: p, min: 0, max: 0, last: null };
+    if (n === 0 || width === 0) return { path: p.detach(), min: 0, max: 0, last: null };
     const lo = Math.min(...series.v);
     const hi = Math.max(...series.v);
     const span = hi - lo || 1;
@@ -26,7 +26,7 @@ export function LineChart({ title, series }: { title: string; series: Series }) 
       if (i === 0) p.moveTo(x, y);
       else p.lineTo(x, y);
     });
-    return { path: p, min: lo, max: hi, last: series.v[n - 1] ?? null };
+    return { path: p.detach(), min: lo, max: hi, last: series.v[n - 1] ?? null };
   }, [series, width]);
 
   const fmt = (v: number) => `${Math.round(v * 100) / 100}`;

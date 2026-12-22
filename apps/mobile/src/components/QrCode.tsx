@@ -14,14 +14,14 @@ export function QrCode({ text, size, label }: { text: string; size: number; labe
     const m = qrMatrix(text);
     // Whole-pixel modules keep the edges sharp for scanners.
     const cell = Math.max(1, Math.floor(size / (m.size + QUIET * 2)));
-    const p = Skia.Path.Make();
+    const p = Skia.PathBuilder.Make();
     m.dark.forEach((dark, i) => {
       if (!dark) return;
       const row = Math.floor(i / m.size);
       const col = i % m.size;
       p.addRect(Skia.XYWHRect((col + QUIET) * cell, (row + QUIET) * cell, cell, cell));
     });
-    return { path: p, side: cell * (m.size + QUIET * 2) };
+    return { path: p.detach(), side: cell * (m.size + QUIET * 2) };
   }, [text, size]);
 
   return (

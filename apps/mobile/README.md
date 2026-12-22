@@ -1,6 +1,6 @@
 # OBD Туслах — мобайл апп
 
-React Native + Expo (SDK 57), expo-router, i18next (`mn` үндсэн, `en` хоёрдогч), Zustand.
+React Native + Expo (SDK 58, React Native 0.88), expo-router, i18next (`mn` үндсэн, `en` хоёрдогч), Zustand.
 
 ## Бүтэц
 

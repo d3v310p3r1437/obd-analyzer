@@ -35,8 +35,8 @@ function ChartRow({
   const stats = useMemo(() => seriesStats(series), [series]);
 
   const path = useMemo(() => {
-    const p = Skia.Path.Make();
-    if (!stats || width === 0) return p;
+    const p = Skia.PathBuilder.Make();
+    if (!stats || width === 0) return p.detach();
     const span = stats.max - stats.min || 1;
     series.v.forEach((v, i) => {
       const x = xForTime(series.t[i] ?? range.start, width, range);
@@ -44,16 +44,13 @@ function ChartRow({
       if (i === 0) p.moveTo(x, y);
       else p.lineTo(x, y);
     });
-    return p;
+    return p.detach();
   }, [series, stats, width, range]);
 
   const cursorPath = useMemo(() => {
     if (cursorT === null || width === 0) return null;
     const x = xForTime(cursorT, width, range);
-    const p = Skia.Path.Make();
-    p.moveTo(x, 0);
-    p.lineTo(x, HEIGHT);
-    return p;
+    return Skia.PathBuilder.Make().moveTo(x, 0).lineTo(x, HEIGHT).detach();
   }, [cursorT, width, range]);
 
   const atCursor = cursorT === null ? null : valueAt(series, cursorT);
