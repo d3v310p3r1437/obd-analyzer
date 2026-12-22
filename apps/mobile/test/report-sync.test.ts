@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PushChangeBody, ReportPushChange, SyncApi } from "../src/api/endpoints";
+import type { PushChangeBody, ReportPushChange, ServiceNotePushChange, SyncApi } from "../src/api/endpoints";
 import { ApiError } from "../src/api/http";
 import type { PushResult, SyncRecord } from "../src/api/schemas";
 import { createMemorySyncStorage } from "../src/garage-sync/sqlite-storage";
@@ -37,7 +37,7 @@ class FakeServer {
   seq = 0;
   offline = false;
   vehicles = new Set<string>([VEHICLE]);
-  pushes: (PushChangeBody | ReportPushChange)[][] = [];
+  pushes: (PushChangeBody | ReportPushChange | ServiceNotePushChange)[][] = [];
 
   view(id: string): SyncRecord {
     const r = this.records.get(id);
@@ -95,7 +95,7 @@ class FakeServer {
     },
   };
 
-  private apply(c: PushChangeBody | ReportPushChange): PushResult {
+  private apply(c: PushChangeBody | ReportPushChange | ServiceNotePushChange): PushResult {
     const cur = this.records.get(c.id);
     const base = { kind: c.kind, id: c.id };
     if ((cur?.version ?? null) !== c.baseVersion) {
