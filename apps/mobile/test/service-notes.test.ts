@@ -163,6 +163,33 @@ describe("service notes", () => {
     expect(server.records.get(added.id)?.data).toBeNull();
   });
 
+  it("wipes notes from this device at web sign-out and gets the account's back at sign-in", async () => {
+    const server = new FakeServer();
+    let user: string | null = "user-1";
+    const a = phone(server, { user: () => user });
+    const synced = await a.store.getState().add(CAR, OIL);
+    if (!synced.ok) throw new Error("not added");
+    await a.store.getState().sync();
+    const local = await a.store.getState().add(CAR, { ...OIL, title: "Дугуй солих" });
+    if (!local.ok) throw new Error("not added");
+    expect(a.store.getState().pendingIds).toEqual([local.id]);
+    const pushesBefore = server.pushes.length;
+
+    user = null;
+    await a.store.getState().wipe();
+    expect(a.store.getState()).toMatchObject({ notes: [], pendingIds: [], status: "signed_out" });
+    const saved = a.storage.value ?? "";
+    expect(saved).not.toContain("Тос солих");
+    expect(saved).not.toContain("Дугуй солих");
+    expect(JSON.parse(saved)).toMatchObject({ userId: null, cursor: "0", notes: [], dirty: [], deleted: {} });
+    expect(server.pushes).toHaveLength(pushesBefore);
+
+    user = "user-1";
+    await a.store.getState().sync();
+    expect(a.store.getState().notes.map((n) => n.id)).toEqual([synced.id]);
+    expect(server.pushes.flat().some((c) => c.deleted)).toBe(false);
+  });
+
   it("lets the server win when a note was edited in two places, and says so", async () => {
     const server = new FakeServer();
     const a = phone(server);
