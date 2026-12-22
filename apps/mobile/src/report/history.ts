@@ -16,6 +16,8 @@ import type { ReportModel } from "./report-model";
 
 /** Reports kept on the phone; the oldest one goes when a new one comes in. */
 export const MAX_SAVED_REPORTS = 30;
+/** Deleted report ids remembered until the sync has removed them from the server too. */
+export const MAX_DELETED_IDS = 200;
 
 export interface SavedReport {
   id: string;
@@ -31,6 +33,11 @@ export type ReportHistoryError = "share_failed";
 export interface ReportHistoryState {
   /** Newest first. */
   reports: SavedReport[];
+  /**
+   * Reports the user deleted here, for the sync to delete on the server (./report-sync.ts). Reports that
+   * drop off the end of the list because of MAX_SAVED_REPORTS are not in it: they stay on the server.
+   */
+  deletedIds: string[];
   hydrated: boolean;
   /** The report being turned into a PDF again, if any. */
   sharingId: string | null;
@@ -42,6 +49,10 @@ export interface ReportHistoryState {
   remove(id: string): Promise<void>;
   /** Makes the PDF again from the saved report and opens the share sheet. */
   share(id: string, opts: { includeFullVin: boolean }): Promise<void>;
+  /** The sync's changes from the server: reports to add (if not here yet) and reports to drop. */
+  applyRemote(add: SavedReport[], removeIds: string[]): Promise<void>;
+  /** The sync has handled these deletions. */
+  forgetDeleted(ids: string[]): Promise<void>;
 }
 
 export interface ReportHistoryDeps {
@@ -90,25 +101,41 @@ const savedReportSchema = z.object({
   model: modelSchema,
 });
 
-const savedSchema = z.object({ v: z.literal(1), reports: z.array(z.unknown()) });
+const savedSchema = z.object({
+  v: z.literal(1),
+  reports: z.array(z.unknown()),
+  deletedIds: z.array(z.string().max(64)).max(MAX_DELETED_IDS).optional(),
+});
 
-function readSaved(raw: string | null, max: number): SavedReport[] {
-  if (raw === null) return [];
+/**
+ * Reads a report model saved by this app, or uploaded by it and pulled back (./report-sync.ts). The checked
+ * fields match ReportModel; the unchecked rest was written by this app from a ReportModel.
+ */
+export function parseReportModel(value: unknown): ReportModel | null {
+  const r = modelSchema.safeParse(value);
+  return r.success ? (r.data as unknown as ReportModel) : null;
+}
+
+const newestFirst = (a: SavedReport, b: SavedReport) => b.savedAt - a.savedAt;
+
+function readSaved(raw: string | null, max: number): { reports: SavedReport[]; deletedIds: string[] } {
+  const empty = { reports: [], deletedIds: [] };
+  if (raw === null) return empty;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return [];
+    return empty;
   }
   const saved = savedSchema.safeParse(parsed);
-  if (!saved.success) return [];
+  if (!saved.success) return empty;
   const reports: SavedReport[] = [];
   for (const item of saved.data.reports) {
     const r = savedReportSchema.safeParse(item);
-    // The checked fields match ReportModel; the unchecked rest was saved by this app from a ReportModel.
-    if (r.success) reports.push(r.data as unknown as SavedReport);
+    const model = r.success ? parseReportModel(r.data.model) : null;
+    if (r.success && model) reports.push({ ...r.data, model });
   }
-  return reports.sort((a, b) => b.savedAt - a.savedAt).slice(0, max);
+  return { reports: reports.sort(newestFirst).slice(0, max), deletedIds: saved.data.deletedIds ?? [] };
 }
 
 export function createReportHistory(deps: ReportHistoryDeps) {
@@ -120,7 +147,8 @@ export function createReportHistory(deps: ReportHistoryDeps) {
   return createStore<ReportHistoryState>()((set, get) => {
     const persist = async () => {
       try {
-        await deps.storage.save(JSON.stringify({ v: 1, reports: get().reports }));
+        const { reports, deletedIds } = get();
+        await deps.storage.save(JSON.stringify({ v: 1, reports, deletedIds }));
       } catch {
         // Kept in memory for this run; saved again with the next change.
       }
@@ -128,6 +156,7 @@ export function createReportHistory(deps: ReportHistoryDeps) {
 
     return {
       reports: [],
+      deletedIds: [],
       hydrated: false,
       sharingId: null,
       error: null,
@@ -135,7 +164,7 @@ export function createReportHistory(deps: ReportHistoryDeps) {
       hydrate() {
         return (hydrating ??= (async () => {
           const raw = await deps.storage.load().catch(() => null);
-          set({ reports: readSaved(raw, max), hydrated: true });
+          set({ ...readSaved(raw, max), hydrated: true });
         })());
       },
 
@@ -150,7 +179,31 @@ export function createReportHistory(deps: ReportHistoryDeps) {
       async remove(id) {
         await get().hydrate();
         if (!get().reports.some((r) => r.id === id)) return;
-        set((s) => ({ reports: s.reports.filter((r) => r.id !== id) }));
+        set((s) => ({
+          reports: s.reports.filter((r) => r.id !== id),
+          deletedIds: [...s.deletedIds.filter((d) => d !== id), id].slice(-MAX_DELETED_IDS),
+        }));
+        await persist();
+      },
+
+      async applyRemote(add, removeIds) {
+        await get().hydrate();
+        const gone = new Set(removeIds);
+        const { reports, deletedIds } = get();
+        const known = new Set(reports.map((r) => r.id));
+        const deleted = new Set(deletedIds);
+        const fresh = add.filter((r) => !known.has(r.id) && !deleted.has(r.id) && !gone.has(r.id));
+        const next = [...reports.filter((r) => !gone.has(r.id)), ...fresh].sort(newestFirst).slice(0, max);
+        if (next.length === reports.length && next.every((r, i) => r === reports[i])) return;
+        set({ reports: next });
+        await persist();
+      },
+
+      async forgetDeleted(ids) {
+        await get().hydrate();
+        const done = new Set(ids);
+        if (!get().deletedIds.some((d) => done.has(d))) return;
+        set((s) => ({ deletedIds: s.deletedIds.filter((d) => !done.has(d)) }));
         await persist();
       },
 

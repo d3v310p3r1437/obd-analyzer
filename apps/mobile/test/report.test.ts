@@ -257,7 +257,7 @@ describe("report history (reports kept on the phone)", () => {
     const id = await history.getState().add(model(), null);
     await history.getState().remove(id);
     expect(history.getState().reports).toEqual([]);
-    expect(JSON.parse(storage.value ?? "{}")).toEqual({ v: 1, reports: [] });
+    expect(JSON.parse(storage.value ?? "{}")).toEqual({ v: 1, reports: [], deletedIds: [id] });
   });
 
   it("drops saved entries that no longer read and keeps the rest", async () => {

@@ -11,6 +11,8 @@ export interface SettingsState {
   /** Mechanic mode: multi-graph live data, CSV export, ... (P2-09). */
   engineerMode: boolean;
   onboarded: boolean;
+  /** Keep reports made on this phone in the signed-in account too (report/report-sync.ts). */
+  reportSync: boolean;
   /** obdsim WebSocket address (P1-18). 10.0.2.2 = the host PC from the Android emulator. */
   simHost: string;
   simPort: number;
@@ -18,6 +20,7 @@ export interface SettingsState {
   setSimulator(host: string, port: number): void;
   setTheme(theme: ThemePreference): void;
   setEngineerMode(on: boolean): void;
+  setReportSync(on: boolean): void;
   completeOnboarding(): void;
 }
 
@@ -33,12 +36,14 @@ export function createSettingsStore(storage: StateStorage | null = null, simHost
     theme: "system",
     engineerMode: false,
     onboarded: false,
+    reportSync: true,
     simHost,
     simPort: 35080,
     setLanguage: (language) => set({ language }),
     setSimulator: (simHost, simPort) => set({ simHost, simPort }),
     setTheme: (theme) => set({ theme }),
     setEngineerMode: (engineerMode) => set({ engineerMode }),
+    setReportSync: (reportSync) => set({ reportSync }),
     completeOnboarding: () => set({ onboarded: true }),
   });
   if (!storage) return createStore<SettingsState>()(initializer);
@@ -51,6 +56,7 @@ export function createSettingsStore(storage: StateStorage | null = null, simHost
         theme: s.theme,
         engineerMode: s.engineerMode,
         onboarded: s.onboarded,
+        reportSync: s.reportSync,
         simHost: s.simHost,
         simPort: s.simPort,
       }),
@@ -68,6 +74,7 @@ export function sanitizeSettings(raw: unknown): Partial<SettingsState> {
   if (r.theme === "system" || r.theme === "light" || r.theme === "dark") out.theme = r.theme;
   if (typeof r.engineerMode === "boolean") out.engineerMode = r.engineerMode;
   if (typeof r.onboarded === "boolean") out.onboarded = r.onboarded;
+  if (typeof r.reportSync === "boolean") out.reportSync = r.reportSync;
   if (typeof r.simHost === "string" && /^[A-Za-z0-9.:[\]-]{1,253}$/.test(r.simHost)) out.simHost = r.simHost;
   if (typeof r.simPort === "number" && Number.isInteger(r.simPort) && r.simPort > 0 && r.simPort < 65536)
     out.simPort = r.simPort;

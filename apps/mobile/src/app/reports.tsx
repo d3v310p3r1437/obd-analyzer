@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { BACKEND_CONFIGURED } from "../auth";
 import { Button, Card, Label, Notice, Screen, Toggle } from "../components/ui";
 import { confirmAction } from "../platform/confirm";
-import { type SavedReport, reportHistory, useReportHistory } from "../report";
+import { type SavedReport, reportHistory, useReportHistory, useReportSync } from "../report";
+import { settingsStore, useSettings } from "../store/settings";
 import { useTheme } from "../theme/useTheme";
 
 /**
  * Reports made on this phone (report/history.ts): share the PDF again without reading the car, or delete
- * one. The list stays on the device.
+ * one. When signed in they are kept in the account too (report/report-sync.ts), unless the user turns it off.
  */
 export default function ReportsScreen() {
   const { t } = useTranslation();
@@ -28,6 +30,7 @@ export default function ReportsScreen() {
         <Toggle label={t("report.includeFullVin")} value={includeFullVin} onValueChange={setIncludeFullVin} />
       )}
       {error && <Notice tone="danger">{t(`report.history.errors.${error}`)}</Notice>}
+      {BACKEND_CONFIGURED && <SyncCard />}
       {reports.map((r) => (
         <ReportRow key={r.id} report={r} includeFullVin={includeFullVin} />
       ))}
@@ -35,10 +38,43 @@ export default function ReportsScreen() {
   );
 }
 
+function SyncCard() {
+  const { t, i18n } = useTranslation();
+  const enabled = useSettings((s) => s.reportSync);
+  const status = useReportSync((s) => s.status);
+  const pending = useReportSync((s) => s.pending);
+  const lastSyncedAt = useReportSync((s) => s.lastSyncedAt);
+
+  let line: string;
+  if (!enabled) line = t("report.sync.offNote");
+  else if (status === "signed_out") line = t("report.sync.signedOut");
+  else if (status === "other_account") line = t("report.sync.otherAccount");
+  else if (status === "error") line = t("report.sync.error");
+  else if (status === "syncing") line = t("report.sync.syncing");
+  else if (pending > 0) line = t("report.sync.pending", { count: pending });
+  else if (lastSyncedAt !== null)
+    line = t("report.sync.synced", { date: new Date(lastSyncedAt).toLocaleString(i18n.language) });
+  else line = t("report.sync.notYet");
+
+  return (
+    <Card>
+      <Toggle
+        label={t("report.sync.toggle")}
+        value={enabled}
+        onValueChange={(on) => settingsStore.getState().setReportSync(on)}
+      />
+      <Label variant="caption" muted>
+        {line}
+      </Label>
+    </Card>
+  );
+}
+
 function ReportRow({ report, includeFullVin }: { report: SavedReport; includeFullVin: boolean }) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const sharingId = useReportHistory((s) => s.sharingId);
+  const localOnly = useReportSync((s) => s.localOnly[report.id]);
   const { model } = report;
   const { summary } = model;
 
@@ -57,6 +93,7 @@ function ReportRow({ report, includeFullVin }: { report: SavedReport; includeFul
     summary.mil === true ? t("report.history.milOn") : null,
     model.prePurchase ? t("report.history.prePurchase") : null,
     model.vin?.masked ?? null,
+    localOnly && BACKEND_CONFIGURED ? t("report.sync.localOnly") : null,
   ].filter((x): x is string => x !== null);
 
   return (

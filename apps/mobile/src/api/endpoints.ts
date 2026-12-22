@@ -344,10 +344,34 @@ export interface PushChangeBody {
   data?: { name?: string | null; vin?: string | null };
 }
 
-/** Offline-first sync of the signed-in user's garage (`/v1/sync/pull`, `/v1/sync/push`). */
+/** A report in `POST /v1/sync/push` (reports are never edited: added once, deleted once). */
+export interface ReportPushChange {
+  kind: "report";
+  id: string;
+  baseVersion: number | null;
+  deleted: boolean;
+  /** apps/backend `reportInputSchema`: the masked VIN only. Absent when deleted. */
+  data?: ReportSyncInput;
+}
+
+export interface ReportSyncInput {
+  vehicleId: string | null;
+  generatedAt: number;
+  title: string | null;
+  vinMasked: string | null;
+  summary: {
+    totalCodes: number;
+    worstSeverity: number | null;
+    mil: boolean | null;
+    reportedDtcCount: number | null;
+  };
+  content: unknown;
+}
+
+/** Offline-first sync of the signed-in user's garage and reports (`/v1/sync/pull`, `/v1/sync/push`). */
 export interface SyncApi {
   pull(cursor: string, limit: number, o?: CallOptions): Promise<PullResult>;
-  push(changes: PushChangeBody[], o?: CallOptions): Promise<PushResult[]>;
+  push(changes: (PushChangeBody | ReportPushChange)[], o?: CallOptions): Promise<PushResult[]>;
 }
 
 export function createSyncApi(client: ApiClient): SyncApi {

@@ -3,7 +3,7 @@
 import type { SyncStorage } from "../garage-sync/garage-sync";
 
 export const REPORTS_KEY = "reports.v1";
-const KEY = `obda.${REPORTS_KEY}`;
+export const REPORT_SYNC_KEY = "reports-sync.v1";
 
 function local(): Storage | null {
   try {
@@ -13,17 +13,20 @@ function local(): Storage | null {
   }
 }
 
-export const reportStorage: SyncStorage = {
-  load: () => Promise.resolve(local()?.getItem(KEY) ?? null),
+const localStorageItem = (key: string): SyncStorage => ({
+  load: () => Promise.resolve(local()?.getItem(`obda.${key}`) ?? null),
   save: (value) => {
     const store = local();
     if (!store) return Promise.resolve();
     try {
-      store.setItem(KEY, value);
+      store.setItem(`obda.${key}`, value);
       return Promise.resolve();
     } catch (err) {
       // Full browser storage: the caller keeps the list in memory.
       return Promise.reject(err instanceof Error ? err : new Error("storage full"));
     }
   },
-};
+});
+
+export const reportStorage: SyncStorage = localStorageItem(REPORTS_KEY);
+export const reportSyncStorage: SyncStorage = localStorageItem(REPORT_SYNC_KEY);
