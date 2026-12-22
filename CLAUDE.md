@@ -18,6 +18,7 @@
 | `docs/specs/access-control.md` | Хэрэглэгчийн үүрэг, эрх, машин хуваалцах |
 | `docs/specs/vehicle-profile.md` | Машины профайлын schema |
 | `docs/specs/dtc-kb.md` | DTC мэдлэгийн сангийн агуулгын заавар |
+| `docs/specs/remote-start-module.md` | Асаах модуль (Directed, Compustar, StarLine), OBD-гүй машин, механик хайрцаг |
 
 ## Monorepo бүтэц
 ```

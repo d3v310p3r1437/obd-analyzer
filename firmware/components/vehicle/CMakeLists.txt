@@ -6,5 +6,5 @@ idf_component_register(
     SRCS "src/vstate.c" "src/vread.c" "src/vident.c" "src/vehicle_service_idf.c"
     INCLUDE_DIRS "include"
     REQUIRES obda_common power gnss can cmd profiles
-    PRIV_REQUIRES esp_hw_support esp_system freertos log
+    PRIV_REQUIRES esp_hw_support esp_system freertos log esp_driver_gpio
 )

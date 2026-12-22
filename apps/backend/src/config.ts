@@ -256,6 +256,11 @@ export interface KidSyncPolicy {
 
 export const AI_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
+/** StarLine cloud start path (src/remote-start/starline.ts). Off; cannot be turned on yet. */
+export interface RemoteStartConfig {
+  starline: { enabled: boolean; timeoutMs: number };
+}
+
 export interface AiConfig {
   /** "none": answers from the knowledge base only (default until the owner picks a provider). */
   provider: "none" | "anthropic";
@@ -293,6 +298,7 @@ export interface AppConfig {
   smsKeys: SmsKeyPolicy;
   shareLinks: ShareLinkPolicy;
   ai: AiConfig;
+  remoteStart: RemoteStartConfig;
   devices: DevicePolicy;
   commands: CommandPolicy;
   access: AccessPolicy;
@@ -469,6 +475,8 @@ const envSchema = z.object({
   ORGS_SERVICE_DEFAULT_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.serviceDefaultTtlMs, HOUR, 30 * DAY),
   ORGS_SERVICE_MAX_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.serviceMaxTtlMs, HOUR, 30 * DAY),
   ORGS_INVITE_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.inviteTtlMs, 10 * MINUTE, 14 * DAY),
+  REMOTE_START_STARLINE: z.enum(["0", "1"], "must be 0 or 1").default("0"),
+  STARLINE_TIMEOUT_SECONDS: seconds(15 * SECOND, 2 * SECOND, MINUTE),
   AI_PROVIDER: z.enum(["none", "anthropic"], "must be none or anthropic").default("none"),
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MODEL: z
@@ -626,6 +634,13 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     problems.push("ACCESS_TOKEN_TTL_SECONDS: must be shorter than REFRESH_TOKEN_TTL_SECONDS");
   }
 
+  if (e.REMOTE_START_STARLINE === "1") {
+    problems.push(
+      "REMOTE_START_STARLINE: the StarLine API client is not written yet; its endpoints wait on " +
+        "StarLine's developer documentation and the owner's developer key (docs/specs/remote-start-module.md)",
+    );
+  }
+
   const anthropicApiKey = e.ANTHROPIC_API_KEY?.trim() ? e.ANTHROPIC_API_KEY.trim() : null;
   if (e.AI_PROVIDER === "anthropic" && anthropicApiKey === null) {
     problems.push("ANTHROPIC_API_KEY: required when AI_PROVIDER=anthropic");
@@ -770,6 +785,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       defaultTtlMs: e.SHARE_LINK_DEFAULT_TTL_SECONDS * SECOND,
       maxTtlMs: e.SHARE_LINK_MAX_TTL_SECONDS * SECOND,
       maxActivePerReport: DEFAULT_SHARE_LINK_POLICY.maxActivePerReport,
+    },
+    remoteStart: {
+      starline: { enabled: e.REMOTE_START_STARLINE === "1", timeoutMs: e.STARLINE_TIMEOUT_SECONDS * SECOND },
     },
     ai: {
       provider: e.AI_PROVIDER,

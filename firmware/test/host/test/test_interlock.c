@@ -57,6 +57,7 @@ void setUp(void)
 {
     obda_il_config_default(&cfg);
     cfg.remote_start_module_present = true;
+    cfg.transmission = OBDA_IL_TRANS_AUTOMATIC;
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_history_init(&hist, false, 0u));
     prof = &obda_fixture_profile;
     at(T0);

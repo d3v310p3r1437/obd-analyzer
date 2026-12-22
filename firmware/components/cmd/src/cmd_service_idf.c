@@ -14,6 +14,9 @@
 #include "obda_modem_port.h"
 #include "obda_can_twai.h"
 #include "obda_cmd_exec.h"
+#include "obda_startmod.h"
+#include "obda_startmod_exec.h"
+#include "driver/gpio.h"
 #include "sdkconfig.h"
 
 /* Compiled in every build (so CI checks it), used only with the option on. */
@@ -21,6 +24,34 @@
 #define CAN_EXECUTOR_ON 1
 #else
 #define CAN_EXECUTOR_ON 0
+#endif
+
+/* Remote-start module (P4-04): compiled in every build, used only with CONFIG_OBDA_STARTMOD and an
+ * output pin. Every value `unverified` until the bench check (docs/OWNER-ACTIONS.md). */
+#if defined(CONFIG_OBDA_STARTMOD) && CONFIG_OBDA_STARTMOD_OUT_GPIO >= 0
+#define STARTMOD_ON 1
+#define STARTMOD_GPIO CONFIG_OBDA_STARTMOD_OUT_GPIO
+#define STARTMOD_PULSES CONFIG_OBDA_STARTMOD_PULSES
+#define STARTMOD_PULSE_MS CONFIG_OBDA_STARTMOD_PULSE_MS
+#else
+#define STARTMOD_ON 0
+#define STARTMOD_GPIO (-1)
+#define STARTMOD_PULSES 0
+#define STARTMOD_PULSE_MS 0
+#endif
+#if defined(CONFIG_OBDA_STARTMOD_COMPUSTAR)
+#define STARTMOD_KIND OBDA_SM_COMPUSTAR
+#elif defined(CONFIG_OBDA_STARTMOD_GENERIC)
+#define STARTMOD_KIND OBDA_SM_GENERIC_PULSE
+#else
+#define STARTMOD_KIND OBDA_SM_DIRECTED
+#endif
+#if defined(CONFIG_OBDA_TRANSMISSION_AUTOMATIC)
+#define STARTMOD_TRANS OBDA_IL_TRANS_AUTOMATIC
+#elif defined(CONFIG_OBDA_TRANSMISSION_MANUAL)
+#define STARTMOD_TRANS OBDA_IL_TRANS_MANUAL
+#else
+#define STARTMOD_TRANS OBDA_IL_TRANS_UNKNOWN
 #endif
 
 static const char *TAG = "obda_cmd";
@@ -78,6 +109,62 @@ static void vehicle(void *user, obda_il_vehicle_t *out)
 
 static obda_cmd_exec_t s_exec;
 static obda_pipe_executor_t s_exec_port;
+static obda_sm_router_t s_sm_router;
+static obda_pipe_executor_t s_sm_port; /* execute NULL = no module */
+
+static obda_err_t sm_set_level(void *user, bool high)
+{
+    (void)user;
+    return gpio_set_level((gpio_num_t)STARTMOD_GPIO, high ? 1u : 0u) == ESP_OK ? OBDA_OK : OBDA_ERR_INVALID_ARG;
+}
+
+static void sm_sleep(void *user, uint32_t ms)
+{
+    (void)user;
+    vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
+/* Output pin at its inactive level, then the router (module pulses here, CAN plans inside). */
+static obda_err_t startmod_setup(void)
+{
+    obda_sm_spec_t spec;
+    if (obda_sm_spec_default(STARTMOD_KIND, &spec) != OBDA_OK) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    if (STARTMOD_PULSES > 0) {
+        spec.start_pulses = (uint8_t)STARTMOD_PULSES;
+        spec.stop_pulses = (uint8_t)STARTMOD_PULSES;
+    }
+    if (STARTMOD_PULSE_MS > 0) {
+        spec.pulse_ms = (uint16_t)STARTMOD_PULSE_MS;
+    }
+    if (obda_sm_spec_check(&spec) != OBDA_OK) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    const gpio_config_t out = {
+        .pin_bit_mask = STARTMOD_GPIO >= 0 ? (1ull << (STARTMOD_GPIO & 63)) : 0ull,
+        .mode = GPIO_MODE_OUTPUT_OD,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    /* Inactive level first (open drain released = high for an active-low input). */
+    gpio_set_level((gpio_num_t)STARTMOD_GPIO, spec.output_active_low ? 1u : 0u);
+    if (gpio_config(&out) != ESP_OK) {
+        return OBDA_ERR_NOT_IMPLEMENTED;
+    }
+    gpio_set_level((gpio_num_t)STARTMOD_GPIO, spec.output_active_low ? 1u : 0u);
+    const obda_sm_output_t port = {NULL, sm_set_level, sm_sleep};
+    if (obda_sm_router_init(&s_sm_router, &port, s_exec_port.execute != NULL ? &s_exec_port : NULL) != OBDA_OK) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    obda_sm_router_port(&s_sm_router, &s_sm_port);
+    s_config.start_module = spec;
+    s_config.remote_start_module_present = true;
+    ESP_LOGI(TAG, "remote-start module %s, %u pulse(s), gearbox %d", obda_sm_kind_name(spec.kind),
+             (unsigned)spec.start_pulses, (int)STARTMOD_TRANS);
+    return OBDA_OK;
+}
 
 /*
  * With CONFIG_OBDA_CMD_CAN_EXECUTOR off (default) nothing runs: every command answers
@@ -89,6 +176,15 @@ static void execute(void *user, const obda_pipe_exec_request_t *req, obda_pipe_e
     (void)user;
     if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_NONE && s_hooks.report != NULL) {
         s_hooks.report(req, out); /* STATUS / LOCATE: no bus */
+        return;
+    }
+    if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_MODULE_PULSES) {
+        if (!STARTMOD_ON || s_sm_port.execute == NULL) {
+            out->status = OBDA_SMS_STATUS_UNSUPPORTED;
+            return;
+        }
+        s_sm_port.execute(s_sm_port.user, req, out);
+        ESP_LOGI(TAG, "module plan %s: %d", req->cmd != NULL ? req->cmd->name : "?", (int)s_sm_router.last);
         return;
     }
     if (!CAN_EXECUTOR_ON || s_exec_port.execute == NULL) {
@@ -176,7 +272,9 @@ static void watchdog_task(void *arg)
         if (action == OBDA_IL_RS_OVERDUE_UNSAFE) {
             ESP_LOGW(TAG, "remote start overdue, standstill not confirmed: not stopping");
         } else if (action == OBDA_IL_RS_STOP_NOW) {
-            ESP_LOGI(TAG, "remote start runtime over: stop plan %s", ran ? "handed to executor" : "refused");
+            ESP_LOGI(TAG, "remote start stop: stop plan %s", ran ? "handed to executor" : "refused");
+        } else if (action == OBDA_IL_RS_START_FAILED) {
+            ESP_LOGW(TAG, "remote start not confirmed running: session closed, no retry");
         }
     }
 }
@@ -198,6 +296,7 @@ obda_err_t obda_cmd_service_start(void)
         return OBDA_ERR_NOT_IMPLEMENTED;
     }
     obda_il_config_default(&s_config); /* remote_start_module_present = false */
+    s_config.transmission = STARTMOD_TRANS; /* Kconfig, default UNKNOWN: ENGINE_START refused */
     memset(&s_vehicle, 0, sizeof s_vehicle);
 
     obda_pipe_config_t pc;
@@ -216,6 +315,9 @@ obda_err_t obda_cmd_service_start(void)
             return OBDA_ERR_NOT_IMPLEMENTED;
         }
         obda_cmd_exec_port(&s_exec, &s_exec_port);
+    }
+    if (STARTMOD_ON && startmod_setup() != OBDA_OK) {
+        ESP_LOGW(TAG, "remote-start module not set up: engine commands UNSUPPORTED");
     }
     pc.executor = (obda_pipe_executor_t){NULL, execute};
     pc.reply = (obda_pipe_reply_t){NULL, send_sms, publish};

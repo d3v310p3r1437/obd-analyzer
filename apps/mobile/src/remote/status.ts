@@ -71,6 +71,12 @@ export const KNOWN_REASONS = [
   "STEP_SERVICE",
   "WAKE_REQUIRED",
   "WAKE_UNVERIFIED",
+  "TRANSMISSION_UNKNOWN",
+  "MANUAL_UNSUPPORTED",
+  "HANDBRAKE_UNKNOWN",
+  "HANDBRAKE_OFF",
+  "MT_NOT_RESERVED",
+  "ENGINE_NOT_RUNNING",
   // SECURITY.md §2 generic name for an unreadable condition
   "PRECONDITION_UNKNOWN",
   // obda_mqtt_cmd.h / obda_sms.h verification results

@@ -29,4 +29,102 @@ menu "OBDA remote commands (P4-02)"
             selection), sharing the 10 requests/s limit. Bench checks first (docs/OWNER-ACTIONS.md, P4-02 executor).
             SECURITY-REVIEW before enabling in any build that leaves the bench.
 
+    menu "Remote-start module (P4-04)"
+        depends on OBDA_CMD_PIPELINE
+
+        config OBDA_STARTMOD
+            bool "A remote-start module is wired to the device"
+            default n
+            help
+                ENGINE_START/STOP go to an aftermarket remote-start module as (-) pulses on its
+                activation input (docs/specs/remote-start-module.md), not as profile CAN steps,
+                so a car without OBD can be started. Every interlock still applies, and the
+                device sends no start pulse while the engine reads running, no stop pulse while
+                it reads off (the same input toggles), and never retries a failed start.
+                Every default below is `unverified` until the bench check with that module
+                (docs/OWNER-ACTIONS.md "Асаах модуль"). SECURITY-REVIEW before enabling.
+
+        choice OBDA_STARTMOD_KIND
+            prompt "Module"
+            depends on OBDA_STARTMOD
+            default OBDA_STARTMOD_DIRECTED
+
+            config OBDA_STARTMOD_DIRECTED
+                bool "Directed (Viper, Avital, Python, DEI 4x05 family)"
+            config OBDA_STARTMOD_COMPUSTAR
+                bool "Compustar / Firstech (automatic transmission only)"
+            config OBDA_STARTMOD_GENERIC
+                bool "Other module with a (-) pulse start input"
+        endchoice
+
+        config OBDA_STARTMOD_OUT_GPIO
+            int "GPIO of the activation output (open drain to the module's input)"
+            depends on OBDA_STARTMOD
+            range -1 48
+            default -1
+            help
+                -1 = not set: the module path stays off. The PCB pin map comes with P3-08.
+
+        config OBDA_STARTMOD_PULSES
+            int "Pulses to start (0 = the module's default)"
+            depends on OBDA_STARTMOD
+            range 0 5
+            default 0
+            help
+                Must match the count programmed in the module (Compustar option 1-11).
+
+        config OBDA_STARTMOD_PULSE_MS
+            int "Pulse length in ms (0 = default 400)"
+            depends on OBDA_STARTMOD
+            range 0 3000
+            default 0
+
+        choice OBDA_TRANSMISSION
+            prompt "Gearbox of the car"
+            default OBDA_TRANSMISSION_UNKNOWN
+            help
+                Set at install, for either start path. Unknown refuses every remote start. Manual needs a module with a reservation
+                mode (Directed) and the handbrake and door inputs wired: the driver leaves the
+                car in neutral, handbrake on, engine running, and closes the doors; any door,
+                the hood or the handbrake cancels it.
+
+            config OBDA_TRANSMISSION_UNKNOWN
+                bool "Not set (remote start refused)"
+            config OBDA_TRANSMISSION_AUTOMATIC
+                bool "Automatic"
+            config OBDA_TRANSMISSION_MANUAL
+                bool "Manual (reservation mode)"
+        endchoice
+
+        config OBDA_WIRED_IGN_GPIO
+            int "GPIO of the ignition-wire input (-1 = none)"
+            depends on OBDA_STARTMOD
+            range -1 48
+            default -1
+        config OBDA_WIRED_STATUS_GPIO
+            int "GPIO of the module's status output (-1 = none)"
+            depends on OBDA_STARTMOD
+            range -1 48
+            default -1
+        config OBDA_WIRED_HANDBRAKE_GPIO
+            int "GPIO of the handbrake switch input (-1 = none)"
+            depends on OBDA_STARTMOD
+            range -1 48
+            default -1
+        config OBDA_WIRED_DOORS_GPIO
+            int "GPIO of the door trigger input (-1 = none)"
+            depends on OBDA_STARTMOD
+            range -1 48
+            default -1
+        config OBDA_WIRED_HOOD_GPIO
+            int "GPIO of the hood pin input (-1 = none)"
+            depends on OBDA_STARTMOD
+            range -1 48
+            default -1
+            help
+                All wired inputs are read active low (the usual (-) trigger wires behind an
+                input stage on the PCB, P3-08): low = ignition on / running / handbrake on /
+                door open / hood open. `unverified`.
+    endmenu
+
 endmenu

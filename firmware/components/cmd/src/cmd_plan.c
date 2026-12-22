@@ -62,6 +62,50 @@ static obda_il_reason_t refuse(obda_cmd_plan_t *out, obda_il_reason_t reason)
     return reason;
 }
 
+/* The engine flag when fresh, else UNKNOWN. */
+static obda_tristate_t engine_now(const obda_il_vehicle_t *v, const obda_il_config_t *cfg, uint64_t now_ms)
+{
+    const obda_il_flag_t *f = &v->engine_running;
+    if ((f->value != OBDA_YES && f->value != OBDA_NO) || f->at_ms > now_ms ||
+        now_ms - f->at_ms > (uint64_t)cfg->state_max_age_ms) {
+        return OBDA_UNKNOWN;
+    }
+    return f->value;
+}
+
+/* SECURITY-REVIEW: pulses to a remote-start module; no CAN. Re-checks the toggle rules. */
+static obda_il_reason_t module_plan(obda_cmd_id_t id, const obda_il_vehicle_t *v, const obda_il_config_t *cfg,
+                                    uint64_t now_ms, obda_cmd_plan_t *out)
+{
+    const obda_sm_spec_t *sm = &cfg->start_module;
+    if (!cfg->remote_start_module_present) {
+        return refuse(out, OBDA_IL_NO_REMOTE_START_MODULE);
+    }
+    obda_tristate_t engine = engine_now(v, cfg, now_ms);
+    uint8_t count;
+    if (id == OBDA_CMD_ENGINE_START) {
+        if (cfg->transmission == OBDA_IL_TRANS_UNKNOWN) {
+            return refuse(out, OBDA_IL_TRANSMISSION_UNKNOWN);
+        }
+        if (cfg->transmission == OBDA_IL_TRANS_MANUAL && !sm->supports_manual) {
+            return refuse(out, OBDA_IL_MANUAL_UNSUPPORTED);
+        }
+        if (engine != OBDA_NO) {
+            /* A toggling input would stop a running engine; and never crank a running one. */
+            return refuse(out, engine == OBDA_YES ? OBDA_IL_ENGINE_RUNNING : OBDA_IL_ENGINE_STATE_UNKNOWN);
+        }
+        count = sm->start_pulses;
+    } else {
+        if (sm->same_input_toggles && engine != OBDA_YES) {
+            return refuse(out, engine == OBDA_NO ? OBDA_IL_ENGINE_NOT_RUNNING : OBDA_IL_ENGINE_STATE_UNKNOWN);
+        }
+        count = sm->stop_pulses;
+    }
+    out->kind = OBDA_PLAN_MODULE_PULSES;
+    out->pulses = (obda_plan_pulses_t){count, sm->pulse_ms, sm->gap_ms, sm->output_active_low};
+    return OBDA_IL_ALLOW;
+}
+
 obda_il_reason_t obda_cmd_plan_build(const obda_cmd_def_t *cmd, const obda_profile_t *profile,
                                      const obda_il_vehicle_t *vehicle, const obda_il_config_t *cfg, uint64_t now_ms,
                                      obda_cmd_plan_t *out)
@@ -81,6 +125,10 @@ obda_il_reason_t obda_cmd_plan_build(const obda_cmd_def_t *cmd, const obda_profi
     }
     if (!cmd->actuates) {
         return OBDA_IL_ALLOW; /* STATUS, LOCATE: the device reports its own state, no vehicle I/O */
+    }
+    bool engine_cmd = cmd->id == OBDA_CMD_ENGINE_START || cmd->id == OBDA_CMD_ENGINE_STOP;
+    if (engine_cmd && cfg->start_module.kind != OBDA_SM_NONE) {
+        return module_plan(cmd->id, vehicle, cfg, now_ms, out);
     }
 
     const obda_profile_action_t *action = obda_profile_action(profile, cmd->id);

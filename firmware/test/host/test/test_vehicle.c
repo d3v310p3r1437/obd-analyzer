@@ -712,6 +712,75 @@ static void test_only_standard_obd_while_engine_runs_or_moving(void)
     TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().doors_closed.value);
 }
 
+/* ---- wired inputs of a remote-start install (no OBD) ---- */
+
+static void wired(obda_vs_wired_t in, obda_tristate_t v)
+{
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_on_wired(&V, in, v, g_now));
+}
+
+static void test_wired_no_obd_engine_off_needs_ignition_wire_and_no_charge(void)
+{
+    /* parked, CAN not monitored, no profile: voltage alone says nothing */
+    power(OBDA_POWER_STANDBY, 12500u, OBDA_UNKNOWN);
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().engine_running.value);
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().ignition_on.value);
+    wired(OBDA_VS_WIRED_IGNITION, OBDA_NO);
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().ignition_on.value);
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().engine_running.value);
+    /* charging voltage wins (engine YES), ignition wire off notwithstanding */
+    power(OBDA_POWER_DRIVING, 14100u, OBDA_UNKNOWN);
+    TEST_ASSERT_EQUAL_INT(OBDA_YES, snap().engine_running.value);
+    /* ignition wire on: ignition YES, engine not NO */
+    power(OBDA_POWER_STANDBY, 12500u, OBDA_UNKNOWN);
+    wired(OBDA_VS_WIRED_IGNITION, OBDA_YES);
+    TEST_ASSERT_EQUAL_INT(OBDA_YES, snap().ignition_on.value);
+    TEST_ASSERT_NOT_EQUAL(OBDA_NO, snap().engine_running.value);
+    /* a stale ignition wire sample says nothing */
+    wired(OBDA_VS_WIRED_IGNITION, OBDA_NO);
+    g_now += V.cfg.source_max_age_ms + 1u;
+    power(OBDA_POWER_STANDBY, 12500u, OBDA_UNKNOWN);
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().engine_running.value);
+}
+
+static void test_wired_module_status_says_running_only(void)
+{
+    power(OBDA_POWER_STANDBY, 12500u, OBDA_UNKNOWN);
+    wired(OBDA_VS_WIRED_IGNITION, OBDA_NO);
+    wired(OBDA_VS_WIRED_MODULE_RUNNING, OBDA_YES); /* smart alternator: no charging voltage */
+    TEST_ASSERT_EQUAL_INT(OBDA_YES, snap().engine_running.value);
+    wired(OBDA_VS_WIRED_MODULE_RUNNING, OBDA_NO); /* says nothing on its own */
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().engine_running.value); /* ignition wire + voltage do */
+    wired(OBDA_VS_WIRED_IGNITION, OBDA_UNKNOWN);
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().engine_running.value);
+}
+
+static void test_wired_doors_hood_open_wins_and_handbrake(void)
+{
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().handbrake_on.value);
+    wired(OBDA_VS_WIRED_HANDBRAKE, OBDA_YES);
+    TEST_ASSERT_EQUAL_INT(OBDA_YES, snap().handbrake_on.value);
+    wired(OBDA_VS_WIRED_DOORS_CLOSED, OBDA_YES);
+    TEST_ASSERT_EQUAL_INT(OBDA_YES, snap().doors_closed.value);
+    /* the profile says a door is open: open wins */
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_set_profile(&V, &k_entry));
+    car_answers(0u, true, false, true, true, true);
+    power(OBDA_POWER_DRIVING, 12400u, OBDA_YES);
+    (void)obda_vs_refresh(&V, &k_reader, g_now);
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().doors_closed.value);
+    /* and the wire wins the other way too */
+    car_answers(0u, true, true, true, true, true);
+    g_now += V.cfg.refresh_age_ms + 1u;
+    power(OBDA_POWER_DRIVING, 12400u, OBDA_YES);
+    (void)obda_vs_refresh(&V, &k_reader, g_now);
+    wired(OBDA_VS_WIRED_DOORS_CLOSED, OBDA_NO);
+    wired(OBDA_VS_WIRED_HOOD_CLOSED, OBDA_NO);
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().doors_closed.value);
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().hood_closed.value);
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_vs_on_wired(&V, OBDA_VS_WIRED_COUNT, OBDA_YES, g_now));
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_vs_on_wired(NULL, OBDA_VS_WIRED_HANDBRAKE, OBDA_YES, g_now));
+}
+
 static void test_profile_change_clears_readings(void)
 {
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_set_profile(&V, &k_entry));
@@ -1453,6 +1522,9 @@ int main(void)
     RUN_TEST(test_failed_reads_are_unknown);
     RUN_TEST(test_only_standard_obd_while_engine_runs_or_moving);
     RUN_TEST(test_profile_change_clears_readings);
+    RUN_TEST(test_wired_no_obd_engine_off_needs_ignition_wire_and_no_charge);
+    RUN_TEST(test_wired_module_status_says_running_only);
+    RUN_TEST(test_wired_doors_hood_open_wins_and_handbrake);
     RUN_TEST(test_status_data);
     RUN_TEST(test_status_conflicting_sources_fail_safe);
     RUN_TEST(test_locate_data);

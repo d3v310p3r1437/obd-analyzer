@@ -189,6 +189,17 @@ obda_err_t obda_vs_on_power(obda_vs_t *vs, const obda_vs_power_t *s)
     vs->power_seen = true;
     vs->ign_power = (obda_vs_reading_t){ign, s->at_ms};
     vs->engine_power = (obda_vs_reading_t){engine, s->at_ms};
+    vs->charge_power = (obda_vs_reading_t){charging ? OBDA_YES : not_charging ? OBDA_NO : OBDA_UNKNOWN, s->at_ms};
+    return OBDA_OK;
+}
+
+obda_err_t obda_vs_on_wired(obda_vs_t *vs, obda_vs_wired_t input, obda_tristate_t value, uint64_t at_ms)
+{
+    if (vs == NULL || (unsigned)input >= (unsigned)OBDA_VS_WIRED_COUNT ||
+        (value != OBDA_YES && value != OBDA_NO && value != OBDA_UNKNOWN)) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    vs->wired[input] = (obda_vs_reading_t){value, value == OBDA_UNKNOWN ? 0u : at_ms};
     return OBDA_OK;
 }
 
@@ -242,7 +253,16 @@ static obda_il_flag_t combine2(const obda_vs_reading_t *a, const obda_vs_reading
 
 static obda_il_flag_t ignition_at(const obda_vs_t *vs, uint32_t max_age_ms, uint64_t now_ms)
 {
-    return combine2(&vs->ign_power, &vs->sig[OBDA_SIGNAL_IGNITION_ON], max_age_ms, now_ms);
+    obda_il_flag_t a = combine2(&vs->ign_power, &vs->sig[OBDA_SIGNAL_IGNITION_ON], max_age_ms, now_ms);
+    const obda_vs_reading_t *w = &vs->wired[OBDA_VS_WIRED_IGNITION];
+    obda_tristate_t vw = reading_value(w, max_age_ms, now_ms);
+    if (vw == OBDA_YES && (a.value != OBDA_YES || w->at_ms > a.at_ms)) {
+        return (obda_il_flag_t){OBDA_YES, w->at_ms};
+    }
+    if (vw == OBDA_NO && a.value == OBDA_UNKNOWN) {
+        return (obda_il_flag_t){OBDA_NO, w->at_ms};
+    }
+    return a;
 }
 
 /* Engine NO only together with a combined ignition NO (another source may say it is on). */
@@ -250,12 +270,50 @@ static obda_il_flag_t engine_at(const obda_vs_t *vs, uint32_t max_age_ms, uint64
 {
     obda_il_flag_t out = {OBDA_UNKNOWN, 0u};
     obda_tristate_t v = reading_value(&vs->engine_power, max_age_ms, now_ms);
+    const obda_vs_reading_t *mod = &vs->wired[OBDA_VS_WIRED_MODULE_RUNNING];
+    if (reading_value(mod, max_age_ms, now_ms) == OBDA_YES) {
+        out = (obda_il_flag_t){OBDA_YES, mod->at_ms};
+        if (v == OBDA_YES && vs->engine_power.at_ms > out.at_ms) {
+            out.at_ms = vs->engine_power.at_ms;
+        }
+        return out;
+    }
+    obda_il_flag_t ign = ignition_at(vs, max_age_ms, now_ms);
     if (v == OBDA_YES) {
         out = (obda_il_flag_t){OBDA_YES, vs->engine_power.at_ms};
-    } else if (v == OBDA_NO && ignition_at(vs, max_age_ms, now_ms).value == OBDA_NO) {
+    } else if (v == OBDA_NO && ign.value == OBDA_NO) {
         out = (obda_il_flag_t){OBDA_NO, vs->engine_power.at_ms};
+    } else if (reading_value(&vs->charge_power, max_age_ms, now_ms) == OBDA_NO && ign.value == OBDA_NO &&
+               reading_value(&vs->wired[OBDA_VS_WIRED_IGNITION], max_age_ms, now_ms) == OBDA_NO) {
+        /* No OBD: the ignition wire is off and the voltage is not charging. */
+        uint64_t at = vs->charge_power.at_ms;
+        out = (obda_il_flag_t){OBDA_NO, at < ign.at_ms ? at : ign.at_ms};
     }
     return out;
+}
+
+/* Open wins: NO when any fresh source says NO, YES when one says YES. Without a wired sample the
+ * profile signal is returned as read (the interlock judges its age). */
+static obda_il_flag_t open_wins(const obda_vs_t *vs, obda_signal_kind_t kind, obda_vs_wired_t wired,
+                                uint32_t max_age_ms, uint64_t now_ms)
+{
+    const obda_vs_reading_t *s = &vs->sig[kind];
+    const obda_vs_reading_t *w = &vs->wired[wired];
+    if (w->value != OBDA_YES && w->value != OBDA_NO) {
+        if (s->value != OBDA_YES && s->value != OBDA_NO) {
+            return (obda_il_flag_t){OBDA_UNKNOWN, 0u};
+        }
+        return (obda_il_flag_t){s->value, s->at_ms};
+    }
+    obda_tristate_t vs_ = reading_value(s, max_age_ms, now_ms);
+    obda_tristate_t vw = reading_value(w, max_age_ms, now_ms);
+    if (vw == OBDA_NO || vs_ == OBDA_NO) {
+        return (obda_il_flag_t){OBDA_NO, vw == OBDA_NO ? w->at_ms : s->at_ms};
+    }
+    if (vw == OBDA_YES || vs_ == OBDA_YES) {
+        return (obda_il_flag_t){OBDA_YES, vw == OBDA_YES ? w->at_ms : s->at_ms};
+    }
+    return (obda_il_flag_t){OBDA_UNKNOWN, 0u};
 }
 
 static obda_il_flag_t sig_flag(const obda_vs_t *vs, obda_signal_kind_t kind)
@@ -291,8 +349,12 @@ void obda_vs_snapshot(const obda_vs_t *vs, uint64_t now_ms, obda_il_vehicle_t *o
         out->engine_off_since_ms = vs->engine_off_since_ms;
     }
     out->gear_park = sig_flag(vs, OBDA_SIGNAL_GEAR_PARK);
-    out->doors_closed = sig_flag(vs, OBDA_SIGNAL_DOORS_CLOSED);
-    out->hood_closed = sig_flag(vs, OBDA_SIGNAL_HOOD_CLOSED);
+    out->doors_closed = open_wins(vs, OBDA_SIGNAL_DOORS_CLOSED, OBDA_VS_WIRED_DOORS_CLOSED, age, now_ms);
+    out->hood_closed = open_wins(vs, OBDA_SIGNAL_HOOD_CLOSED, OBDA_VS_WIRED_HOOD_CLOSED, age, now_ms);
+    obda_tristate_t hb = reading_value(&vs->wired[OBDA_VS_WIRED_HANDBRAKE], age, now_ms);
+    if (hb != OBDA_UNKNOWN) {
+        out->handbrake_on = (obda_il_flag_t){hb, vs->wired[OBDA_VS_WIRED_HANDBRAKE].at_ms};
+    }
     if (vs->power_seen) {
         out->battery_valid = vs->power.battery_valid;
         out->battery_mv = vs->power.battery_valid ? vs->power.battery_mv : 0u;

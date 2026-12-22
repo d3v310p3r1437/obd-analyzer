@@ -23,9 +23,18 @@ extern "C" {
 #define OBDA_PLAN_MAX_STEPS 8u
 
 typedef enum {
-    OBDA_PLAN_NONE = 0,  /* no vehicle I/O: STATUS/LOCATE report device state, or a refusal */
-    OBDA_PLAN_CAN_STEPS, /* optional wake frame, then the steps in order */
+    OBDA_PLAN_NONE = 0,      /* no vehicle I/O: STATUS/LOCATE report device state, or a refusal */
+    OBDA_PLAN_CAN_STEPS,     /* optional wake frame, then the steps in order */
+    OBDA_PLAN_MODULE_PULSES, /* ENGINE_START/STOP through a remote-start module (obda_startmod.h) */
 } obda_plan_kind_t;
+
+/* MODULE_PULSES: `count` pulses of pulse_ms, each followed by gap_ms, on the module output. */
+typedef struct {
+    uint8_t count;
+    uint16_t pulse_ms;
+    uint16_t gap_ms;
+    bool active_low;
+} obda_plan_pulses_t;
 
 typedef struct {
     uint32_t tx;
@@ -45,6 +54,7 @@ typedef struct {
     obda_can_frame_t wake;
     uint8_t step_count;
     obda_plan_step_t steps[OBDA_PLAN_MAX_STEPS];
+    obda_plan_pulses_t pulses; /* MODULE_PULSES only */
 } obda_cmd_plan_t;
 
 /*
@@ -58,6 +68,12 @@ typedef struct {
  *   - a wake frame in the action must be verified and well formed (WAKE_UNVERIFIED /
  *     PROFILE_INVALID); when the ignition is not a fresh "on", the plan needs that wake frame,
  *     otherwise WAKE_REQUIRED (rule 4: never wake the ECUs with plain OBD requests).
+ * Module start path (cfg->start_module.kind != NONE) for ENGINE_START/STOP: kind MODULE_PULSES
+ * with the module's start or stop pulses, no CAN at all (no wake, no steps), checked again here:
+ * a start pulse only with the engine a fresh "off", a stop pulse on a toggling input only with
+ * the engine a fresh "running" (ENGINE_RUNNING / ENGINE_NOT_RUNNING / ENGINE_STATE_UNKNOWN), a
+ * manual car only through a module with a reservation mode (MANUAL_UNSUPPORTED), the spec within
+ * its limits (INVALID_ARG through the config check).
  * out is always written; on any refusal it is kind NONE with no steps.
  */
 obda_il_reason_t obda_cmd_plan_build(const obda_cmd_def_t *cmd, const obda_profile_t *profile,

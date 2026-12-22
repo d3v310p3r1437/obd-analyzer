@@ -28,6 +28,7 @@
 #include "obda_power.h"
 #include "obda_profile.h"
 #include "obda_sms.h"
+#include "obda_startmod.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,6 +88,12 @@ typedef enum {
     OBDA_IL_STEP_SERVICE,         /* a step uses a service outside the action list */
     OBDA_IL_WAKE_REQUIRED,        /* ignition not on and no verified wake frame (rule 4) */
     OBDA_IL_WAKE_UNVERIFIED,      /* the action has a wake frame that is not verified */
+    OBDA_IL_TRANSMISSION_UNKNOWN, /* ENGINE_START: the install did not say automatic or manual */
+    OBDA_IL_MANUAL_UNSUPPORTED,   /* manual car without a module that has a reservation mode */
+    OBDA_IL_HANDBRAKE_UNKNOWN,
+    OBDA_IL_HANDBRAKE_OFF,
+    OBDA_IL_MT_NOT_RESERVED,      /* manual car: the driver did not leave it reserved (obda_mt_*) */
+    OBDA_IL_ENGINE_NOT_RUNNING,   /* module stop pulse with the engine read off: it would start it */
     OBDA_IL_REASON_COUNT
 } obda_il_reason_t;
 
@@ -146,6 +153,9 @@ typedef struct {
     obda_il_flag_t gear_park;    /* YES = selector in P; read only when the profile has CAP_GEAR */
     obda_il_flag_t doors_closed; /* YES = every door closed */
     obda_il_flag_t hood_closed;  /* YES = hood closed; read only when the profile has CAP_HOOD */
+    obda_il_flag_t handbrake_on; /* YES = parking brake on (wired input or verified signal) */
+    /* Manual transmission: the reservation (obda_mt_*) is held at this moment. */
+    bool mt_reserved;
     bool battery_valid;
     uint32_t battery_mv;
     uint64_t battery_at_ms;
@@ -161,10 +171,22 @@ typedef enum {
 
 /* ---- Device config ---- */
 
+typedef enum {
+    OBDA_IL_TRANS_UNKNOWN = 0, /* default: ENGINE_START refused until the install says */
+    OBDA_IL_TRANS_AUTOMATIC,
+    OBDA_IL_TRANS_MANUAL,
+} obda_il_transmission_t;
+
 typedef struct {
-    /* A remote-start module is fitted and wired (P4-04). Without it ENGINE_START/STOP are
+    /* A remote-start path is fitted and wired (P4-04). Without it ENGINE_START/STOP are
      * UNSUPPORTED. Default false. */
     bool remote_start_module_present;
+    /* How ENGINE_START/STOP reach the engine: start_module.kind NONE = the profile's verified CAN
+     * steps; any other kind = (-) pulses to that module (obda_startmod.h), no profile action
+     * needed, so a car without OBD can be started. Default NONE. */
+    obda_sm_spec_t start_module;
+    /* Gearbox of the car, set at install. UNKNOWN refuses ENGINE_START. Default UNKNOWN. */
+    obda_il_transmission_t transmission;
     uint32_t speed_max_age_ms;
     uint32_t state_max_age_ms;
     uint32_t battery_max_age_ms;
@@ -207,6 +229,7 @@ typedef struct {
     uint64_t sched_ms[OBDA_IL_SPEC_SCHEDULED_PER_DAY]; /* newest first */
     bool remote_active;  /* an engine this device started is (believed to be) running */
     uint64_t remote_started_ms;
+    bool remote_confirmed; /* the engine was read running since the start */
 } obda_il_history_t;
 
 /*
@@ -249,6 +272,16 @@ typedef struct {
  * start limits. The conditions checked are the command's minimum (obda_precond_required), plus
  * what the profile declares, plus for ENGINE_START gear/hood when the profile can read them.
  * Does not look at the action's steps: obda_cmd_plan_build does.
+ *
+ * Module start path (config start_module.kind != NONE): ENGINE_START/STOP need no profile action
+ * (profile may be NULL, e.g. a car without OBD) but keep every condition above. Added there:
+ *   - ENGINE_START: the gearbox is known (TRANSMISSION_UNKNOWN). Automatic: P when readable, as
+ *     above. Manual: the module has a reservation mode (MANUAL_UNSUPPORTED), the handbrake is a
+ *     fresh "on" (HANDBRAKE_*) and the reservation is held (MT_NOT_RESERVED); no P check;
+ *   - ENGINE_STOP with a toggling input: the engine is a fresh "running" (ENGINE_NOT_RUNNING /
+ *     ENGINE_STATE_UNKNOWN), because the stop pulse would start a stopped engine.
+ * The profile CAN path refuses a manual car (MANUAL_UNSUPPORTED): factory remote start is for
+ * automatics, and nothing there checks the reservation.
  */
 obda_il_reason_t obda_il_evaluate(const obda_il_input_t *in);
 
@@ -261,11 +294,19 @@ typedef enum {
     OBDA_IL_RS_OVERDUE_UNSAFE, /* runtime over but standstill not confirmed: do not stop, alert, retry */
     OBDA_IL_RS_ENDED_DRIVEN,   /* car moved: a driver took over; session closed, never stopped */
     OBDA_IL_RS_ENDED_ENGINE_OFF, /* engine reads off: session closed */
+    /* Module start path: the engine was never read running within start_module.confirm_ms.
+     * Session closed; no automatic retry (the module's own crank attempts are over). */
+    OBDA_IL_RS_START_FAILED,
 } obda_il_rs_action_t;
 
 /*
  * Call periodically (e.g. every second) while a session is active. Closes the session itself on
- * ENDED_*; on STOP_NOW the caller builds the ENGINE_STOP plan, runs it and records ENGINE_STOP.
+ * ENDED_* and START_FAILED; on STOP_NOW the caller builds the ENGINE_STOP plan, runs it and
+ * records ENGINE_STOP.
+ * Module start path: an engine read off within start_module.confirm_ms of the start is still
+ * cranking, not ended; never seen running by then = START_FAILED. A manual car whose reservation
+ * is lost (door, hood, handbrake) while the engine runs remotely is stopped (STOP_NOW at
+ * standstill): taking over a manual car means starting it again with the key.
  * A remote-start module must still enforce its own hardware runtime limit: this timer is lost
  * with the RTC memory on a power loss.
  */
