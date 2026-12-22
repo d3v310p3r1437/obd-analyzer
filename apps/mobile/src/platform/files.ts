@@ -22,7 +22,7 @@ export async function shareCsv(fileName: string, csv: string, title: string): Pr
   if (!(await isAvailableAsync())) throw new Error("sharing is not available");
   const file = new File(Paths.cache, fileName);
   file.create({ overwrite: true });
-  file.write(csv);
+  await file.write(csv);
   await shareAsync(file.uri, {
     mimeType: "text/csv",
     UTI: "public.comma-separated-values-text",

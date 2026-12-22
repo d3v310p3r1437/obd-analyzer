@@ -13,5 +13,18 @@ allowBuilds:
 
 # Security floors for transitive dependencies (pnpm audit):
 # - ws: memory exhaustion via unbounded automatic pong responses (< 8.23.0), reached through mqtt in the backend.
+# - The rest come with Expo's build tools (expo CLI, Metro, config plugins), which pin versions with known
+#   advisories even on SDK 58. They never ship in the app or the web bundle. Same-major floors, except
+#   minimatch 10 -> 11 and plist 3 -> 5, where no fixed release exists on the old major (checked with
+#   `expo prebuild` for Android and iOS and `expo export` for Android and web).
 overrides:
   "ws@>=8.0.0 <8.23.0": "^8.23.4"
+  "ws@>=7.0.0 <7.5.14": "^7.5.14"
+  "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
+  "node-forge@<1.4.4": "^1.4.4"
+  "source-map-js@>=1.0.0 <1.2.2": "^1.2.2"
+  "terser@>=5.0.0 <5.51.3": "^5.51.3"
+  "semver@>=7.0.0 <7.8.6": "^7.8.6"
+  "semver@>=6.0.0 <6.3.2": "^6.3.2"
+  "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
+  "plist@<5.0.1": "^5.0.1"

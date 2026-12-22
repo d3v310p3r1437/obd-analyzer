@@ -16,7 +16,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "../platform/safe-area";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../theme/useTheme";
 

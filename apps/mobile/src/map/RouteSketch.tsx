@@ -26,9 +26,9 @@ export function RouteSketch({ path }: { path: readonly Position[] }) {
       x: p.x + PAD,
       y: p.y + PAD,
     }));
-    const line = Skia.Path.Make();
-    pts.forEach((p, i) => (i === 0 ? line.moveTo(p.x, p.y) : line.lineTo(p.x, p.y)));
-    return { line, start: pts[0] ?? null, end: pts.at(-1) ?? null };
+    const builder = Skia.PathBuilder.Make();
+    pts.forEach((p, i) => (i === 0 ? builder.moveTo(p.x, p.y) : builder.lineTo(p.x, p.y)));
+    return { line: builder.detach(), start: pts[0] ?? null, end: pts.at(-1) ?? null };
   }, [path, width]);
 
   return (
