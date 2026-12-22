@@ -1287,6 +1287,7 @@
       "title": "Invite a member",
       "role": "Role",
       "noGroups": "No groups you can assign.",
+      "pickGroup": "Pick at least one group. People in no group are managed by the owner and admins only.",
       "label": "Name (seen by managers only)",
       "labelHint": "e.g. Bat, dispatcher",
       "submit": "Create invite",

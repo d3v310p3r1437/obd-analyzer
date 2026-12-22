@@ -5,6 +5,7 @@ import {
   type OrgFlowDeps,
   addCar,
   assignableGroups,
+  needsGroup,
   carTitle,
   engineCandidates,
   invitableRoles,
@@ -117,6 +118,11 @@ describe("roles on the screen", () => {
     ];
     expect(assignableGroups(groups, "fleet_manager", [GROUP])).toEqual([groups[0]]);
     expect(assignableGroups(groups, "admin", [])).toEqual(groups);
+    // Fleet managers must put people in a group; owners and admins may leave them in none.
+    expect(needsGroup("fleet", "fleet_manager")).toBe(true);
+    expect(needsGroup("fleet", "admin")).toBe(false);
+    expect(needsGroup("fleet", "owner")).toBe(false);
+    expect(needsGroup("workshop", "owner")).toBe(false);
   });
 
   it("names a car by its vehicle, else its device id", () => {

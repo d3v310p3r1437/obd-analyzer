@@ -12,6 +12,7 @@ export {
   SERVICE_DURATIONS,
   addCar,
   assignableGroups,
+  needsGroup,
   carTitle,
   engineCandidates,
   invitableRoles,

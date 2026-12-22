@@ -27,6 +27,7 @@ import {
   inviteMember,
   managesOrg,
   memberChange,
+  needsGroup,
   orgErrorOf,
   orgFlowDeps,
   orgsApi,
@@ -125,6 +126,9 @@ export default function OrgScreen() {
   const roles = invitableRoles(org.kind, org.role);
   const inviteRole = draft.role !== null && roles.includes(draft.role) ? draft.role : (roles[0] ?? null);
   const groupsToAssign = assignableGroups(org.groups, org.role, org.groupIds);
+  // Fleet managers put everyone they invite or edit in one of their groups (the server requires it).
+  const groupRequired = needsGroup(org.kind, org.role);
+  const inviteMissingGroup = groupRequired && draft.groupIds.length === 0;
   const groupLabel = (gid: string | null) =>
     gid === null ? t("orgs.groups.none") : (org.groups.find((g) => g.groupId === gid)?.name ?? "?");
   const date = (ms: number) => new Date(ms).toLocaleString(i18n.language);
@@ -503,7 +507,17 @@ export default function OrgScreen() {
               <Label variant="caption" muted>
                 {t("orgs.members.editHint")}
               </Label>
-              <Button icon="checkmark" title={t("orgs.members.save")} disabled={busy} onPress={saveMember} />
+              {groupRequired && editing.groupIds.length === 0 && (
+                <Label variant="caption" muted>
+                  {t("orgs.invite.pickGroup")}
+                </Label>
+              )}
+              <Button
+                icon="checkmark"
+                title={t("orgs.members.save")}
+                disabled={busy || (groupRequired && editing.groupIds.length === 0)}
+                onPress={saveMember}
+              />
               <Button
                 variant="outline"
                 title={t("orgs.members.remove")}
@@ -588,6 +602,11 @@ export default function OrgScreen() {
                 {t("orgs.invite.noGroups")}
               </Label>
             )}
+            {inviteMissingGroup && groupsToAssign.length > 0 && (
+              <Label variant="caption" muted>
+                {t("orgs.invite.pickGroup")}
+              </Label>
+            )}
             <Field
               label={t("orgs.invite.label")}
               placeholder={t("orgs.invite.labelHint")}
@@ -601,7 +620,7 @@ export default function OrgScreen() {
             icon="person-add-outline"
             title={t("orgs.invite.submit")}
             loading={busy}
-            disabled={busy || inviteRole === null}
+            disabled={busy || inviteRole === null || inviteMissingGroup}
             onPress={() => void invite()}
           />
         </>
