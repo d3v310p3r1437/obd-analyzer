@@ -1,7 +1,7 @@
 import type { FreezeFrame, PrePurchaseReport, PrePurchaseStep } from "@obda/core";
 import type { DtcKb } from "@obda/dtc-kb";
 import { createStore } from "zustand";
-import { buildReportModel } from "../report/report-model";
+import { buildReportModel, type ReportModel } from "../report/report-model";
 import { renderReportHtml, type Translate } from "../report/render-html";
 
 /** Read-only operations the pre-purchase flow needs from the connected vehicle. */
@@ -22,6 +22,8 @@ export interface PrePurchaseDeps {
   print(html: string): Promise<string>;
   /** Opens the system share sheet (expo-sharing). */
   share(uri: string): Promise<void>;
+  /** Keeps the report on the phone (report/history.ts). A failure here never stops the PDF. */
+  save?(model: ReportModel): Promise<unknown>;
   now?(): number;
 }
 
@@ -106,6 +108,7 @@ export function createPrePurchaseStore(deps: PrePurchaseDeps) {
             stepErrors: result.errors.length,
           },
         });
+        await deps.save?.(model).catch(() => undefined);
         const html = renderReportHtml(model, { t: deps.t(), lang: deps.getLanguage(), includeFullVin });
         const uri = await deps.print(html);
         set({ reportStatus: "done", reportUri: uri });

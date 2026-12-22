@@ -298,6 +298,26 @@
     "errors": {
       "not_connected": "No adapter connected.",
       "failed": "Could not create the report. Please try again."
+    },
+    "history": {
+      "title": "My reports",
+      "open": "My reports",
+      "openCount": "My reports ({{count}})",
+      "intro": "Reports made on this phone. Share the PDF again without reading the car.",
+      "empty": "No reports yet. Reports you make are kept here.",
+      "unknownVehicle": "Unnamed car",
+      "codes_one": "{{count}} trouble code",
+      "codes_other": "{{count}} trouble codes",
+      "milOn": "Check engine on",
+      "prePurchase": "Pre-purchase check",
+      "share": "Share PDF",
+      "delete": "Delete",
+      "cancel": "Cancel",
+      "deleteTitle": "Delete this report?",
+      "deleteBody": "The report is removed from this phone. PDFs you already sent are not affected.",
+      "errors": {
+        "share_failed": "Couldn't make the PDF. Please try again."
+      }
     }
   },
   "prepurchase": {
