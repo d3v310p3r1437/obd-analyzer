@@ -7,6 +7,9 @@ import mn from "../src/i18n/locales/mn.json";
 import { buildReportModel } from "../src/report/report-model";
 import { renderReportHtml, type Translate } from "../src/report/render-html";
 import { createReportStore } from "../src/report/report-store";
+import { createMemorySyncStorage } from "../src/garage-sync/sqlite-storage";
+import { createReportHistory } from "../src/report/history";
+import type { ReportModel } from "../src/report/report-model";
 
 const entry = (code: string, severity: number, extra: Partial<DtcEntryInput> = {}): DtcEntryInput => ({
   code,
@@ -198,5 +201,126 @@ describe("report store", () => {
     });
     await failing.getState().generate({ includeFullVin: false });
     expect(failing.getState()).toMatchObject({ status: "error", error: "failed" });
+  });
+});
+
+describe("report history (reports kept on the phone)", () => {
+  const ids = () => {
+    let n = 0;
+    return () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+  };
+  const setup = (initial: string | null = null, max?: number) => {
+    const storage = createMemorySyncStorage(initial);
+    const printed: { model: ReportModel; includeFullVin: boolean }[] = [];
+    const shared: string[] = [];
+    let clock = 1_000;
+    const history = createReportHistory({
+      storage,
+      print: async (m, { includeFullVin }) => (
+        printed.push({ model: m, includeFullVin }),
+        "file:///again.pdf"
+      ),
+      share: async (uri) => void shared.push(uri),
+      now: () => (clock += 1_000),
+      newId: ids(),
+      ...(max === undefined ? {} : { max }),
+    });
+    return { storage, history, printed, shared };
+  };
+
+  it("keeps a new report first and restores the list after a restart", async () => {
+    const a = setup();
+    await a.history.getState().add(model(), "veh-1");
+    const second = await a.history.getState().add({ ...model(), vehicleName: "Second" }, null);
+    expect(a.history.getState().reports.map((r) => r.id)).toEqual([second, expect.any(String)]);
+
+    const b = setup(a.storage.value);
+    await b.history.getState().hydrate();
+    const restored = b.history.getState().reports;
+    expect(restored).toHaveLength(2);
+    expect(restored[0]?.model.vehicleName).toBe("Second");
+    expect(restored[1]?.vehicleId).toBe("veh-1");
+    // The saved copy makes the same PDF as the original.
+    const html = (m: ReportModel) => renderReportHtml(m, { t: tMn, lang: "mn", includeFullVin: false });
+    expect(html(restored[1]!.model)).toBe(html(model()));
+  });
+
+  it("keeps at most the newest reports", async () => {
+    const { history } = setup(null, 2);
+    for (const name of ["one", "two", "three"])
+      await history.getState().add({ ...model(), vehicleName: name }, null);
+    expect(history.getState().reports.map((r) => r.model.vehicleName)).toEqual(["three", "two"]);
+  });
+
+  it("removes a report and saves the change", async () => {
+    const { history, storage } = setup();
+    const id = await history.getState().add(model(), null);
+    await history.getState().remove(id);
+    expect(history.getState().reports).toEqual([]);
+    expect(JSON.parse(storage.value ?? "{}")).toEqual({ v: 1, reports: [] });
+  });
+
+  it("drops saved entries that no longer read and keeps the rest", async () => {
+    const good = { id: "a", savedAt: 5, vehicleId: null, model: JSON.parse(JSON.stringify(model())) };
+    const raw = JSON.stringify({ v: 1, reports: [good, { id: "b", savedAt: 6, model: { nope: true } }, 42] });
+    const { history } = setup(raw);
+    await history.getState().hydrate();
+    expect(history.getState().reports.map((r) => r.id)).toEqual(["a"]);
+
+    for (const bad of ["not json", JSON.stringify({ v: 2, reports: [good] })]) {
+      const other = setup(bad);
+      await other.history.getState().hydrate();
+      expect(other.history.getState().reports).toEqual([]);
+    }
+  });
+
+  it("shares a saved report again, with the full VIN only when asked", async () => {
+    const { history, printed, shared } = setup();
+    const id = await history.getState().add(model(), null);
+    await history.getState().share(id, { includeFullVin: true });
+    expect(printed[0]?.includeFullVin).toBe(true);
+    expect(shared).toEqual(["file:///again.pdf"]);
+    expect(history.getState()).toMatchObject({ sharingId: null, error: null });
+  });
+
+  it("reports a failed share and stays usable", async () => {
+    const storage = createMemorySyncStorage();
+    const history = createReportHistory({
+      storage,
+      print: async () => {
+        throw new Error("print failed");
+      },
+      share: async () => undefined,
+    });
+    const id = await history.getState().add(model(), null);
+    await history.getState().share(id, { includeFullVin: false });
+    expect(history.getState()).toMatchObject({ sharingId: null, error: "share_failed" });
+  });
+
+  it("is saved by the report screen's flow, and a failed save does not stop the PDF", async () => {
+    const saved: ReportModel[] = [];
+    const deps = {
+      getScanner: () => ({ scanVehicle: async () => SCAN, readFreezeFrame: async () => FRAMES }),
+      kb,
+      getVehicleName: () => "Prius",
+      getAdapter: () => null,
+      t: () => tMn,
+      getLanguage: () => "mn",
+      print: async () => "file:///r.pdf",
+      share: async () => undefined,
+    };
+    const ok = createReportStore({ ...deps, save: async (m) => void saved.push(m) });
+    await ok.getState().generate({ includeFullVin: false });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.summary.totalCodes).toBe(3);
+
+    const failing = createReportStore({
+      ...deps,
+      save: async () => {
+        throw new Error("disk full");
+      },
+    });
+    await failing.getState().generate({ includeFullVin: false });
+    expect(failing.getState()).toMatchObject({ status: "done", uri: "file:///r.pdf" });
   });
 });

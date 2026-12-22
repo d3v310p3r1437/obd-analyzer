@@ -5,6 +5,7 @@ import { dtcKb } from "../dtc";
 import { i18n } from "../i18n";
 import { htmlToPdf, sharePdf } from "../platform/files";
 import type { Translate } from "../report/render-html";
+import { saveReport } from "../report";
 import { garageStore } from "../store/garage";
 import { createPrePurchaseStore, type PrePurchaseState } from "./prepurchase-store";
 
@@ -33,6 +34,7 @@ export const prePurchaseStore = createPrePurchaseStore({
   getLanguage: () => i18n.language,
   print: (html) => htmlToPdf(html),
   share: (uri) => sharePdf(uri, i18n.t("prepurchase.reportTitle")),
+  save: saveReport,
 });
 
 // The result belongs to the connected vehicle: forget it when the adapter disconnects.

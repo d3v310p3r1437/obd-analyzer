@@ -1,7 +1,7 @@
 import type { FreezeFrame, VehicleScan } from "@obda/core";
 import type { DtcKb } from "@obda/dtc-kb";
 import { createStore } from "zustand";
-import { buildReportModel } from "./report-model";
+import { buildReportModel, type ReportModel } from "./report-model";
 import { renderReportHtml, type Translate } from "./render-html";
 
 export interface ReportScanner {
@@ -20,6 +20,8 @@ export interface ReportDeps {
   print(html: string): Promise<string>;
   /** Opens the system share sheet (expo-sharing). */
   share(uri: string): Promise<void>;
+  /** Keeps the report on the phone (./history.ts). A failure here never stops the PDF. */
+  save?(model: ReportModel): Promise<unknown>;
   now?(): number;
 }
 
@@ -50,6 +52,7 @@ export function createReportStore(deps: ReportDeps) {
           adapter: deps.getAdapter(),
           generatedAt: (deps.now ?? Date.now)(),
         });
+        await deps.save?.(model).catch(() => undefined);
         const html = renderReportHtml(model, { t: deps.t(), lang: deps.getLanguage(), includeFullVin });
         const uri = await deps.print(html);
         set({ status: "done", uri });
