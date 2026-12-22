@@ -2,9 +2,9 @@ import type { KidTableEntry } from "@obda/protocol";
 
 /**
  * Ports of the kid table sync (docs/specs/command-protocol.md §9, proposal): per device, the table last built
- * and signed for it and what the device confirmed, and an append-only audit log. In-memory adapters only
- * (src/adapters/memory-kid-sync.ts): a PostgreSQL adapter follows once the owner approves the format
- * (docs/OWNER-ACTIONS.md); until then production refuses KID_SYNC=on.
+ * and signed for it and what the device confirmed, and an append-only audit log. Adapters: in memory
+ * (src/adapters/memory-kid-sync.ts, development and tests) and PostgreSQL (src/adapters/postgres/kid-sync.ts,
+ * DEVICE_STORE=postgres; production refuses KID_SYNC=on without it).
  */
 
 export interface KidSyncState {

@@ -115,7 +115,10 @@ export interface CreateServicesOptions {
   stepUpStore?: StepUpStore;
   /** Device root key vault for SMS keys. Default: none. main.ts passes `createSmsKeyDeriver(config.smsKeys)`. */
   smsKeyDeriver?: SmsKeyDeriver;
-  /** Kid sync state and audit (KID_SYNC=on). Default: in-memory, refused in production. */
+  /**
+   * Kid sync state and audit (KID_SYNC=on). Default: in-memory, refused in production. main.ts passes the
+   * PostgreSQL ones with DEVICE_STORE=postgres.
+   */
   kidSyncStores?: { store: KidSyncStore; audit: KidSyncAuditStore };
   /**
    * Database for the rate limiter shared by all instances (DATA_STORE=postgres: main.ts passes its pool).
@@ -355,7 +358,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
  * KID_SYNC=on: the kid table sync, which needs a signer that can sign kid tables and a broker connection.
  * Refuses to start without them rather than run with an unsynced (always DENIED UNKNOWN_KID) fleet silently,
  * and refuses the in-memory state in production (a lost version history would only cost resends, but a
- * multi-instance deployment needs one shared store).
+ * multi-instance deployment needs one shared store): there it needs the PostgreSQL stores.
  */
 function createKidSync(
   config: AppConfig,
@@ -377,7 +380,7 @@ function createKidSync(
     throw new Error(`KID_SYNC=on but the "${deps.signer.name}" signer cannot sign kid tables`);
   }
   if (config.env === "production" && options.kidSyncStores === undefined) {
-    throw new Error("KID_SYNC=on needs a persistent kid sync store in production (none is integrated yet)");
+    throw new Error("KID_SYNC=on needs a persistent kid sync store in production (DEVICE_STORE=postgres)");
   }
   const stores = options.kidSyncStores ?? {
     store: new MemoryKidSyncStore(),

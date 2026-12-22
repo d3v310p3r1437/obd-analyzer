@@ -459,8 +459,8 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
     Тусдаа pinned слот хэрэгтэй эсэх.
   - [ ] **`sms_to`-ийн эх үүсвэр** — backend утасны дугаарыг ил хадгалдаггүй; хариу SMS-ийн дугаарыг хэрхэн бүртгэх
     (апп, P4-05) ба төхөөрөмжийн flash-д хувийн мэдээлэл хадгалах зөвшөөрөл. Түүнгүйгээр төхөөрөмж хариу SMS илгээхгүй.
-  - [ ] **PostgreSQL store ба олон instance** — `KidSyncStore`/`KidSyncAuditStore`-ийн PostgreSQL адаптер, аудитын
-    хадгалах хугацаа (командын аудиттай хамт).
+  - [ ] **PostgreSQL store ба олон instance** — адаптер бэлэн (`src/adapters/postgres/kid-sync.ts`, migration
+    `009_kid_sync`, `DEVICE_STORE=postgres` үед); үлдсэн шийдвэр нь аудитын хадгалах хугацаа (командын аудиттай хамт).
   - [ ] **Bench** — модемыг асаагч `v1/dev/{id}/admin`-д subscribe хийх (P3-06 provisioning), EMQX ACL
     (`deploy/emqx/acl.example.conf`: `admin` унших, `admin_ack` бичих), NVS-ийн `kver` бичих үед тэжээл тасалж шалгах.
     Firmware-ийн `obda_pipe_t` ~6 KB томорсон (admin scratch, static `.bss`) — RAM-ийг bench дээр шалгах.
