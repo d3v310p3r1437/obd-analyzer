@@ -7,6 +7,8 @@ const palette = {
     background: "#FFFFFF",
     surface: "#F3F5F8",
     border: "#D5DAE1",
+    /** Edge of a text field and the off track of a switch: at least 3:1 on background (WCAG 1.4.11). */
+    control: "#6B7280",
     text: "#111827",
     textMuted: "#4B5563",
     primary: "#1D4ED8",
@@ -35,6 +37,7 @@ const palette = {
     background: "#0B0F14",
     surface: "#161C24",
     border: "#2A3441",
+    control: "#7B8594",
     text: "#F3F4F6",
     textMuted: "#B6BFCA",
     primary: "#60A5FA",

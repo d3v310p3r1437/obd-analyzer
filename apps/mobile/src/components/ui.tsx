@@ -472,7 +472,7 @@ export function Toggle({
         <Switch
           value={value}
           disabled={disabled}
-          trackColor={{ false: t.colors.border, true: t.colors.primary }}
+          trackColor={{ false: t.colors.control, true: t.colors.primary }}
           thumbColor={Platform.OS === "android" ? t.colors.onPrimary : undefined}
           {...webColors}
         />

@@ -32,6 +32,10 @@ export default function OnboardingScreen() {
       <View style={{ alignItems: "center", gap: theme.spacing.md, paddingTop: theme.spacing.xl }}>
         <Image
           source={brandMark}
+          // Decorative: the title under it names the app.
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          aria-hidden
           accessibilityIgnoresInvertColors
           style={{ width: 88, height: 88, borderRadius: 22 }}
         />

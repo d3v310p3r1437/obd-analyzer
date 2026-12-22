@@ -26,7 +26,7 @@ export default function ConnectScreen() {
   const showSimulator = __DEV__ || engineerMode;
   const inputStyle = {
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.control,
     borderRadius: theme.radius.sm,
     padding: theme.spacing.md,
     minHeight: theme.layout.minTouch,

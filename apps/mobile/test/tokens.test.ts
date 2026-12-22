@@ -14,6 +14,30 @@ describe("design tokens", () => {
     }
   });
 
+  it("text fields and switch tracks stand out from the background (WCAG 1.4.11, 3:1)", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const c = colors[scheme];
+      expect(contrastRatio(c.control, c.background), scheme).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(c.control, c.surface), scheme).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("DTC severity colors are readable as text on background and cards", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const c = colors[scheme];
+      for (const sev of [0, 1, 2, 3]) {
+        expect(
+          contrastRatio(severityColor(sev, scheme), c.background),
+          `${scheme} ${sev}`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(severityColor(sev, scheme), c.surface),
+          `${scheme} ${sev}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("QR codes are dark on light in both themes", () => {
     for (const scheme of ["light", "dark"] as const) {
       expect(contrastRatio(colors[scheme].qrDark, colors[scheme].qrLight)).toBeCloseTo(21, 5);

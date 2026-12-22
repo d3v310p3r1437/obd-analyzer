@@ -71,7 +71,7 @@ export function Field(props: TextInputProps & { label: string }) {
           {
             ...theme.typography.body,
             color: theme.colors.text,
-            borderColor: theme.colors.border,
+            borderColor: theme.colors.control,
             borderWidth: 1,
             borderRadius: theme.radius.md,
             paddingHorizontal: theme.spacing.md,
