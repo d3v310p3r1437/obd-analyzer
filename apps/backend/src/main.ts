@@ -1,7 +1,5 @@
 import "reflect-metadata";
-import { NestFactory } from "@nestjs/core";
 import { loadKnowledgeBase } from "@obda/diag-ai/node";
-import type { NestExpressApplication } from "@nestjs/platform-express";
 import { createCommandSigner } from "./adapters/command-signer.js";
 import { createMqttTransport } from "./adapters/mqtt-transport.js";
 import { createPgCommandStores } from "./adapters/postgres/commands.js";
@@ -14,15 +12,8 @@ import { migrate } from "./adapters/postgres/migrations.js";
 import { type PostgresHandle, openPostgres } from "./adapters/postgres/pool.js";
 import { createServices } from "./app.js";
 import { ConfigError, loadConfig } from "./config.js";
-import {
-  type HttpRequestLike,
-  type HttpResponseLike,
-  MAX_REQUEST_BODY_BYTES,
-  sendError,
-  toErrorResponse,
-} from "./http/http-core.js";
 import { createBackground } from "./jobs/background.js";
-import { AppModule } from "./nest/app.module.js";
+import { createHttpApp } from "./nest/http-app.js";
 import { jsonLogger } from "./shared/logger.js";
 
 /**
@@ -84,23 +75,7 @@ async function main(): Promise<void> {
   });
   const background = createBackground(services, { transport });
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(services), {
-    bodyParser: false,
-    logger: ["error", "warn"],
-  });
-  // Helmet-equivalent headers (nosniff, no-referrer, CSP, ...) and no X-Powered-By, on every response.
-  app.useSecurityHeaders();
-  app.use((_req: HttpRequestLike, res: HttpResponseLike, next: () => void) => {
-    // Responses carry personal data and tokens: never cache them.
-    res.setHeader("Cache-Control", "no-store");
-    next();
-  });
-  // JSON only, with a size limit. Body parser errors (too large, malformed) are answered by the error
-  // middleware below with a generic code; they never reach Express' default HTML error page.
-  app.useBodyParser("json", { limit: MAX_REQUEST_BODY_BYTES });
-  app.use((err: unknown, _req: HttpRequestLike, res: HttpResponseLike, _next: () => void) => {
-    sendError(res, toErrorResponse(err, logger));
-  });
+  const app = await createHttpApp(services);
 
   let stopping = false;
   const shutdown = async (signal: string) => {
