@@ -269,7 +269,7 @@ export class MemoryShareLinkRepository implements ShareLinkRepository {
 }
 
 export class MemoryRateLimiter implements RateLimiter {
-  private readonly windows = new Map<string, { start: number; count: number }>();
+  private readonly windows = new Map<string, { start: number; count: number; windowMs: number }>();
 
   constructor(private readonly clock: Clock) {}
 
@@ -277,12 +277,25 @@ export class MemoryRateLimiter implements RateLimiter {
     const now = this.clock.now();
     let w = this.windows.get(key);
     if (!w || now - w.start >= windowMs) {
-      w = { start: now, count: 0 };
+      w = { start: now, count: 0, windowMs };
       this.windows.set(key, w);
     }
     if (w.count >= limit) return { allowed: false, retryAfterMs: w.start + windowMs - now };
     w.count += 1;
     return { allowed: true, retryAfterMs: 0 };
+  }
+
+  /** Windows are kept with their own length: one that has ended is dropped. */
+  async purgeExpired(): Promise<number> {
+    const now = this.clock.now();
+    let dropped = 0;
+    for (const [key, w] of this.windows) {
+      if (now - w.start >= w.windowMs) {
+        this.windows.delete(key);
+        dropped += 1;
+      }
+    }
+    return dropped;
   }
 }
 

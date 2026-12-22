@@ -15,7 +15,7 @@ export function createScheduler(config: JobsConfig, services: Pick<AppServices, 
 export function deviceJobs(
   services: Pick<
     AppServices,
-    "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "access" | "orgs" | "logger"
+    "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "access" | "orgs" | "rateLimiter" | "logger"
   >,
   config: JobsConfig,
   bridge: MqttBridge | null,
@@ -39,6 +39,7 @@ export function deviceJobs(
         await services.commands.purgeExpired();
         await services.otp.purgeStale();
         await services.stepUp.purgeExpired();
+        await services.rateLimiter.purgeExpired();
       },
     },
     {

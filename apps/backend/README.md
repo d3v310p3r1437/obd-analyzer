@@ -178,5 +178,5 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 
 1. SMS үйлчилгээ үзүүлэгчийн адаптер (`SmsSender`, `productionReady: true`).
 2. Хугацаа нь дууссан token, цуцлагдсан session, tombstone-ийг цэвэрлэх ажил (OTP challenge-ийг retention
-   ажил 1 хоногийн дараа устгадаг), Redis rate limiter.
+   ажил 1 хоногийн дараа устгадаг). Rate limiter `DATA_STORE=postgres` үед PostgreSQL-д хуваалцсан (`008_rate_limits`).
 3. Өгөгдөл хадгалах хугацаа (tombstone, цуцлагдсан session, лог) — бодлогын дагуу цэвэрлэгээ.

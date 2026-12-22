@@ -23,6 +23,8 @@ export interface ServerKeys {
   deviceClaim: Uint8Array;
   /** Key ids (kid) of users on their devices (remote commands). */
   commandKid: Uint8Array;
+  /** Rate limit keys stored in the shared (PostgreSQL) limiter: they hold client IPs and ids. */
+  rateLimit: Uint8Array;
 }
 
 const SALT = utf8Encode("OBDA-backend-v1");
@@ -38,6 +40,7 @@ export function deriveServerKeys(rootSecret: Uint8Array): ServerKeys {
     vin: derive("vin"),
     deviceClaim: derive("device-claim"),
     commandKid: derive("command-kid"),
+    rateLimit: derive("rate-limit"),
   };
 }
 
