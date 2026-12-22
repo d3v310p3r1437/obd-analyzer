@@ -64,8 +64,10 @@ class FakeServer {
     },
     push: (changes) => {
       if (this.offline) return Promise.reject(new ApiError("network"));
-      this.pushes.push(changes);
-      return Promise.resolve(changes.map((c) => this.apply(c)));
+      // The garage sync sends vehicles only.
+      const vehicles = changes.filter((c): c is PushChangeBody => c.kind === "vehicle");
+      this.pushes.push(vehicles);
+      return Promise.resolve(vehicles.map((c) => this.apply(c)));
     },
   };
 
