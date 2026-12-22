@@ -107,7 +107,8 @@ typedef struct {
     bool (*async_ok)(const char *line);
 } obda_modem_cmdset_t;
 
-/* SIMCom A7670 series (A7670E/SA/G). `unverified`. */
+/* SIMCom A7670 series. The device uses the A7670SA (LTE B3 and B28 for Mongolian networks; the A7670E has no
+ * B28). The E/SA/G variants share the A76XX AT command manual, so this table is the same for them. `unverified`. */
 extern const obda_modem_cmdset_t obda_modem_cmdset_a7670;
 
 #ifdef __cplusplus
