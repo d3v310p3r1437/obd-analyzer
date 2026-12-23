@@ -297,6 +297,28 @@
       "expect": "OK"
     },
     {
+      "name": "high-risk ts=0 refused with trusted clock (UNL)",
+      "sms": "1.UNL.7f3a1.145.0.WjYKiEUk3mmNSTwVmWmcQg",
+      "context": {
+        "last_ctr": 144,
+        "revoked": false,
+        "clock_trusted": true,
+        "now": 1727600000
+      },
+      "expect": "EXPIRED"
+    },
+    {
+      "name": "high-risk ts=0 refused with untrusted clock (EST)",
+      "sms": "1.EST.7f3a1.148.0.LHcwtjm4mNBKGi16ayySxA",
+      "context": {
+        "last_ctr": 147,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "EXPIRED"
+    },
+    {
       "name": "format: wrong version",
       "sms": "2.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
       "context": {

@@ -12,6 +12,7 @@
 #endif
 
 #include "cmd_validate.h"
+#include "obda_cmd_clock.h"
 
 _Static_assert(OBDA_ADMIN_MAX_KIDS == OBDA_PIPE_MAX_KIDS, "admin table rows = kid table slots");
 _Static_assert(OBDA_ADMIN_PHONE_MAX == OBDA_PIPE_PHONE_MAX, "sms_to fits the kid table");
@@ -153,6 +154,8 @@ const char *obda_pipe_reason_code(obda_pipe_reason_t reason, obda_il_reason_t il
         return "EXEC_BUSY";
     case OBDA_PIPE_R_EXEC_UNSUPPORTED:
         return "EXEC_UNSUPPORTED";
+    case OBDA_PIPE_R_CLOCK_UNTRUSTED:
+        return "CLOCK_UNTRUSTED";
     case OBDA_PIPE_R_COUNT:
     default:
         return "ERROR";
@@ -301,7 +304,121 @@ static void save_volatile(obda_pipe_t *p)
 
 static obda_err_t save_durable(obda_pipe_t *p, uint32_t parts)
 {
-    return p->cfg.store.save_durable(p->cfg.store.user, &p->durable, parts);
+    obda_err_t err = p->cfg.store.save_durable(p->cfg.store.user, &p->durable, parts);
+    if (err != OBDA_OK) {
+        return err;
+    }
+    /* What RAM had is on flash now: a counter noted as unsaved is no longer needed (section 10.7). */
+    bool changed = false;
+    if ((parts & OBDA_PIPE_SAVE_MQTT) != 0u && p->vol.unsaved_mqtt_ctr != 0u) {
+        p->vol.unsaved_mqtt_ctr = 0u;
+        changed = true;
+    }
+    if ((parts & OBDA_PIPE_SAVE_KIDS) != 0u) {
+        for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+            changed = changed || p->vol.unsaved_sms_ctr[i] != 0u;
+            p->vol.unsaved_sms_ctr[i] = 0u;
+        }
+    }
+    if (changed) {
+        save_volatile(p);
+    }
+    return OBDA_OK;
+}
+
+/*
+ * Stores a counter that RAM already holds. On failure the counter stays in RAM (no replay in this
+ * session) and is noted in RTC memory, so a warm restart puts it back (section 10.7): the server was
+ * told ERROR/STORAGE and a redelivery of that command must never run later.
+ */
+static bool save_counter(obda_pipe_t *p, uint32_t parts, size_t slot)
+{
+    if (save_durable(p, parts) == OBDA_OK) {
+        return true;
+    }
+    if ((parts & OBDA_PIPE_SAVE_MQTT) != 0u) {
+        p->vol.unsaved_mqtt_ctr = p->durable.mqtt_last_ctr;
+    }
+    if ((parts & OBDA_PIPE_SAVE_KIDS) != 0u && slot < OBDA_PIPE_MAX_KIDS) {
+        p->vol.unsaved_sms_ctr[slot] = p->durable.kids[slot].last_ctr;
+    }
+    save_volatile(p);
+    return false;
+}
+
+/* Warm restart: counters noted as unsaved go back into RAM, then to flash if it works now. */
+static void restore_unsaved(obda_pipe_t *p)
+{
+    uint32_t parts = 0u;
+    if (p->vol.unsaved_mqtt_ctr > p->durable.mqtt_last_ctr) {
+        p->durable.mqtt_last_ctr = p->vol.unsaved_mqtt_ctr;
+        parts |= OBDA_PIPE_SAVE_MQTT;
+    } else {
+        p->vol.unsaved_mqtt_ctr = 0u;
+    }
+    for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        obda_pipe_kid_t *k = &p->durable.kids[i];
+        if (k->used && p->vol.unsaved_sms_ctr[i] > k->last_ctr) {
+            k->last_ctr = p->vol.unsaved_sms_ctr[i];
+            parts |= OBDA_PIPE_SAVE_KIDS;
+        } else {
+            p->vol.unsaved_sms_ctr[i] = 0u;
+        }
+    }
+    if (parts != 0u) {
+        (void)save_durable(p, parts); /* failure: the notes stay for the next restart */
+    }
+}
+
+/* ---- time (section 10) ---- */
+
+uint32_t obda_pipe_time_lower_bound(const obda_pipe_t *pipe, uint64_t now_ms)
+{
+    if (pipe == NULL || !pipe->ready) {
+        return 0u;
+    }
+    return obda_clock_lower_bound(pipe->floor_anchor_s, pipe->floor_anchor_ms, now_ms);
+}
+
+typedef struct {
+    bool trusted; /* a trusted clock that does not lag the signed lower bound */
+    uint32_t now; /* trusted: max(clock, lower bound); else the lower bound; 0 = unknown */
+} time_view_t;
+
+static time_view_t time_view(obda_pipe_t *p, uint64_t now_ms)
+{
+    time_view_t tv = {false, 0u};
+    uint32_t lb = obda_clock_lower_bound(p->floor_anchor_s, p->floor_anchor_ms, now_ms);
+    uint32_t wall = 0u;
+    bool trusted = p->cfg.platform.wall_s(p->cfg.platform.user, &wall);
+    if (trusted && (uint64_t)wall + OBDA_CLOCK_SLACK_S < lb) {
+        trusted = false; /* a "trusted" clock behind a signed time is wrong */
+    }
+    tv.trusted = trusted;
+    tv.now = trusted && wall > lb ? wall : lb;
+    return tv;
+}
+
+/*
+ * A verified server message was signed at issued_at: raise the lower-bound anchor and the durable
+ * floor. Returns OBDA_PIPE_SAVE_FLOOR when the durable floor rose (the caller stores it), else 0.
+ * A time far ahead of a trusted clock moves nothing (a server clock gone wrong must not block the
+ * device for long).
+ */
+static uint32_t floor_note(obda_pipe_t *p, uint32_t issued_at, const time_view_t *tv, uint64_t now_ms)
+{
+    if (tv->trusted && (uint64_t)issued_at > (uint64_t)tv->now + OBDA_CLOCK_FUTURE_S) {
+        return 0u;
+    }
+    if (issued_at > obda_clock_lower_bound(p->floor_anchor_s, p->floor_anchor_ms, now_ms)) {
+        p->floor_anchor_s = issued_at;
+        p->floor_anchor_ms = now_ms;
+    }
+    if (issued_at > p->durable.time_floor) {
+        p->durable.time_floor = issued_at;
+        return OBDA_PIPE_SAVE_FLOOR;
+    }
+    return 0u;
 }
 
 /* ---- init ---- */
@@ -345,6 +462,11 @@ obda_err_t obda_pipe_init(obda_pipe_t *pipe, const obda_pipe_config_t *cfg)
             return OBDA_ERR_INVALID_ARG;
         }
     }
+    if (!pipe->cold_boot) {
+        restore_unsaved(pipe);
+    }
+    pipe->floor_anchor_s = pipe->durable.time_floor;
+    pipe->floor_anchor_ms = now_ms;
     save_volatile(pipe);
     pipe->ready = true;
     return OBDA_OK;
@@ -412,6 +534,7 @@ typedef struct {
     obda_pipe_channel_t channel;
     obda_tristate_t garage_ack;
     uint64_t now_ms;
+    bool clock_trusted; /* section 10.5: UNLOCK / ENGINE_START need it */
 } run_req_t;
 
 typedef struct {
@@ -448,6 +571,11 @@ static void run_command(obda_pipe_t *p, const run_req_t *rq, run_res_t *res)
     if (!obda_pipe_role_allows(kid->role, rq->cmd)) {
         res->status = OBDA_SMS_STATUS_DENIED;
         res->reason = OBDA_PIPE_R_ROLE;
+        return;
+    }
+    if (rq->cmd->risk == OBDA_CMD_RISK_HIGH && !rq->clock_trusted) {
+        res->status = OBDA_SMS_STATUS_PRECOND;
+        res->reason = OBDA_PIPE_R_CLOCK_UNTRUSTED;
         return;
     }
 
@@ -561,11 +689,12 @@ obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text
     }
 
     uint64_t now_ms = pipe->cfg.platform.mono_ms(pipe->cfg.platform.user);
-    uint32_t wall = 0u;
-    bool trusted = pipe->cfg.platform.wall_s(pipe->cfg.platform.user, &wall);
+    /* Only a trusted clock for the two-sided SMS window, never the lower bound alone. */
+    time_view_t tv = time_view(pipe, now_ms);
     pipe->lookup_locked = false;
     pipe->lookup_now_ms = now_ms;
-    obda_sms_verify_ctx_t ctx = {pipe->keys.k_dev, pipe->keys.device_id, sms_lookup, pipe, trusted, wall};
+    obda_sms_verify_ctx_t ctx = {pipe->keys.k_dev, pipe->keys.device_id, sms_lookup, pipe, tv.trusted,
+                                 tv.trusted ? tv.now : 0u};
     obda_sms_request_t rq;
     obda_sms_result_t vr = obda_sms_verify(text, len, &ctx, &rq);
     if (out != NULL) {
@@ -608,7 +737,7 @@ obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text
 
     /* Spec section 3 step 4: store the counter before anything runs (also for EXPIRED). */
     kid->last_ctr = rq.ctr; /* in RAM even if the store fails: no replay in this session */
-    bool stored = save_durable(pipe, OBDA_PIPE_SAVE_KIDS) == OBDA_OK;
+    bool stored = save_counter(pipe, OBDA_PIPE_SAVE_KIDS, slot);
 
     obda_sms_status_t status;
     obda_pipe_reason_t reason;
@@ -623,7 +752,7 @@ obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text
         status = OBDA_SMS_STATUS_ERROR;
         reason = OBDA_PIPE_R_STORAGE;
     } else {
-        run_req_t rr = {cmd, slot, OBDA_PIPE_CH_SMS, OBDA_UNKNOWN /* no garage ack field in SMS */, now_ms};
+        run_req_t rr = {cmd, slot, OBDA_PIPE_CH_SMS, OBDA_UNKNOWN /* no garage ack field in SMS */, now_ms, tv.trusted};
         run_command(pipe, &rr, &res);
         status = res.status;
         reason = res.reason;
@@ -910,19 +1039,27 @@ static void kids_swap(obda_pipe_t *p)
 
 static obda_pipe_disposition_t admin_in(obda_pipe_t *p, const uint8_t *payload, size_t len, obda_pipe_outcome_t *out)
 {
-    uint32_t wall = 0u;
-    bool trusted = p->cfg.platform.wall_s(p->cfg.platform.user, &wall);
-    uint32_t ts = trusted ? wall : 0u;
+    uint64_t now_ms = p->cfg.platform.mono_ms(p->cfg.platform.user);
+    time_view_t tv = time_view(p, now_ms);
+    uint32_t ts = tv.trusted ? tv.now : 0u;
     obda_admin_verify_ctx_t ctx = {(const uint8_t(*)[OBDA_CRYPTO_P256_PK_LEN])p->keys.server_pks,
                                    p->keys.server_pk_count,
                                    p->keys.device_id,
                                    p->durable.kid_table_ver,
-                                   trusted,
-                                   wall};
+                                   tv.now != 0u, /* a trusted time or the signed lower bound */
+                                   tv.now};
     obda_admin_table_t *t = &p->admin_table;
     obda_admin_result_t vr = obda_admin_verify((const char *)payload, len, &ctx, &p->ws.admin, t);
     if (out != NULL) {
         out->admin_result = vr;
+    }
+    if (vr == OBDA_ADMIN_OK || vr == OBDA_ADMIN_CURRENT || vr == OBDA_ADMIN_STALE || vr == OBDA_ADMIN_EXPIRED) {
+        /* Signed for this device: its issued_at is server time (section 10.1). Stored before the
+         * table; a failed store only leaves the floor higher in RAM than on flash. */
+        uint32_t parts = floor_note(p, t->issued_at, &tv, now_ms);
+        if (parts != 0u) {
+            (void)save_durable(p, parts);
+        }
     }
     switch (vr) {
     case OBDA_ADMIN_OK:
@@ -1012,15 +1149,14 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
     }
 
     uint64_t now_ms = pipe->cfg.platform.mono_ms(pipe->cfg.platform.user);
-    uint32_t wall = 0u;
-    bool trusted = pipe->cfg.platform.wall_s(pipe->cfg.platform.user, &wall);
-    uint32_t ts = trusted ? wall : 0u;
+    time_view_t tv = time_view(pipe, now_ms);
+    uint32_t ts = tv.trusted ? tv.now : 0u;
     obda_mqtt_verify_ctx_t ctx = {(const uint8_t(*)[OBDA_CRYPTO_P256_PK_LEN])pipe->keys.server_pks,
                                   pipe->keys.server_pk_count,
                                   pipe->keys.device_id,
                                   pipe->durable.mqtt_last_ctr,
-                                  trusted,
-                                  wall};
+                                  tv.now != 0u, /* a trusted time or the signed lower bound (section 10.4) */
+                                  tv.now};
     obda_mqtt_command_t c;
     memset(&c, 0, sizeof c);
     obda_mqtt_result_t vr = obda_mqtt_verify((const char *)payload, len, &ctx, &pipe->ws.cmd, &c);
@@ -1033,6 +1169,10 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
     case OBDA_MQTT_EXPIRED:
         break;
     case OBDA_MQTT_REPLAY: {
+        uint32_t floor_parts = floor_note(pipe, c.issued_at, &tv, now_ms);
+        if (floor_parts != 0u) {
+            (void)save_durable(pipe, floor_parts);
+        }
         int idx = cache_find(pipe, c.cmd_id);
         if (idx >= 0) {
             return mqtt_resend(pipe, idx, ts, out); /* QoS1 redelivery */
@@ -1052,10 +1192,11 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
         return finish(out, OBDA_PIPE_DROPPED);
     }
 
-    /* New server counter: store it before anything runs (also for EXPIRED). */
+    /* New server counter: store it before anything runs (also for EXPIRED), with the floor. */
     pipe->durable.mqtt_last_ctr = c.ctr;
+    uint32_t floor_parts = floor_note(pipe, c.issued_at, &tv, now_ms);
     int cached = cache_find(pipe, c.cmd_id);
-    bool stored = save_durable(pipe, OBDA_PIPE_SAVE_MQTT) == OBDA_OK;
+    bool stored = save_counter(pipe, OBDA_PIPE_SAVE_MQTT | floor_parts, OBDA_PIPE_MAX_KIDS);
     if (cached >= 0) {
         return mqtt_resend(pipe, cached, ts, out); /* idempotent by cmd_id: never run twice */
     }
@@ -1081,7 +1222,7 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
         reason = OBDA_PIPE_R_REVOKED;
     } else {
         (void)mqtt_ack(pipe, &c, ts);
-        run_req_t rr = {c.cmd, (size_t)found, OBDA_PIPE_CH_MQTT, garage_ack_of(&c), now_ms};
+        run_req_t rr = {c.cmd, (size_t)found, OBDA_PIPE_CH_MQTT, garage_ack_of(&c), now_ms, tv.trusted};
         run_command(pipe, &rr, &res);
         status = res.status;
         reason = res.reason;

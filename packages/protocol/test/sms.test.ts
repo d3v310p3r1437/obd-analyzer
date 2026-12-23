@@ -3,6 +3,7 @@ import { hexToBytes } from "@obda/core";
 import {
   encodeSms,
   encodeSmsReply,
+  isHighRiskSmsCode,
   parseSms,
   parseSmsReply,
   verifySms,
@@ -40,6 +41,18 @@ describe("encodeSms", () => {
     expect(() => encodeSms(kUser, tv.device_id, { ...ok, ts: 1.5 })).toThrow(RangeError);
     expect(() => encodeSms(kUser, "bad|id", ok)).toThrow(RangeError);
     expect(() => encodeSms(kUser.slice(0, 16), tv.device_id, ok)).toThrow(RangeError);
+  });
+
+  it("refuses ts = 0 for the high-risk commands UNL and EST (spec §10.6)", () => {
+    const base = { kid: tv.kid, ctr: 1, ts: 0 };
+    expect(() => encodeSms(kUser, tv.device_id, { ...base, cmd: "UNL" })).toThrow(RangeError);
+    expect(() => encodeSms(kUser, tv.device_id, { ...base, cmd: "EST" })).toThrow(RangeError);
+    expect(isHighRiskSmsCode("UNL") && isHighRiskSmsCode("EST")).toBe(true);
+    for (const cmd of ["STA", "GPS", "LCK", "MFD", "MUF", "ESP"] as const) {
+      expect(isHighRiskSmsCode(cmd)).toBe(false);
+      expect(encodeSms(kUser, tv.device_id, { ...base, cmd })).toMatch(new RegExp(`^1\\.${cmd}\\.`));
+    }
+    expect(encodeSms(kUser, tv.device_id, { ...base, cmd: "UNL", ts: 1727600200 })).toMatch(/^1\.UNL\./);
   });
 });
 

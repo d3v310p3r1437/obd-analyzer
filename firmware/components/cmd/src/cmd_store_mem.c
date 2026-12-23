@@ -66,6 +66,9 @@ static obda_err_t save_durable(void *user, const obda_pipe_durable_t *state, uin
     if ((parts & OBDA_PIPE_SAVE_KVER) != 0u) {
         mem->durable.kid_table_ver = state->kid_table_ver;
     }
+    if ((parts & OBDA_PIPE_SAVE_FLOOR) != 0u) {
+        mem->durable.time_floor = state->time_floor;
+    }
     mem->durable.version = state->version;
     mem->durable_saves++;
     mem->last_parts = parts;

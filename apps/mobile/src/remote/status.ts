@@ -90,6 +90,8 @@ export const KNOWN_REASONS = [
   "REVOKED",
   "BAD_MAC",
   "INTERNAL",
+  // obda_cmd_pipeline.h: UNLOCK / ENGINE_START without a trusted device clock (command-protocol.md §10.5)
+  "CLOCK_UNTRUSTED",
   // SMS reply statuses (command-protocol.md §3)
   "DENIED",
   "PRECOND",

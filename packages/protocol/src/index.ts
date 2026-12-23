@@ -12,11 +12,13 @@ export {
 } from "./commands.js";
 export { deriveUserKey } from "./keys.js";
 export {
+  HIGH_RISK_SMS_CODES,
   SMS_MAX_LENGTH,
   SMS_REPLY_STATUSES,
   TS_WINDOW_S,
   encodeSms,
   encodeSmsReply,
+  isHighRiskSmsCode,
   parseSms,
   parseSmsReply,
   verifySms,

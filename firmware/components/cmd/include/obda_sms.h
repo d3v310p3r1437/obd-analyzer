@@ -63,8 +63,11 @@ typedef struct {
     const char *device_id; /* NUL-terminated, [A-Za-z0-9_-]{1,64} */
     obda_sms_kid_lookup_fn lookup;
     void *lookup_user;
-    bool clock_trusted; /* only when synced from GNSS, NITZ or the server */
-    uint32_t now;       /* unix seconds */
+    /* Only a trusted clock (obda_cmd_clock.h), never the signed floor's lower bound: the window is
+     * two-sided. A high-risk command (UNL, EST) with ts = 0 is EXPIRED whatever the clock
+     * (command-protocol.md section 10.6); without a trusted clock the pipeline refuses it later. */
+    bool clock_trusted;
+    uint32_t now; /* unix seconds */
 } obda_sms_verify_ctx_t;
 
 typedef struct {

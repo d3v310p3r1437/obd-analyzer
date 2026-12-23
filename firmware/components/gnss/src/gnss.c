@@ -244,3 +244,110 @@ obda_err_t obda_nmea_parse_rmc(const char *sentence, obda_gnss_fix_t *fix)
     fix->lon_e7 = west ? -(int32_t)lon : (int32_t)lon;
     return OBDA_OK;
 }
+
+/* n decimal digits at s (all must be digits). */
+static bool digits(const char *s, size_t n, uint32_t *out)
+{
+    uint32_t v = 0u;
+    for (size_t i = 0u; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') {
+            return false;
+        }
+        v = v * 10u + (uint32_t)(s[i] - '0');
+    }
+    *out = v;
+    return true;
+}
+
+/* Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's days_from_civil), year >= 1970. */
+static uint32_t days_from_civil(uint32_t y, uint32_t m, uint32_t d)
+{
+    y -= m <= 2u ? 1u : 0u;
+    uint32_t era = y / 400u;
+    uint32_t yoe = y - era * 400u;
+    uint32_t doy = (153u * (m > 2u ? m - 3u : m + 9u) + 2u) / 5u + d - 1u;
+    uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    return era * 146097u + doe - 719468u;
+}
+
+static uint32_t days_in_month(uint32_t y, uint32_t m)
+{
+    static const uint8_t k_days[12] = {31u, 28u, 31u, 30u, 31u, 30u, 31u, 31u, 30u, 31u, 30u, 31u};
+    if (m == 2u && ((y % 4u == 0u && y % 100u != 0u) || y % 400u == 0u)) {
+        return 29u;
+    }
+    return k_days[m - 1u];
+}
+
+obda_err_t obda_nmea_rmc_time(const char *sentence, uint32_t *unix_s)
+{
+    const char *f;
+    size_t len;
+
+    if (sentence == NULL || unix_s == NULL) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    if (!obda_nmea_checksum_ok(sentence)) {
+        return OBDA_ERR_PARSE;
+    }
+    if (!get_field(sentence, 0u, &f, &len) || len != 5u || memcmp(f + 2, "RMC", 3) != 0) {
+        return OBDA_ERR_PARSE;
+    }
+    if (!get_field(sentence, 2u, &f, &len)) {
+        return OBDA_ERR_PARSE;
+    }
+    if (field_is(f, len, 'V')) {
+        return OBDA_ERR_NOT_FOUND;
+    }
+    if (!field_is(f, len, 'A')) {
+        return OBDA_ERR_PARSE;
+    }
+    /* NMEA 2.3+ mode: only an autonomous or differential fix carries a time we trust. */
+    const char *mode;
+    size_t mode_len;
+    if (get_field(sentence, 12u, &mode, &mode_len) && !field_is(mode, mode_len, 'A') &&
+        !field_is(mode, mode_len, 'D')) {
+        return OBDA_ERR_NOT_FOUND;
+    }
+
+    const char *t;
+    size_t tlen;
+    const char *d;
+    size_t dlen;
+    if (!get_field(sentence, 1u, &t, &tlen) || !get_field(sentence, 9u, &d, &dlen)) {
+        return OBDA_ERR_PARSE;
+    }
+    if (tlen == 0u || dlen == 0u) {
+        return OBDA_ERR_NOT_FOUND; /* fix without time or date yet */
+    }
+    /* hhmmss[.f+] */
+    uint32_t hh;
+    uint32_t mi;
+    uint32_t ss;
+    if (tlen < 6u || !digits(t, 2u, &hh) || !digits(t + 2, 2u, &mi) || !digits(t + 4, 2u, &ss)) {
+        return OBDA_ERR_PARSE;
+    }
+    if (tlen > 6u) {
+        uint32_t frac;
+        if (t[6] != '.' || tlen == 7u || tlen > 16u || !digits(t + 7, tlen - 7u, &frac)) {
+            return OBDA_ERR_PARSE;
+        }
+    }
+    if (hh > 23u || mi > 59u || ss > 59u) {
+        return OBDA_ERR_PARSE; /* a leap second (60) is skipped: the next sentence sets the time */
+    }
+    /* ddmmyy, years 2000-2099 */
+    uint32_t dd;
+    uint32_t mo;
+    uint32_t yy;
+    if (dlen != 6u || !digits(d, 2u, &dd) || !digits(d + 2, 2u, &mo) || !digits(d + 4, 2u, &yy)) {
+        return OBDA_ERR_PARSE;
+    }
+    uint32_t year = 2000u + yy;
+    if (mo < 1u || mo > 12u || dd < 1u || dd > days_in_month(year, mo)) {
+        return OBDA_ERR_PARSE;
+    }
+    uint64_t t_s = (uint64_t)days_from_civil(year, mo, dd) * 86400u + hh * 3600u + mi * 60u + ss;
+    *unix_s = (uint32_t)t_s; /* <= 2099-12-31T23:59:59Z = 4102444799 < 2^32 */
+    return OBDA_OK;
+}

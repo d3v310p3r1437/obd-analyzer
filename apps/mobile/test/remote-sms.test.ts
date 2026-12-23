@@ -94,6 +94,35 @@ describe("SMS signer gates", () => {
     });
   });
 
+  it("refuses UNLOCK without a phone clock (device: ts = 0 is EXPIRED) and spends no counter", async () => {
+    const counters = memoryCounterStore();
+    const noClock = Date.UTC(2023, 0, 1);
+    const signer = createSmsSigner({
+      keys: memoryKeyStore({ [DEVICE]: CREDENTIAL }),
+      counters,
+      now: () => noClock,
+    });
+    expect(await signer.sign(DEVICE, "UNLOCK", await smsProof("UNLOCK", noClock))).toEqual({
+      ok: false,
+      error: "clock_unknown",
+    });
+    expect(counters.values.size).toBe(0);
+    // A low-risk command still goes, with ts = 0 ("unknown").
+    const lock = await signer.sign(DEVICE, "LOCK", await smsProof("LOCK", noClock));
+    expect(lock).toMatchObject({ ok: true, ctr: 1 });
+    expect(lock.ok && lock.text.split(".")[4]).toBe("0");
+  });
+
+  it("always puts a real ts into an UNLOCK SMS", async () => {
+    const signer = createSmsSigner({
+      keys: memoryKeyStore({ [DEVICE]: CREDENTIAL }),
+      counters: memoryCounterStore(),
+      now: () => T,
+    });
+    const r = await signer.sign(DEVICE, "UNLOCK", await smsProof("UNLOCK", T));
+    expect(r.ok && r.text.split(".")[4]).toBe(String(T / 1000));
+  });
+
   it("gives two quick SMS different, increasing counters", async () => {
     const counters = memoryCounterStore({ [`${DEVICE}.${smsVectors.kid}`]: 10 });
     const signer = createSmsSigner({
