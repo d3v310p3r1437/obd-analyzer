@@ -513,6 +513,17 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - [ ] **SECURITY-REVIEW** — `org-service.ts`, `access-service.ts` (түлхүүрийн байр), командын үйлчилгээний `no_key_slot`,
     kid синк дэх гишүүний мөр (`user_id = m_<member>`), migration `007_organizations`.
 
+## 6а. Үнэгүй cloud pilot (`docs/deploy/pilot-free-cloud.md`)
+
+- [ ] **Pilot бүртгэл ба нууц утга** — Supabase (Singapore, Data API унтраах, SSL CA), Render Blueprint
+  (`render.yaml`, `DATABASE_URL`, Secret File `supabase-ca.crt`), Vercel (`apps/mobile`, `EXPO_PUBLIC_API_URL`),
+  `CORS_ALLOWED_ORIGINS`, сонголтоор GitHub variable `PILOT_API_URL` (keep-alive). Алхмууд §3.
+- [ ] **Pilot-ийн дараагийн шат: MQTT** — EMQX Serverless mTLS (custom client CA) дэмждэггүй. Үнэгүй VM дээр EMQX
+  (mTLS хэвээр) эсвэл Serverless + нууц үгээр нэвтрэх (firmware/bridge өөрчлөлт, SECURITY-REVIEW). §5.
+- [ ] **Pilot-ийн дараагийн шат: командын түлхүүр** — Render Secret File (үнэгүй, сул) эсвэл cloud KMS (бараг
+  үнэгүй, adapter бичих). §5.
+- [ ] **Өгөгдөл гадаадад** (Singapore) — 2023 оны журмыг хуульчаар шалгуулах; pilot-д зөвхөн зөвшөөрсөн туршигч.
+
 ## 7. Дараагийн үе шатуудын `[!]` даалгаврууд
 
 - [ ] P2-10 — засварын газруудын туршилт

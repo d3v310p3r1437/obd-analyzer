@@ -34,7 +34,7 @@ import type {
 } from "../src/ports/devices.js";
 import type { SqlClient, SqlTransactionalClient } from "../src/ports/sql.js";
 import { MqttBridge } from "../src/telemetry/mqtt-bridge.js";
-import { TELEMETRY_TIMESCALE_SQL } from "../src/telemetry/timescale.js";
+import { TELEMETRY_PLAIN_SQL, TELEMETRY_TIMESCALE_SQL } from "../src/telemetry/timescale.js";
 import { FakeMqttTransport, createTestApp, login, randomPhone, uuid } from "./helpers.js";
 
 interface Stores {
@@ -287,12 +287,50 @@ describe("SQL migrations", () => {
         "009_kid_sync",
       ],
       alreadyApplied: [first.id],
+      withoutExtension: [],
     });
     expect(log[0]?.text).toContain("pg_advisory_xact_lock");
     expect(log.some((l) => l.text === DEVICES_SQL)).toBe(true);
     expect(log.some((l) => l.text === first.sql)).toBe(false);
     const insert = log.find((l) => l.text.startsWith("INSERT INTO obda_schema_migrations"));
     expect(insert?.values).toEqual(["002_devices", migrationChecksum(DEVICES_SQL)]);
+  });
+
+  it("001 has a plain PostgreSQL variant: same text without the extension and the hypertable", () => {
+    expect(TELEMETRY_PLAIN_SQL).not.toContain("timescaledb");
+    expect(TELEMETRY_PLAIN_SQL).not.toContain("create_hypertable");
+    const lines = (sql: string) => sql.split("\n").filter((l) => l.trim().length > 0);
+    const removed = lines(TELEMETRY_TIMESCALE_SQL).filter((l) => !lines(TELEMETRY_PLAIN_SQL).includes(l));
+    expect(removed).toHaveLength(2);
+    expect(MIGRATIONS[0]?.withoutExtension).toEqual({ extension: "timescaledb", sql: TELEMETRY_PLAIN_SQL });
+  });
+
+  it("applies the plain variant of 001 where TimescaleDB is not available, and accepts it afterwards", async () => {
+    const { db, log } = fakeDb([]);
+    const result = await migrate(db);
+    expect(result.withoutExtension).toEqual(["001_telemetry_timescale"]);
+    expect(log.some((l) => l.text === TELEMETRY_PLAIN_SQL)).toBe(true);
+    expect(log.some((l) => l.text === TELEMETRY_TIMESCALE_SQL)).toBe(false);
+    const insert = log.find((l) => l.text.startsWith("INSERT INTO obda_schema_migrations"));
+    expect(insert?.values).toEqual(["001_telemetry_timescale", migrationChecksum(TELEMETRY_PLAIN_SQL)]);
+    // A database migrated either way is accepted on the next start.
+    for (const sql of [TELEMETRY_PLAIN_SQL, TELEMETRY_TIMESCALE_SQL]) {
+      const again = fakeDb([{ id: "001_telemetry_timescale", checksum: migrationChecksum(sql) }]);
+      expect((await migrate(again.db)).alreadyApplied).toEqual(["001_telemetry_timescale"]);
+    }
+  });
+
+  it("applies the TimescaleDB text where the extension is available", async () => {
+    const log: string[] = [];
+    const client: SqlClient = {
+      query: async (text) => {
+        log.push(text);
+        return { rows: text.includes("pg_available_extensions") ? [{ "?column?": 1 }] : [], rowCount: 0 };
+      },
+    };
+    const result = await migrate({ ...client, transaction: (fn) => fn(client) });
+    expect(result.withoutExtension).toEqual([]);
+    expect(log).toContain(TELEMETRY_TIMESCALE_SQL);
   });
 
   it("refuses a database where an applied migration's text has changed", async () => {
@@ -457,4 +495,50 @@ describe.skipIf(!timescaleUrl)("PostgreSQL + TimescaleDB", () => {
     );
     expect(left.rows[0]).toEqual({ users: 0, devices: 0 });
   }, 30_000);
+});
+
+// Runs against a PostgreSQL without TimescaleDB when OBDA_PG_URL is set (CI's pgvector service; the same case
+// as Supabase on Postgres 17). Uses its own schema so the KB tests on that database are not touched.
+const plainUrl = process.env.OBDA_PG_URL;
+
+describe.skipIf(!plainUrl)("PostgreSQL without TimescaleDB", () => {
+  const schema = "obda_plain_migrations_test";
+  let end: (() => Promise<void>) | undefined;
+  let db: SqlTransactionalClient;
+
+  beforeAll(async () => {
+    const { Pool } = await import("pg");
+    const admin = new Pool({ connectionString: plainUrl, max: 1 });
+    await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    await admin.end();
+    const pool = new Pool({ connectionString: plainUrl, max: 4, options: `-c search_path=${schema}` });
+    end = async () => {
+      await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await pool.end();
+    };
+    db = pgTransactional(pool);
+    const { rows } = await db.query("SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb'");
+    expect(rows).toHaveLength(0);
+    const first = await migrate(db);
+    expect(first.withoutExtension).toEqual(["001_telemetry_timescale"]);
+    expect(first.applied).toEqual(MIGRATIONS.map((m) => m.id));
+    expect((await migrate(db)).applied).toEqual([]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await end?.();
+  });
+
+  storeContract("postgres-plain", async () => {
+    await db.query("TRUNCATE devices, device_telemetry, device_alerts, device_alert_state RESTART IDENTITY");
+    for (const n of [100, 101]) {
+      await db.query(
+        `INSERT INTO users (id, phone_key, phone_masked, created_at) VALUES ($1, $2, '+976****0000', now())
+         ON CONFLICT DO NOTHING`,
+        [uuid(n), n.toString(16).padStart(64, "d")],
+      );
+    }
+    return createPgDeviceStores(db);
+  });
 });

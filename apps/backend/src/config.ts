@@ -276,6 +276,18 @@ export interface AiConfig {
 
 export interface AppConfig {
   env: "development" | "test" | "production";
+  /**
+   * PILOT_MODE=1: the free-cloud pilot (docs/deploy/pilot-free-cloud.md). A development server with
+   * safety rails: persistent stores, a fixed secret, verified TLS to the database, sign-in codes only in the
+   * host's logs, and remote commands, SMS keys, kid sync and the MQTT bridge off.
+   */
+  pilot: boolean;
+  /**
+   * CORS_ALLOWED_ORIGINS: exact origins (https://app.example.mn) of a web/PWA build served from another
+   * origin than this API. Empty (default): no CORS headers at all. Requests carry a bearer token, never
+   * cookies, so no credentials are allowed.
+   */
+  corsAllowedOrigins: string[];
   host: string;
   port: number;
   /** Number of trusted reverse proxies in front of the API (for X-Forwarded-For). 0 = connect directly. */
@@ -441,6 +453,8 @@ const envSchema = z.object({
   SMS_PROVIDER: z.string().optional(),
   ALLOW_DEV_SMS: z.enum(["0", "1"], "must be 0 or 1").default("0"),
   DATA_STORE: z.enum(["memory", "postgres"], "must be memory or postgres").default("memory"),
+  PILOT_MODE: z.enum(["0", "1"], "must be 0 or 1").default("0"),
+  CORS_ALLOWED_ORIGINS: z.string().optional(),
   OTP_TTL_SECONDS: seconds(d.otpTtlMs, MINUTE, 15 * MINUTE),
   OTP_MAX_ATTEMPTS: count(d.otpMaxAttempts, 1, 10),
   OTP_RESEND_COOLDOWN_SECONDS: seconds(d.otpResendCooldownMs, 10 * SECOND, 10 * MINUTE),
@@ -682,13 +696,13 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     } else if (url === null || !POSTGRES_PROTOCOLS.includes(url.protocol)) {
       problems.push("DATABASE_URL: must be a postgres:// URL");
     } else if (
-      production &&
+      (production || e.PILOT_MODE === "1") &&
       !isLoopbackHost(urlHost(url)) &&
       url.searchParams.get("sslmode") !== "verify-full"
     ) {
       problems.push(
-        "DATABASE_URL: production needs sslmode=verify-full (TLS with a verified server certificate) " +
-          "unless the database is on a loopback host",
+        "DATABASE_URL: production and PILOT_MODE need sslmode=verify-full (TLS with a verified server " +
+          "certificate) unless the database is on a loopback host",
       );
     }
   }
@@ -724,10 +738,59 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     }
   }
 
+  // --- CORS (web/PWA on another origin) ---
+  const corsAllowedOrigins: string[] = [];
+  for (const origin of (e.CORS_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)) {
+    const url = parseUrl(origin);
+    const secure =
+      url !== null &&
+      (url.protocol === "https:" ||
+        (url.protocol === "http:" && !production && isLoopbackHost(urlHost(url))));
+    const plainHost = url !== null && /^([a-z0-9-]+\.)*[a-z0-9-]+$|^\[::1\]$/.test(url.hostname);
+    if (url === null || !secure || !plainHost || url.origin !== origin) {
+      problems.push(
+        "CORS_ALLOWED_ORIGINS: comma-separated exact origins such as https://app.example.mn (https only, " +
+          "http only for a loopback host outside production; no path, trailing slash or wildcard)",
+      );
+      break;
+    }
+    if (!corsAllowedOrigins.includes(origin)) corsAllowedOrigins.push(origin);
+  }
+
+  // --- PILOT_MODE: free-cloud pilot (docs/deploy/pilot-free-cloud.md) ---
+  if (e.PILOT_MODE === "1") {
+    const pilot = (message: string) => problems.push(`PILOT_MODE: ${message}`);
+    if (e.NODE_ENV !== "development") {
+      pilot("needs NODE_ENV=development (production refuses the dev SMS sender the pilot signs in with)");
+    }
+    if (e.SERVER_SECRET === undefined || e.SERVER_SECRET.length === 0) {
+      pilot("needs SERVER_SECRET (a random one would end every session at each restart)");
+    }
+    if (e.DATA_STORE !== "postgres" || e.DEVICE_STORE !== "postgres") {
+      pilot("needs DATA_STORE=postgres and DEVICE_STORE=postgres (the host's disk is not kept)");
+    }
+    if (smsProvider !== "console") {
+      pilot("needs SMS_PROVIDER=console: sign-in codes appear only in the host's logs, read by the owner");
+    }
+    if (e.COMMAND_SIGNER !== "none") pilot("remote commands stay off (COMMAND_SIGNER=none)");
+    if (e.KID_SYNC !== "off") pilot("kid table sync stays off (KID_SYNC=off)");
+    if (e.SMS_KEY_VAULT !== "none") pilot("SMS fallback keys stay off (SMS_KEY_VAULT=none)");
+    if (e.MQTT_BRIDGE !== "none") {
+      pilot(
+        "MQTT_BRIDGE stays none: the bridge authenticates by client certificate, which EMQX Serverless lacks",
+      );
+    }
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
     env: e.NODE_ENV,
+    pilot: e.PILOT_MODE === "1",
+    corsAllowedOrigins,
     host: e.HOST,
     port: e.PORT,
     trustProxyHops: e.TRUST_PROXY_HOPS,
