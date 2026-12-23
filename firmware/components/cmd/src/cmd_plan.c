@@ -101,6 +101,14 @@ static obda_il_reason_t module_plan(obda_cmd_id_t id, const obda_il_vehicle_t *v
         }
         count = sm->stop_pulses;
     }
+    if (sm->kind == OBDA_SM_DIRECT_RELAY) {
+        out->kind = OBDA_PLAN_RELAY_SEQ;
+        out->relay = (obda_plan_relay_t){
+            id == OBDA_CMD_ENGINE_START, sm->has_bypass,   sm->bypass_ms,           sm->prime_ms,
+            sm->crank_max_ms,            sm->crank_rest_ms, sm->crank_attempts, cfg->start_min_battery_mv,
+        };
+        return OBDA_IL_ALLOW;
+    }
     out->kind = OBDA_PLAN_MODULE_PULSES;
     out->pulses = (obda_plan_pulses_t){count, sm->pulse_ms, sm->gap_ms, sm->output_active_low};
     return OBDA_IL_ALLOW;

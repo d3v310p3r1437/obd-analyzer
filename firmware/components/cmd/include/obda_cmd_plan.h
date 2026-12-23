@@ -26,7 +26,20 @@ typedef enum {
     OBDA_PLAN_NONE = 0,      /* no vehicle I/O: STATUS/LOCATE report device state, or a refusal */
     OBDA_PLAN_CAN_STEPS,     /* optional wake frame, then the steps in order */
     OBDA_PLAN_MODULE_PULSES, /* ENGINE_START/STOP through a remote-start module (obda_startmod.h) */
+    OBDA_PLAN_RELAY_SEQ,     /* ENGINE_START/STOP through the device's own relay stage (obda_relay_start.h) */
 } obda_plan_kind_t;
+
+/* RELAY_SEQ: start = bypass, ignition, prime, cranks with feedback; stop = every relay off. */
+typedef struct {
+    bool start;
+    bool bypass;
+    uint16_t bypass_ms;
+    uint16_t prime_ms;
+    uint16_t crank_max_ms;
+    uint16_t rest_ms;
+    uint8_t attempts;
+    uint32_t battery_min_mv; /* no crank below this (read before each attempt) */
+} obda_plan_relay_t;
 
 /* MODULE_PULSES: `count` pulses of pulse_ms, each followed by gap_ms, on the module output. */
 typedef struct {
@@ -55,6 +68,7 @@ typedef struct {
     uint8_t step_count;
     obda_plan_step_t steps[OBDA_PLAN_MAX_STEPS];
     obda_plan_pulses_t pulses; /* MODULE_PULSES only */
+    obda_plan_relay_t relay;   /* RELAY_SEQ only */
 } obda_cmd_plan_t;
 
 /*
