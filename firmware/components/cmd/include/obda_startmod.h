@@ -10,7 +10,14 @@
  *      guides and are all `unverified` until a bench check (docs/OWNER-ACTIONS.md);
  *   2. the manual-transmission reservation (obda_mt_*): the industry procedure that lets a
  *      remote start happen only after the driver left the car in neutral with the handbrake on;
- *   3. nothing else: the pulse runner and the executor routing are in obda_startmod_exec.h.
+ *   3. nothing else: the pulse runner and the executor routing are in obda_startmod_exec.h,
+ *      the relay sequencer of the device's own start stage in obda_relay_start.h.
+ *
+ * DIRECT_RELAY is the T2 rev-B relay stage (docs/specs/remote-start-module.md §8): the device
+ * itself switches IGN1, IGN2, ACC and the starter, with an iDatalink (ADS-AL-CA) immobilizer
+ * bypass in its standard hardwire mode. Its input does not toggle (stop = every relay off), so a
+ * stop is never refused for an engine read off; its own cranking is limited (crank_max_ms,
+ * crank_attempts) and needs a brake input for the driver's takeover.
  *
  * Rules that the interlock (obda_interlock.h) and the plan builder (obda_cmd_plan.h) apply with
  * this spec, and why:
@@ -38,6 +45,7 @@ typedef enum {
     OBDA_SM_DIRECTED,       /* Directed (Viper, Avital, Python) 4x05 family: (-) remote start input */
     OBDA_SM_COMPUSTAR,      /* Compustar / Firstech CM800-S family: (-) start input */
     OBDA_SM_GENERIC_PULSE,  /* any module with a (-) pulse start input; every value set by the installer */
+    OBDA_SM_DIRECT_RELAY,   /* the device's own relay stage (T2 rev-B) + iDatalink bypass; `unverified` */
     OBDA_SM_KIND_COUNT
 } obda_sm_kind_t;
 
@@ -52,6 +60,15 @@ const char *obda_sm_kind_name(obda_sm_kind_t kind);
 #define OBDA_SM_GAP_MAX_MS 3000u
 #define OBDA_SM_CONFIRM_MIN_MS 5000u
 #define OBDA_SM_CONFIRM_MAX_MS 60000u
+/* DIRECT_RELAY limits. The starter is never held longer than OBDA_SM_CRANK_MAX_MS by firmware;
+ * the rev-B stage adds a hardware limit of its own (proposal, docs). */
+#define OBDA_SM_CRANK_MIN_MS 300u
+#define OBDA_SM_CRANK_MAX_MS 4000u
+#define OBDA_SM_CRANK_ATTEMPTS_MAX 3u
+#define OBDA_SM_REST_MIN_MS 5000u
+#define OBDA_SM_REST_MAX_MS 30000u
+#define OBDA_SM_PRIME_MAX_MS 5000u
+#define OBDA_SM_BYPASS_MAX_MS 5000u
 
 typedef struct {
     obda_sm_kind_t kind;
@@ -72,6 +89,14 @@ typedef struct {
     /* Time from the first pulse to a confirmed running engine (cranking, the module's own
      * retries); OBDA_SM_CONFIRM_MIN_MS..OBDA_SM_CONFIRM_MAX_MS. */
     uint32_t confirm_ms;
+    /* DIRECT_RELAY only (zero for the others). */
+    bool has_bypass;          /* iDatalink in standard hardwire mode on the BYPASS output */
+    uint16_t bypass_ms;       /* bypass on before the ignition: 0..OBDA_SM_BYPASS_MAX_MS */
+    uint16_t prime_ms;        /* IGN on before the starter (fuel pump, gauges): 0..OBDA_SM_PRIME_MAX_MS */
+    uint16_t crank_max_ms;    /* longest starter run: OBDA_SM_CRANK_MIN_MS..OBDA_SM_CRANK_MAX_MS */
+    uint16_t crank_rest_ms;   /* pause between attempts: OBDA_SM_REST_MIN_MS..OBDA_SM_REST_MAX_MS */
+    uint8_t crank_attempts;   /* starter runs within one ENGINE_START: 1..OBDA_SM_CRANK_ATTEMPTS_MAX */
+    bool has_brake_input;     /* required: pressing the brake at standstill hands the car over */
 } obda_sm_spec_t;
 
 /*
@@ -83,6 +108,9 @@ typedef struct {
  *   COMPUSTAR: 3 pulses (the module's default, option 1-11 gives 2 or 1); status output (-);
  *              automatic transmission only (supports_manual false).
  *   GENERIC_PULSE: 1 pulse, no status input, no manual mode: the installer sets the rest.
+ *   DIRECT_RELAY: no pulses (start/stop 1 for the checks), not toggling, status input = the
+ *              stage's tach comparator, manual (reservation) mode by firmware, bypass 2 s,
+ *              prime 2 s, crank at most 2 s, 2 attempts 10 s apart, brake input required.
  *   NONE: zeroed spec with kind NONE.
  * OBDA_ERR_INVALID_ARG for NULL or a kind outside the enum (out is zeroed then).
  */

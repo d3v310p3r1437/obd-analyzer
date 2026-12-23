@@ -55,7 +55,50 @@ menu "OBDA remote commands (P4-02)"
                 bool "Compustar / Firstech (automatic transmission only)"
             config OBDA_STARTMOD_GENERIC
                 bool "Other module with a (-) pulse start input"
+            config OBDA_STARTMOD_DIRECT_RELAY
+                bool "The device's own relay stage (T2 rev-B) + iDatalink bypass"
+                help
+                    IGN1, IGN2, ACC and starter relays on the board, the starter wired after IGN1,
+                    an iDatalink ADS-AL-CA (standard hardwire mode) as the immobilizer bypass. Needs
+                    the tach input (status GPIO) and the brake input. Key-type ignitions only;
+                    push-start cars keep a ready module. Not bench-tested.
         endchoice
+
+        config OBDA_RELAY_IGN1_GPIO
+            int "Relay stage: IGN1 coil driver GPIO"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            range -1 48
+            default -1
+        config OBDA_RELAY_IGN2_GPIO
+            int "Relay stage: IGN2 coil driver GPIO"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            range -1 48
+            default -1
+        config OBDA_RELAY_ACC_GPIO
+            int "Relay stage: ACC coil driver GPIO"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            range -1 48
+            default -1
+        config OBDA_RELAY_START_GPIO
+            int "Relay stage: starter coil driver GPIO"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            range -1 48
+            default -1
+        config OBDA_RELAY_BYPASS_GPIO
+            int "Relay stage: iDatalink GWR (-) output GPIO (-1 = no bypass fitted)"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            range -1 48
+            default -1
+        config OBDA_RELAY_START_SENSE_GPIO
+            int "Relay stage: starter contact readback GPIO (-1 = none)"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            range -1 48
+            default -1
+        config OBDA_WIRED_BRAKE_GPIO
+            int "GPIO of the brake switch input (takeover; required for the relay stage)"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            range -1 48
+            default -1
 
         config OBDA_STARTMOD_OUT_GPIO
             int "GPIO of the activation output (open drain to the module's input)"

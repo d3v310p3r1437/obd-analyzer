@@ -9,6 +9,7 @@ static const char *const k_kind_names[OBDA_SM_KIND_COUNT] = {
     [OBDA_SM_DIRECTED] = "DIRECTED",
     [OBDA_SM_COMPUSTAR] = "COMPUSTAR",
     [OBDA_SM_GENERIC_PULSE] = "GENERIC_PULSE",
+    [OBDA_SM_DIRECT_RELAY] = "DIRECT_RELAY",
 };
 
 const char *obda_sm_kind_name(obda_sm_kind_t kind)
@@ -75,6 +76,28 @@ obda_err_t obda_sm_spec_default(obda_sm_kind_t kind, obda_sm_spec_t *out)
             .confirm_ms = 30000u,
         };
         return OBDA_OK;
+    case OBDA_SM_DIRECT_RELAY:
+        *out = (obda_sm_spec_t){
+            .kind = OBDA_SM_DIRECT_RELAY,
+            .start_pulses = 1u,
+            .stop_pulses = 1u,
+            .pulse_ms = OBDA_SM_PULSE_MIN_MS,
+            .gap_ms = OBDA_SM_GAP_MIN_MS,
+            .output_active_low = false,
+            .same_input_toggles = false, /* stop = every relay off */
+            .supports_manual = true,     /* reservation kept by firmware (obda_mt_*) */
+            .has_status_input = true,    /* tach comparator of the stage */
+            .status_active_low = true,
+            .confirm_ms = 30000u,
+            .has_bypass = true,
+            .bypass_ms = 2000u,
+            .prime_ms = 2000u,
+            .crank_max_ms = 2000u,
+            .crank_rest_ms = 10000u,
+            .crank_attempts = 2u,
+            .has_brake_input = true,
+        };
+        return OBDA_OK;
     case OBDA_SM_KIND_COUNT:
     default:
         return OBDA_ERR_INVALID_ARG;
@@ -94,6 +117,15 @@ obda_err_t obda_sm_spec_check(const obda_sm_spec_t *spec)
               spec->pulse_ms <= OBDA_SM_PULSE_MAX_MS && spec->gap_ms >= OBDA_SM_GAP_MIN_MS &&
               spec->gap_ms <= OBDA_SM_GAP_MAX_MS && spec->confirm_ms >= OBDA_SM_CONFIRM_MIN_MS &&
               spec->confirm_ms <= OBDA_SM_CONFIRM_MAX_MS;
+    if (spec->kind == OBDA_SM_DIRECT_RELAY) {
+        ok = ok && !spec->same_input_toggles && spec->has_brake_input && spec->has_status_input &&
+             spec->bypass_ms <= OBDA_SM_BYPASS_MAX_MS && spec->prime_ms <= OBDA_SM_PRIME_MAX_MS &&
+             spec->crank_max_ms >= OBDA_SM_CRANK_MIN_MS && spec->crank_max_ms <= OBDA_SM_CRANK_MAX_MS &&
+             spec->crank_rest_ms >= OBDA_SM_REST_MIN_MS && spec->crank_rest_ms <= OBDA_SM_REST_MAX_MS &&
+             spec->crank_attempts >= 1u && spec->crank_attempts <= OBDA_SM_CRANK_ATTEMPTS_MAX;
+    } else {
+        ok = ok && !spec->has_bypass && spec->crank_attempts == 0u && spec->crank_max_ms == 0u;
+    }
     return ok ? OBDA_OK : OBDA_ERR_INVALID_ARG;
 }
 

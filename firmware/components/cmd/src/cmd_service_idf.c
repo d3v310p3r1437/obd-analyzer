@@ -16,6 +16,7 @@
 #include "obda_cmd_exec.h"
 #include "obda_startmod.h"
 #include "obda_startmod_exec.h"
+#include "obda_relay_start.h"
 #include "driver/gpio.h"
 #include "sdkconfig.h"
 
@@ -43,6 +44,8 @@
 #define STARTMOD_KIND OBDA_SM_COMPUSTAR
 #elif defined(CONFIG_OBDA_STARTMOD_GENERIC)
 #define STARTMOD_KIND OBDA_SM_GENERIC_PULSE
+#elif defined(CONFIG_OBDA_STARTMOD_DIRECT_RELAY)
+#define STARTMOD_KIND OBDA_SM_DIRECT_RELAY
 #else
 #define STARTMOD_KIND OBDA_SM_DIRECTED
 #endif
@@ -52,6 +55,31 @@
 #define STARTMOD_TRANS OBDA_IL_TRANS_MANUAL
 #else
 #define STARTMOD_TRANS OBDA_IL_TRANS_UNKNOWN
+#endif
+
+/* The device's own relay stage (T2 rev-B). Pins come with the PCB (P3-08); `unverified`. */
+#if defined(CONFIG_OBDA_STARTMOD_DIRECT_RELAY)
+#define RELAY_PIN_IGN1 CONFIG_OBDA_RELAY_IGN1_GPIO
+#define RELAY_PIN_IGN2 CONFIG_OBDA_RELAY_IGN2_GPIO
+#define RELAY_PIN_ACC CONFIG_OBDA_RELAY_ACC_GPIO
+#define RELAY_PIN_START CONFIG_OBDA_RELAY_START_GPIO
+#define RELAY_PIN_BYPASS CONFIG_OBDA_RELAY_BYPASS_GPIO
+#define RELAY_PIN_START_SENSE CONFIG_OBDA_RELAY_START_SENSE_GPIO
+#define RELAY_PIN_BRAKE CONFIG_OBDA_WIRED_BRAKE_GPIO
+#define RELAY_PIN_TACH CONFIG_OBDA_WIRED_STATUS_GPIO
+#define RELAY_ON                                                                                                       \
+    (RELAY_PIN_IGN1 >= 0 && RELAY_PIN_IGN2 >= 0 && RELAY_PIN_ACC >= 0 && RELAY_PIN_START >= 0 &&                     \
+     RELAY_PIN_BRAKE >= 0 && RELAY_PIN_TACH >= 0)
+#else
+#define RELAY_PIN_IGN1 (-1)
+#define RELAY_PIN_IGN2 (-1)
+#define RELAY_PIN_ACC (-1)
+#define RELAY_PIN_START (-1)
+#define RELAY_PIN_BYPASS (-1)
+#define RELAY_PIN_START_SENSE (-1)
+#define RELAY_PIN_BRAKE (-1)
+#define RELAY_PIN_TACH (-1)
+#define RELAY_ON 0
 #endif
 
 static const char *TAG = "obda_cmd";
@@ -110,6 +138,148 @@ static void vehicle(void *user, obda_il_vehicle_t *out)
 static obda_cmd_exec_t s_exec;
 static obda_pipe_executor_t s_exec_port;
 static obda_sm_router_t s_sm_router;
+static obda_relay_t s_relay;
+static bool s_relay_ready;
+
+static const int k_relay_pin[OBDA_RELAY_COUNT] = {
+    [OBDA_RELAY_IGN1] = RELAY_PIN_IGN1,   [OBDA_RELAY_IGN2] = RELAY_PIN_IGN2,     [OBDA_RELAY_ACC] = RELAY_PIN_ACC,
+    [OBDA_RELAY_START] = RELAY_PIN_START, [OBDA_RELAY_BYPASS] = RELAY_PIN_BYPASS,
+};
+
+/* Coils through the driver: high = on. BYPASS is the iDatalink's (-) input: low = on. */
+static obda_err_t relay_set(void *user, obda_relay_out_t out, bool on)
+{
+    (void)user;
+    if ((unsigned)out >= (unsigned)OBDA_RELAY_COUNT) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    int pin = k_relay_pin[out];
+    if (pin < 0) {
+        return out == OBDA_RELAY_BYPASS && !on ? OBDA_OK : OBDA_ERR_INVALID_ARG;
+    }
+    uint32_t level = out == OBDA_RELAY_BYPASS ? (on ? 0u : 1u) : (on ? 1u : 0u);
+    return gpio_set_level((gpio_num_t)pin, level) == ESP_OK ? OBDA_OK : OBDA_ERR_INVALID_ARG;
+}
+
+static obda_err_t relay_read_back(void *user, obda_relay_out_t out, bool *on)
+{
+    (void)user;
+    if (out != OBDA_RELAY_START || RELAY_PIN_START_SENSE < 0) {
+        return OBDA_ERR_NOT_IMPLEMENTED;
+    }
+    *on = gpio_get_level((gpio_num_t)RELAY_PIN_START_SENSE) == 0; /* contact closed pulls low, `unverified` */
+    return OBDA_OK;
+}
+
+/* The stage's tach comparator, read directly (fast, no bus): low = running. */
+static obda_tristate_t relay_engine(void *user)
+{
+    (void)user;
+    if (RELAY_PIN_TACH < 0) {
+        return OBDA_UNKNOWN;
+    }
+    return gpio_get_level((gpio_num_t)RELAY_PIN_TACH) == 0 ? OBDA_YES : OBDA_NO;
+}
+
+static bool relay_battery(void *user, uint32_t *mv)
+{
+    (void)user;
+    obda_il_vehicle_t v;
+    memset(&v, 0, sizeof v);
+    if (s_hooks.snapshot == NULL) {
+        return false;
+    }
+    s_hooks.snapshot(&v);
+    uint64_t now = esp_clk_rtc_time() / 1000u;
+    if (!v.battery_valid || v.battery_at_ms > now || now - v.battery_at_ms > 5000u) {
+        return false;
+    }
+    *mv = v.battery_mv;
+    return true;
+}
+
+static void sm_sleep_relay(void *user, uint32_t ms)
+{
+    (void)user;
+    vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
+static obda_err_t relay_setup(void)
+{
+    uint64_t mask = 0u;
+    for (int i = 0; i < (int)OBDA_RELAY_COUNT; i++) {
+        if (k_relay_pin[i] >= 0) {
+            mask |= 1ull << (k_relay_pin[i] & 63);
+            /* off before the pin turns into an output */
+            gpio_set_level((gpio_num_t)k_relay_pin[i], i == (int)OBDA_RELAY_BYPASS ? 1u : 0u);
+        }
+    }
+    const gpio_config_t out = {
+        .pin_bit_mask = mask,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    if (mask == 0u || gpio_config(&out) != ESP_OK) {
+        return OBDA_ERR_NOT_IMPLEMENTED;
+    }
+    uint64_t in_mask = 0u;
+    const int inputs[] = {RELAY_PIN_START_SENSE, RELAY_PIN_BRAKE, RELAY_PIN_TACH};
+    for (size_t i = 0; i < sizeof inputs / sizeof inputs[0]; i++) {
+        if (inputs[i] >= 0) {
+            in_mask |= 1ull << (inputs[i] & 63);
+        }
+    }
+    const gpio_config_t in = {
+        .pin_bit_mask = in_mask,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    if (in_mask != 0u && gpio_config(&in) != ESP_OK) {
+        return OBDA_ERR_NOT_IMPLEMENTED;
+    }
+    const obda_relay_port_t port = {NULL, relay_set, relay_read_back, sm_sleep_relay, relay_engine, relay_battery};
+    if (obda_relay_init(&s_relay, &port) != OBDA_OK) {
+        return OBDA_ERR_INVALID_ARG;
+    }
+    obda_relay_release(&s_relay);
+    s_relay_ready = true;
+    return OBDA_OK;
+}
+
+/* Once a second from the watchdog, under s_lock: stall release and brake takeover. */
+static void relay_watch(obda_il_rs_action_t action, uint64_t now)
+{
+    if (!s_relay_ready) {
+        return;
+    }
+    if (action == OBDA_IL_RS_ENDED_ENGINE_OFF || action == OBDA_IL_RS_START_FAILED) {
+        obda_relay_release(&s_relay);
+    }
+    if (!s_relay.latched) {
+        return;
+    }
+    if (obda_relay_tick(&s_relay, now)) {
+        ESP_LOGW(TAG, "relay stage: engine not running, outputs released");
+        return;
+    }
+    obda_tristate_t brake = gpio_get_level((gpio_num_t)RELAY_PIN_BRAKE) == 0 ? OBDA_YES : OBDA_NO; /* `unverified` */
+    obda_tristate_t still = OBDA_UNKNOWN;
+    if (brake == OBDA_YES && s_hooks.snapshot != NULL) {
+        obda_il_vehicle_t v;
+        memset(&v, 0, sizeof v);
+        s_hooks.snapshot(&v);
+        still = obda_il_speed_state(&v, &s_config, esp_clk_rtc_time() / 1000u) == OBDA_IL_SPEED_STATE_STILL
+                    ? OBDA_YES
+                    : OBDA_UNKNOWN;
+    }
+    if (obda_relay_on_brake(&s_relay, brake, still)) {
+        ESP_LOGI(TAG, "relay stage: brake at standstill, outputs released (takeover)");
+    }
+}
 static obda_pipe_executor_t s_sm_port; /* execute NULL = no module */
 
 static obda_err_t sm_set_level(void *user, bool high)
@@ -176,6 +346,16 @@ static void execute(void *user, const obda_pipe_exec_request_t *req, obda_pipe_e
     (void)user;
     if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_NONE && s_hooks.report != NULL) {
         s_hooks.report(req, out); /* STATUS / LOCATE: no bus */
+        return;
+    }
+    if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_RELAY_SEQ) {
+        if (!RELAY_ON || !s_relay_ready) {
+            out->status = OBDA_SMS_STATUS_UNSUPPORTED;
+            return;
+        }
+        obda_relay_run_t rr = obda_relay_run(&s_relay, req->plan);
+        out->status = obda_relay_run_status(rr);
+        ESP_LOGI(TAG, "relay plan %s: %s", req->cmd != NULL ? req->cmd->name : "?", obda_relay_run_name(rr));
         return;
     }
     if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_MODULE_PULSES) {
@@ -276,6 +456,9 @@ static void watchdog_task(void *arg)
         } else if (action == OBDA_IL_RS_START_FAILED) {
             ESP_LOGW(TAG, "remote start not confirmed running: session closed, no retry");
         }
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        relay_watch(action, mono_ms(NULL));
+        xSemaphoreGive(s_lock);
     }
 }
 
@@ -316,7 +499,20 @@ obda_err_t obda_cmd_service_start(void)
         }
         obda_cmd_exec_port(&s_exec, &s_exec_port);
     }
-    if (STARTMOD_ON && startmod_setup() != OBDA_OK) {
+    if (STARTMOD_KIND == OBDA_SM_DIRECT_RELAY) {
+        obda_sm_spec_t spec;
+        if (RELAY_ON && obda_sm_spec_default(OBDA_SM_DIRECT_RELAY, &spec) == OBDA_OK) {
+            spec.has_bypass = RELAY_PIN_BYPASS >= 0;
+            if (relay_setup() == OBDA_OK && obda_sm_spec_check(&spec) == OBDA_OK) {
+                s_config.start_module = spec;
+                s_config.remote_start_module_present = true;
+                ESP_LOGI(TAG, "relay start stage, bypass %s", spec.has_bypass ? "on" : "none");
+            }
+        }
+        if (!s_relay_ready) {
+            ESP_LOGW(TAG, "relay start stage not set up: engine commands UNSUPPORTED");
+        }
+    } else if (STARTMOD_ON && startmod_setup() != OBDA_OK) {
         ESP_LOGW(TAG, "remote-start module not set up: engine commands UNSUPPORTED");
     }
     pc.executor = (obda_pipe_executor_t){NULL, execute};
