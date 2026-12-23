@@ -64,3 +64,22 @@ CREATE TABLE IF NOT EXISTS device_alert_state (
   PRIMARY KEY (device_id, binding_id)
 );
 `;
+
+const TIMESCALE_EXTENSION_LINE = "CREATE EXTENSION IF NOT EXISTS timescaledb;\n";
+const HYPERTABLE_LINE =
+  "SELECT create_hypertable('device_telemetry', 'ts', chunk_time_interval => INTERVAL '1 day', if_not_exists => TRUE);\n";
+
+function withoutTimescale(sql: string): string {
+  if (!sql.includes(TIMESCALE_EXTENSION_LINE) || !sql.includes(HYPERTABLE_LINE)) {
+    throw new Error("001_telemetry_timescale changed: update the plain PostgreSQL variant");
+  }
+  return sql.replace(TIMESCALE_EXTENSION_LINE, "").replace(HYPERTABLE_LINE, "");
+}
+
+/**
+ * The same schema on a PostgreSQL without TimescaleDB (Supabase on Postgres 17 no longer offers it; see
+ * docs/deploy/pilot-free-cloud.md): `device_telemetry` is a plain table with the same columns, keys and
+ * indexes. No query uses a TimescaleDB function, and retention is the job's DELETE either way. The migration
+ * runner picks this text only when `timescaledb` is not in `pg_available_extensions`.
+ */
+export const TELEMETRY_PLAIN_SQL = withoutTimescale(TELEMETRY_TIMESCALE_SQL);

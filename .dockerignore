@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+.git
+.turbo
+**/dist
+**/dist-web
+apps/mobile
+firmware
+tools
+docs
+**/.env
+**/.env.*

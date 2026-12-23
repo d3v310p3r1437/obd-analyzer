@@ -1,0 +1,25 @@
+name: Pilot keep-alive
+
+# Pings the free-cloud pilot API so Render's free instance does not sleep (15 minutes idle) and its jobs keep
+# Supabase's free project active (paused after 7 idle days). Does nothing until the repository variable
+# PILOT_API_URL is set (docs/deploy/pilot-free-cloud.md). GitHub may delay scheduled runs.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: ${{ vars.PILOT_API_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the API (401 without a token is the expected answer)
+        env:
+          PILOT_API_URL: ${{ vars.PILOT_API_URL }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 120 "${PILOT_API_URL%/}/v1/me" || echo 000)
+          echo "status=$status"
+          test "$status" = "401"

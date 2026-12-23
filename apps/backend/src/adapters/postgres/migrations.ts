@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8Encode } from "@obda/core";
 import { z } from "zod";
 import type { SqlTransactionalClient } from "../../ports/sql.js";
-import { TELEMETRY_TIMESCALE_SQL } from "../../telemetry/timescale.js";
+import { TELEMETRY_PLAIN_SQL, TELEMETRY_TIMESCALE_SQL } from "../../telemetry/timescale.js";
 import { ACCESS_SQL } from "./access.js";
 import { KID_SYNC_SQL } from "./kid-sync.js";
 import { ORGS_SQL } from "./orgs.js";
@@ -223,11 +223,20 @@ export interface Migration {
   /** File name without `.sql` under apps/backend/sql/. Applied in this order, each exactly once. */
   id: string;
   sql: string;
+  /**
+   * The same schema for a database that does not offer `extension` (`pg_available_extensions`). Applied in
+   * place of `sql` there; a database migrated with either text is accepted afterwards.
+   */
+  withoutExtension?: { extension: string; sql: string };
 }
 
 /** Every migration, in order. Never edit one that may have run somewhere: add a new one instead. */
 export const MIGRATIONS: readonly Migration[] = [
-  { id: "001_telemetry_timescale", sql: TELEMETRY_TIMESCALE_SQL },
+  {
+    id: "001_telemetry_timescale",
+    sql: TELEMETRY_TIMESCALE_SQL,
+    withoutExtension: { extension: "timescaledb", sql: TELEMETRY_PLAIN_SQL },
+  },
   { id: "002_devices", sql: DEVICES_SQL },
   { id: "003_commands", sql: COMMANDS_SQL },
   { id: "004_core_stores", sql: CORE_STORES_SQL },
@@ -250,6 +259,8 @@ export function migrationChecksum(sql: string): string {
 export interface MigrationResult {
   applied: string[];
   alreadyApplied: string[];
+  /** Ids of `applied` that used their `withoutExtension` text (the extension was not available). */
+  withoutExtension: string[];
 }
 
 /**
@@ -271,17 +282,33 @@ export async function migrate(
     );
     const { rows } = await tx.query("SELECT id, checksum FROM obda_schema_migrations");
     const done = new Map(rows.map((r) => appliedRow.parse(r)).map((r) => [r.id, r.checksum] as const));
-    const result: MigrationResult = { applied: [], alreadyApplied: [] };
+    const result: MigrationResult = { applied: [], alreadyApplied: [], withoutExtension: [] };
     for (const m of migrations) {
-      const checksum = migrationChecksum(m.sql);
+      const accepted = [m.sql, ...(m.withoutExtension ? [m.withoutExtension.sql] : [])].map(
+        migrationChecksum,
+      );
       const previous = done.get(m.id);
       if (previous !== undefined) {
-        if (previous !== checksum) throw new Error(`migration ${m.id} was applied with different text`);
+        if (!accepted.includes(previous))
+          throw new Error(`migration ${m.id} was applied with different text`);
         result.alreadyApplied.push(m.id);
         continue;
       }
-      await tx.query(m.sql);
-      await tx.query("INSERT INTO obda_schema_migrations (id, checksum) VALUES ($1, $2)", [m.id, checksum]);
+      let sql = m.sql;
+      if (m.withoutExtension) {
+        const available = await tx.query("SELECT 1 FROM pg_available_extensions WHERE name = $1", [
+          m.withoutExtension.extension,
+        ]);
+        if (available.rows.length === 0) {
+          sql = m.withoutExtension.sql;
+          result.withoutExtension.push(m.id);
+        }
+      }
+      await tx.query(sql);
+      await tx.query("INSERT INTO obda_schema_migrations (id, checksum) VALUES ($1, $2)", [
+        m.id,
+        migrationChecksum(sql),
+      ]);
       result.applied.push(m.id);
     }
     return result;

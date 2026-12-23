@@ -8,6 +8,7 @@ import {
   sendError,
   toErrorResponse,
 } from "../http/http-core.js";
+import { type CorsRequestLike, type CorsResponseLike, corsMiddleware } from "../http/cors.js";
 import { AppModule } from "./app.module.js";
 
 /**
@@ -21,6 +22,9 @@ export async function createHttpApp(services: AppServices): Promise<NestExpressA
   });
   // Helmet-equivalent headers (nosniff, no-referrer, CSP, ...) and no X-Powered-By, on every response.
   app.useSecurityHeaders();
+  // CORS_ALLOWED_ORIGINS (default none): before routing, so a preflight never reaches the auth guard.
+  const cors = corsMiddleware(services.config.corsAllowedOrigins);
+  app.use((req: CorsRequestLike, res: CorsResponseLike, next: () => void) => cors(req, res, next));
   app.use((_req: HttpRequestLike, res: HttpResponseLike, next: () => void) => {
     // Responses carry personal data and tokens: never cache them.
     res.setHeader("Cache-Control", "no-store");

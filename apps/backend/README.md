@@ -118,6 +118,8 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `SERVER_SECRET` | dev-д санамсаргүй | ≥32 байт; бүх HMAC түлхүүр HKDF-ээр үүнээс гарна. Production-д заавал |
 | `SMS_PROVIDER` | `console` (тест: `outbox`) | Зөвхөн dev илгээгч байгаа; production-д татгалзана. `HOST` loopback биш бол (`0.0.0.0` г.м.) татгалзана |
 | `ALLOW_DEV_SMS` | `0` | `1` бол dev илгээгчийг loopback биш `HOST` дээр зөвшөөрнө (зөвхөн хаалттай тест сүлжээнд). Production-д нөлөөгүй |
+| `PILOT_MODE` | `0` | `1`: үнэгүй cloud pilot (`docs/deploy/pilot-free-cloud.md`). `NODE_ENV=development` дээр хамгаалалттай: `SERVER_SECRET`, `DATA_STORE`/`DEVICE_STORE=postgres`, `sslmode=verify-full`, `SMS_PROVIDER=console` заавал; `COMMAND_SIGNER`, `SMS_KEY_VAULT`, `KID_SYNC`, `MQTT_BRIDGE` унтраастай байх ёстой |
+| `CORS_ALLOWED_ORIGINS` | — | Вэб/PWA өөр origin-оос дуудах үед: таслалаар тусгаарласан яг origin (`https://app.example.mn`). Хоосон бол CORS header огт байхгүй. Credentials зөвшөөрөхгүй (bearer token) |
 | `DATA_STORE` | `memory` | Хэрэглэгч, OTP, session/token, машин/тайлан/тэмдэглэл, хуваалцах холбоос: `memory` эсвэл `postgres` (`sql/004_core_stores.sql`). Production-д `memory`-г татгалзана. Rate limiter аль ч үед процесс дотор (memory) |
 | `OTP_TTL_SECONDS` | `300` | *эзэмшигчийн шийдвэр* |
 | `OTP_MAX_ATTEMPTS` | `5` | *эзэмшигчийн шийдвэр* |
@@ -134,7 +136,7 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `ALERT_NOTIFIER` | `log` | Зөвхөн alert id/төрөл/ноцтой байдлыг логлоно; push/SMS — *эзэмшигчийн шийдвэр* |
 | `TELEMETRY_RETENTION_DAYS` | `90` | Телеметр, сэрэмжлүүлэг хадгалах хугацаа (SECURITY §6) |
 | `TELEMETRY_MAX_MESSAGES_PER_DEVICE_PER_MINUTE` | `60` | Төхөөрөмж тутмын ingest хязгаар |
-| `DEVICE_STORE` | `memory` | Төхөөрөмж, телеметр, сэрэмжлүүлэг, командын хадгалалт: `memory` эсвэл `postgres` (PostgreSQL + TimescaleDB). `postgres` бол `DATA_STORE=postgres` заавал (`devices.user_id` → `users`). Production-д `memory`-г татгалзана |
+| `DEVICE_STORE` | `memory` | Төхөөрөмж, телеметр, сэрэмжлүүлэг, командын хадгалалт: `memory` эсвэл `postgres` (PostgreSQL + TimescaleDB; TimescaleDB байхгүй бол `001`-ийг энгийн хүснэгтээр үүсгэнэ). `postgres` бол `DATA_STORE=postgres` заавал (`devices.user_id` → `users`). Production-д `memory`-г татгалзана |
 | `DATABASE_URL` | — | `DATA_STORE` эсвэл `DEVICE_STORE` нь `postgres` үед заавал, `postgres://…`; хоёулаа нэг pool-оор. Нууц: логлохгүй. Production-д loopback биш бол `sslmode=verify-full` |
 | `DATABASE_POOL_MAX` | `10` | Холболтын pool |
 | `DB_MIGRATE_ON_START` | `1` (production: `0`) | Эхлэхдээ `sql/`-ийн migration-уудыг ажиллуулах. Production-д `pnpm --filter @obda/backend db:migrate` |

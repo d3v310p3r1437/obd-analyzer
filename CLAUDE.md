@@ -52,6 +52,7 @@ pnpm --filter @obda/cli obda vin                       # CLI (зөвхөн ун�
 NODE_ENV=development pnpm --filter @obda/backend start  # backend API v1 (dev: in-memory, SMS код консолд), http://127.0.0.1:3000
 DATABASE_URL=postgres://... pnpm --filter @obda/backend db:migrate  # backend: TimescaleDB migration (apps/backend/sql/)
 OBDSIM_PORT=35000 OBDSIM_KLINE_PORT=35001 OBDSIM_WS_PORT=35080 OBDSIM_ENGINE_OFF_WS_PORT=35082 pnpm -w test   # obdsim ажиллаж байхад end-to-end тест (CI-ийн ci.yml-ийг харна уу)
+docker build -f deploy/backend/Dockerfile -t obda-backend .   # backend image (pilot: docs/deploy/pilot-free-cloud.md)
 ```
 Шинэ командыг нэмсэн бол энэ хэсгийг шинэчил.
 

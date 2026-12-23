@@ -19,6 +19,7 @@ async function main(): Promise<void> {
     const result = await migrate(pg.db);
     jsonLogger.info("database migrations", {
       applied: result.applied.join(",") || "none",
+      withoutExtension: result.withoutExtension.join(",") || "none",
       alreadyApplied: result.alreadyApplied.length,
     });
   } finally {

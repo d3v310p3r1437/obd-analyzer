@@ -27,6 +27,11 @@ async function main(): Promise<void> {
   if (config.serverSecretEphemeral) {
     logger.warn("SERVER_SECRET not set: using a random one (development only; sessions end on restart)");
   }
+  if (config.pilot) {
+    logger.warn(
+      "PILOT_MODE: free-cloud pilot; sign-in codes are printed to this host's logs (never production)",
+    );
+  }
   const kb = await loadKnowledgeBase(config.ai.kbDataDir ?? undefined);
 
   let postgres: PostgresHandle | null = null;
@@ -37,7 +42,10 @@ async function main(): Promise<void> {
     );
     if (config.database.migrateOnStart) {
       const result = await migrate(postgres.db);
-      logger.info("database migrations", { applied: result.applied.join(",") || "none" });
+      logger.info("database migrations", {
+        applied: result.applied.join(",") || "none",
+        withoutExtension: result.withoutExtension.join(",") || "none",
+      });
     }
   }
   const transport = config.mqtt.mode === "mqtt" ? await createMqttTransport(config.mqtt, logger) : null;
@@ -100,6 +108,8 @@ async function main(): Promise<void> {
     host: config.host,
     port: config.port,
     env: config.env,
+    pilot: config.pilot,
+    corsOrigins: config.corsAllowedOrigins.length,
     sms: services.sms.name,
     dataStore: config.dataStore,
     deviceStore: config.deviceStore,

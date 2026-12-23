@@ -236,6 +236,67 @@ describe("configuration", () => {
     expect(has({ ...dev, MQTT_CLIENT_ID: "bad id!" }, "MQTT_CLIENT_ID")).toBe(true);
   });
 
+  it("CORS is off by default and takes only exact secure origins", () => {
+    const has = (env: Record<string, string>) =>
+      problems(env).some((p) => p.startsWith("CORS_ALLOWED_ORIGINS"));
+    expect(loadConfig({ NODE_ENV: "development" }).corsAllowedOrigins).toEqual([]);
+    expect(
+      loadConfig({
+        NODE_ENV: "development",
+        CORS_ALLOWED_ORIGINS: "https://obda-pilot.vercel.app, https://app.example.mn,https://app.example.mn",
+      }).corsAllowedOrigins,
+    ).toEqual(["https://obda-pilot.vercel.app", "https://app.example.mn"]);
+    for (const bad of [
+      "*",
+      "https://app.example.mn/",
+      "https://app.example.mn/path",
+      "http://app.example.mn",
+      "https://*.vercel.app",
+      "app.example.mn",
+    ]) {
+      expect(has({ NODE_ENV: "development", CORS_ALLOWED_ORIGINS: bad })).toBe(true);
+    }
+    expect(has({ NODE_ENV: "development", CORS_ALLOWED_ORIGINS: "http://localhost:8081" })).toBe(false);
+    expect(has({ ...PROD, CORS_ALLOWED_ORIGINS: "http://localhost:8081" })).toBe(true);
+  });
+
+  it("PILOT_MODE: a development server with safety rails", () => {
+    const pilot = {
+      NODE_ENV: "development",
+      PILOT_MODE: "1",
+      HOST: "0.0.0.0",
+      ALLOW_DEV_SMS: "1",
+      SMS_PROVIDER: "console",
+      SERVER_SECRET: TEST_SECRET,
+      DATA_STORE: "postgres",
+      DEVICE_STORE: "postgres",
+      DATABASE_URL:
+        "postgres://u:pw@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=/etc/secrets/supabase-ca.crt",
+    };
+    const ok = loadConfig(pilot);
+    expect(ok.pilot).toBe(true);
+    expect(ok.commands.signer).toBe("none");
+    expect(ok.mqtt.mode).toBe("none");
+    expect(loadConfig({ NODE_ENV: "development" }).pilot).toBe(false);
+    const refused = (overrides: Record<string, string>, name: string) =>
+      problems({ ...pilot, ...overrides }).some((p) => p.startsWith(name));
+    expect(refused({ NODE_ENV: "production" }, "PILOT_MODE")).toBe(true);
+    expect(refused({ SERVER_SECRET: "" }, "PILOT_MODE")).toBe(true);
+    expect(refused({ DATA_STORE: "memory", DEVICE_STORE: "memory" }, "PILOT_MODE")).toBe(true);
+    expect(refused({ SMS_PROVIDER: "outbox" }, "PILOT_MODE")).toBe(true);
+    expect(refused({ COMMAND_SIGNER: "local-dev", COMMAND_SIGNER_KEY_FILE: "/k.pem" }, "PILOT_MODE")).toBe(
+      true,
+    );
+    expect(refused({ SMS_KEY_VAULT: "local-dev", SMS_KEY_DEV_FILE: "/k.json" }, "PILOT_MODE")).toBe(true);
+    expect(refused({ MQTT_BRIDGE: "mqtt", MQTT_URL: "mqtt://127.0.0.1:1883" }, "PILOT_MODE")).toBe(true);
+    // Verified TLS to a remote database, as in production.
+    const noVerify = pilot.DATABASE_URL.replace("verify-full", "require");
+    expect(refused({ DATABASE_URL: noVerify }, "DATABASE_URL")).toBe(true);
+    expect(problems({ ...pilot, PILOT_MODE: "0", DATABASE_URL: noVerify })).toEqual([]);
+    // The dev sender still needs ALLOW_DEV_SMS on a public HOST.
+    expect(refused({ ALLOW_DEV_SMS: "0" }, "SMS_PROVIDER")).toBe(true);
+  });
+
   it("the composition root refuses DATA_STORE=postgres without PostgreSQL data stores", () => {
     const config = { ...testConfig(), dataStore: "postgres" as const };
     expect(() => createServices(config, { sms: new OutboxSmsSender() })).toThrow(/DATA_STORE=postgres/);
