@@ -29,7 +29,7 @@ describe("validateProfiles", () => {
 
   it("signals and action steps must reference existing ECUs", () => {
     expect(issues(profile({ signals: [signal({ ecu: "abs" })] }))).toEqual(["test-prius:unknown_ecu"]);
-    const step = { ecu: "abs", request: "2F900003", verified: false, evidence: [] };
+    const step = { ecu: "abs", request: "2F900000", verified: false, evidence: [] };
     expect(issues(profile({ actions: { LOCK: lockAction({ verified: false, steps: [step] }) } }))).toEqual([
       "test-prius:unknown_ecu",
     ]);
@@ -75,7 +75,7 @@ describe("validateProfiles", () => {
       verified: true,
       evidence: [TRACE],
     });
-    for (const request of ["1003", "2F900003", "3001FF", "3101FF00", "3B0101"]) {
+    for (const request of ["1003", "2F900000", "3001FF", "31010203", "3B0101"]) {
       expect(issues(profile({ actions: { LOCK: lockAction({ steps: [step(request)] }) } }))).toEqual([]);
     }
     for (const request of [
@@ -87,9 +87,32 @@ describe("validateProfiles", () => {
       "3D140000",
       "2EF19001",
       "22F190",
+      "3101FF00",
+      "3101FF01",
     ]) {
       expect(issues(profile({ actions: { LOCK: lockAction({ steps: [step(request)] }) } }))).toEqual([
         "test-prius:step_service",
+      ]);
+    }
+  });
+
+  it("a 0x2F takeover must be handed back later in the same action (returnControlToECU)", () => {
+    const step = (request: string, ecu = "body") => ({
+      ecu,
+      request,
+      expect: "6F9000",
+      verified: true,
+      evidence: [TRACE],
+    });
+    const ok = [step("2F900003"), step("2F900000")];
+    expect(issues(profile({ actions: { LOCK: lockAction({ steps: ok }) } }))).toEqual([]);
+    for (const steps of [
+      [step("2F900003")],
+      [step("2F900000"), step("2F900003")], // handed back before, not after
+      [step("2F900003"), step("2F900100")], // another DID
+    ]) {
+      expect(issues(profile({ actions: { LOCK: lockAction({ steps }) } }))).toEqual([
+        "test-prius:io_control_not_returned",
       ]);
     }
   });
@@ -104,11 +127,11 @@ describe("validateProfiles", () => {
   });
 
   it("verified steps (or steps of a verified action) need expect", () => {
-    const step = { ecu: "body", request: "2F900003", verified: true, evidence: [TRACE] };
+    const step = { ecu: "body", request: "2F900000", verified: true, evidence: [TRACE] };
     expect(issues(profile({ actions: { LOCK: lockAction({ steps: [step] }) } }))).toEqual([
       "test-prius:missing_expect",
     ]);
-    const draft = { ecu: "body", request: "2F900003", verified: false, evidence: [] };
+    const draft = { ecu: "body", request: "2F900000", verified: false, evidence: [] };
     expect(issues(profile({ actions: { LOCK: lockAction({ verified: false, steps: [draft] }) } }))).toEqual(
       [],
     );

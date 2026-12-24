@@ -377,10 +377,10 @@ static void test_multi_frame_request_and_response_29bit(void)
     B.ecu_bs = 2u;
     B.ecu_stmin = 5u;
     /* 23-byte request (FF + 3 CF, a second flow control after 2), 18-byte answer */
-    answer(rule("3101FF00112233445566778899AABBCCDDEEFF00112233"), 10u, "7101FF00000102030405060708090A0B0C0D");
+    answer(rule("31010A01112233445566778899AABBCCDDEEFF00112233"), 10u, "71010A01000102030405060708090A0B0C0D");
     obda_cmd_plan_t p;
     plan_init(&p);
-    plan_step(&p, 0x18DA40F1u, 0x18DAF140u, true, "3101FF00112233445566778899AABBCCDDEEFF00112233", "7101FF00", 0u);
+    plan_step(&p, 0x18DA40F1u, 0x18DAF140u, true, "31010A01112233445566778899AABBCCDDEEFF00112233", "71010A01", 0u);
     obda_exec_report_t rep;
     TEST_ASSERT_EQUAL_INT(OBDA_EXEC_OK, obda_cmd_exec_run(&EX, &p, &rep));
     TEST_ASSERT_EQUAL_UINT(1u, B.n_reqs);
@@ -610,6 +610,138 @@ static void test_session_cleanup_after_failure(void)
     TEST_ASSERT_EQUAL_UINT(2u, B.n_reqs);
 }
 
+/* An output a 0x2F step took over is handed back (the plan's own returnControlToECU) after a
+ * failure, and after a stop between steps; review 2026-12-24 (F). */
+static void test_io_control_given_back_after_failure(void)
+{
+    setup();
+    answer(rule("1003"), 10u, "500300320190");
+    answer(rule("2F0101030001"), 10u, "7F2F22");
+    answer(rule("2F010100"), 10u, "6F010100");
+    obda_cmd_plan_t p;
+    plan_init(&p);
+    plan_step(&p, 0x750u, 0x758u, false, "1003", "5003", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "2F0101030001", "6F010103", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "2F010100", "6F0101", 0u);
+    obda_exec_report_t rep;
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_NEGATIVE, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_TRUE(rep.cleanup);
+    TEST_ASSERT_EQUAL_UINT(3u, B.n_reqs);
+    TEST_ASSERT_EQUAL_UINT(4u, B.last_req_len);
+    TEST_ASSERT_EQUAL_HEX8(0x2F, B.last_req[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, B.last_req[3]);
+    /* another DID's give-back is not sent for this one */
+    setup();
+    answer(rule("2F0101030001"), 10u, "7F2F22");
+    plan_init(&p);
+    plan_step(&p, 0x750u, 0x758u, false, "2F0101030001", "6F010103", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "2F020200", "6F0202", 0u);
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_NEGATIVE, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_FALSE(rep.cleanup);
+    TEST_ASSERT_EQUAL_UINT(1u, B.n_reqs);
+}
+
+static int g_guard_calls;
+static int g_guard_stop_at; /* call number that says stop (1-based); 0 = never */
+static obda_cmd_id_t g_guard_cmd;
+
+static bool guard(void *user, const obda_cmd_plan_t *plan)
+{
+    (void)user;
+    g_guard_cmd = plan->cmd;
+    g_guard_calls++;
+    return g_guard_stop_at == 0 || g_guard_calls < g_guard_stop_at;
+}
+
+/* Finding C: the vehicle is re-checked before every step after the first; a stop gives back
+ * what the run took over and sends nothing else. */
+static void test_guard_between_steps(void)
+{
+    setup();
+    EX.may_continue = guard;
+    g_guard_calls = 0;
+    g_guard_stop_at = 0;
+    answer(rule("2F0101030001"), 10u, "6F01010300");
+    answer(rule("2F010100"), 10u, "6F010100");
+    obda_cmd_plan_t p;
+    plan_init(&p);
+    plan_step(&p, 0x750u, 0x758u, false, "2F0101030001", "6F010103", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "2F010100", "6F0101", 0u);
+    obda_exec_report_t rep;
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_OK, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_EQUAL_INT(1, g_guard_calls); /* not before the first step: the gate just ran */
+    TEST_ASSERT_EQUAL_INT(OBDA_CMD_LOCK, g_guard_cmd);
+
+    /* stop before step 1: the takeover of step 0 is still handed back */
+    setup();
+    EX.may_continue = guard;
+    g_guard_calls = 0;
+    g_guard_stop_at = 1;
+    answer(rule("2F0101030001"), 10u, "6F01010300");
+    answer(rule("2F010100"), 10u, "6F010100");
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_ABORTED, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_EQUAL_UINT(1u, rep.failed_step);
+    TEST_ASSERT_EQUAL_UINT(1u, rep.steps_done);
+    TEST_ASSERT_TRUE(rep.cleanup);
+    TEST_ASSERT_EQUAL_UINT(2u, B.n_reqs);
+    TEST_ASSERT_EQUAL_HEX8(0x00, B.last_req[3]);
+    TEST_ASSERT_EQUAL_STRING("ABORTED", obda_exec_status_name(OBDA_EXEC_ABORTED));
+
+    /* stop with nothing taken over: nothing else is sent */
+    setup();
+    EX.may_continue = guard;
+    g_guard_calls = 0;
+    g_guard_stop_at = 1;
+    answer(rule("1003"), 10u, "500300320190");
+    plan_init(&p);
+    plan_step(&p, 0x750u, 0x758u, false, "1003", "5003", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "3B0101", "7B01", 0u);
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_ABORTED, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_FALSE(rep.cleanup);
+    TEST_ASSERT_EQUAL_UINT(1u, B.n_reqs);
+}
+
+/* Owner decision 2026-12-24: a body-command plan stops after OBDA_EXEC_BODY_PLAN_MAX_MS. */
+static void test_body_plan_time_limit(void)
+{
+    setup();
+    answer(rule("3B0101"), 10u, "7B01");
+    answer(rule("3B0102"), 10u, "7B01");
+    answer(rule("3B0103"), 10u, "7B01");
+    obda_cmd_plan_t p;
+    plan_init(&p); /* LOCK */
+    plan_step(&p, 0x750u, 0x758u, false, "3B0101", "7B01", 5000u);
+    plan_step(&p, 0x750u, 0x758u, false, "3B0102", "7B01", 5000u);
+    plan_step(&p, 0x750u, 0x758u, false, "3B0103", "7B01", 0u);
+    obda_exec_report_t rep;
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_TIME_LIMIT, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_EQUAL_UINT(2u, rep.failed_step);
+    TEST_ASSERT_EQUAL_UINT(2u, B.n_reqs);
+    TEST_ASSERT_EQUAL_STRING("TIME_LIMIT", obda_exec_status_name(OBDA_EXEC_TIME_LIMIT));
+    /* the same steps for an engine command are not body-limited */
+    setup();
+    answer(rule("3B0101"), 10u, "7B01");
+    answer(rule("3B0102"), 10u, "7B01");
+    answer(rule("3B0103"), 10u, "7B01");
+    p.cmd = OBDA_CMD_ENGINE_START;
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_OK, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_EQUAL_UINT(3u, B.n_reqs);
+    /* response-pending waits count: they are cut at the limit */
+    setup();
+    CFG.p2_star_ms = 6000u;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_cmd_exec_init(&EX, &BUS, &CFG));
+    rule_t *slow = rule("3B0101");
+    answer(slow, 10u, "7F3B78");
+    answer(slow, 5000u, "7F3B78");
+    answer(slow, 9500u, "7F3B78");
+    answer(slow, 14000u, "7B01");
+    plan_init(&p);
+    plan_step(&p, 0x750u, 0x758u, false, "3B0101", "7B01", 0u);
+    uint32_t t0 = B.now;
+    TEST_ASSERT_EQUAL_INT(OBDA_EXEC_TIME_LIMIT, obda_cmd_exec_run(&EX, &p, &rep));
+    TEST_ASSERT_TRUE(B.now - t0 <= OBDA_EXEC_BODY_PLAN_MAX_MS + 50u);
+}
+
 static void test_suppress_positive_response(void)
 {
     setup();
@@ -683,7 +815,7 @@ static void test_isotp_flow_control_overflow_and_long_answer(void)
     B.ecu_fc_overflow = true;
     obda_cmd_plan_t p;
     plan_init(&p);
-    plan_step(&p, 0x750u, 0x758u, false, "3101FF0011223344556677", "7101", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "31010A0111223344556677", "7101", 0u);
     obda_exec_report_t rep;
     TEST_ASSERT_EQUAL_INT(OBDA_EXEC_TRANSPORT, obda_cmd_exec_run(&EX, &p, &rep));
     TEST_ASSERT_EQUAL_INT(OBDA_ISOTP_FC_OVERFLOW, rep.transport);
@@ -698,9 +830,9 @@ static void test_isotp_flow_control_overflow_and_long_answer(void)
         big[i] = '0';
     }
     big[600] = '\0';
-    answer(rule("3101FF00"), 10u, big);
+    answer(rule("31010A01"), 10u, big);
     plan_init(&p);
-    plan_step(&p, 0x750u, 0x758u, false, "3101FF00", "71", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "31010A01", "71", 0u);
     TEST_ASSERT_EQUAL_INT(OBDA_EXEC_TRANSPORT, obda_cmd_exec_run(&EX, &p, &rep));
     TEST_ASSERT_EQUAL_INT(OBDA_ISOTP_TOO_LONG, rep.transport);
     TEST_ASSERT_EQUAL_HEX8(0x32, B.got_fc[0]);
@@ -715,7 +847,7 @@ static void test_isotp_bad_sequence(void)
     enqueue(B.now + 6u, 0x758u, false, cf_bad, 8u);
     obda_cmd_plan_t p;
     plan_init(&p);
-    plan_step(&p, 0x750u, 0x758u, false, "3101FF00", "7101", 0u);
+    plan_step(&p, 0x750u, 0x758u, false, "31010A01", "7101", 0u);
     obda_exec_report_t rep;
     TEST_ASSERT_EQUAL_INT(OBDA_EXEC_TRANSPORT, obda_cmd_exec_run(&EX, &p, &rep));
     TEST_ASSERT_EQUAL_INT(OBDA_ISOTP_SEQUENCE, rep.transport);
@@ -821,6 +953,9 @@ int main(void)
     RUN_TEST(test_bus_busy_and_errors);
     RUN_TEST(test_isotp_flow_control_overflow_and_long_answer);
     RUN_TEST(test_isotp_bad_sequence);
+    RUN_TEST(test_io_control_given_back_after_failure);
+    RUN_TEST(test_guard_between_steps);
+    RUN_TEST(test_body_plan_time_limit);
     RUN_TEST(test_pipeline_port);
     RUN_TEST(test_init_validation);
     return UNITY_END();

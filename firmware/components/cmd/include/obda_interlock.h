@@ -57,6 +57,15 @@ extern "C" {
 #define OBDA_IL_GNSS_STILL_CAP_KMH_X10 30u
 #define OBDA_IL_COOLDOWN_CAP_MS (60u * 60u * 1000u)
 
+/* After a stop attempt, the next stop (timer or remote, toggling module input) waits this long
+ * for the engine to read off, so a second pulse never restarts an engine that is running down. */
+#define OBDA_IL_STOP_RETRY_MS 10000u
+
+/* What the install can read to prove standstill (obda_il_vehicle_t.sources). */
+#define OBDA_IL_SRC_CAR_SPEED 0x01u /* the car's own speed (verified profile signal, CAN reads on) */
+#define OBDA_IL_SRC_GNSS 0x02u      /* a GNSS receiver reports (fix or not) */
+#define OBDA_IL_SRC_BRAKE 0x04u     /* a brake pedal switch input is wired */
+
 typedef enum {
     OBDA_IL_ALLOW = 0,
     OBDA_IL_INVALID_ARG,          /* NULL argument, bad config or request: run nothing */
@@ -94,6 +103,13 @@ typedef enum {
     OBDA_IL_HANDBRAKE_OFF,
     OBDA_IL_MT_NOT_RESERVED,      /* manual car: the driver did not leave it reserved (obda_mt_*) */
     OBDA_IL_ENGINE_NOT_RUNNING,   /* module stop pulse with the engine read off: it would start it */
+    /* ENGINE_START: once the engine runs (ignition on) nothing could confirm standstill, so neither
+     * the remote stop nor the 15 min auto-stop could ever run: no car speed source, and not both a
+     * GNSS receiver and a brake input (2026-12-24). */
+    OBDA_IL_STANDSTILL_UNPROVABLE,
+    OBDA_IL_BRAKE_UNKNOWN,        /* brake input wired (or required) but no fresh reading */
+    OBDA_IL_BRAKE_PRESSED,        /* someone is on the brake pedal (start, or during a sequence) */
+    OBDA_IL_RELAY_HW_LIMIT_MISSING, /* relay stage: the installer did not confirm the hardware runtime timer */
     OBDA_IL_REASON_COUNT
 } obda_il_reason_t;
 
@@ -154,6 +170,17 @@ typedef struct {
     obda_il_flag_t doors_closed; /* YES = every door closed */
     obda_il_flag_t hood_closed;  /* YES = hood closed; read only when the profile has CAP_HOOD */
     obda_il_flag_t handbrake_on; /* YES = parking brake on (wired input or verified signal) */
+    /* Brake pedal switch (wired input). YES = pressed now. */
+    obda_il_flag_t brake_pressed;
+    /* Latest press seen, latched between samples (an edge interrupt on the device), so a short
+     * press between two samples still counts. */
+    bool brake_press_seen;
+    uint64_t brake_press_ms;
+    /* Remote-start module status output (wired). YES = the module runs the engine. NO says only
+     * that the module does not (the key may). */
+    obda_il_flag_t module_running;
+    /* OBDA_IL_SRC_* the install can read at all, fresh or not (zero = none: ENGINE_START refused). */
+    uint8_t sources;
     /* Manual transmission: the reservation (obda_mt_*) is held at this moment. */
     bool mt_reserved;
     bool battery_valid;
@@ -187,6 +214,9 @@ typedef struct {
     obda_sm_spec_t start_module;
     /* Gearbox of the car, set at install. UNKNOWN refuses ENGINE_START. Default UNKNOWN. */
     obda_il_transmission_t transmission;
+    /* Manual gearbox: the install opted in to remote start (installer confirmation, an app warning
+     * the owner accepted, lawyer/insurer check: ANSI/CEA-885). Default false = MANUAL_UNSUPPORTED. */
+    bool manual_start_opt_in;
     uint32_t speed_max_age_ms;
     uint32_t state_max_age_ms;
     uint32_t battery_max_age_ms;
@@ -215,6 +245,21 @@ obda_err_t obda_il_config_check(const obda_il_config_t *cfg);
 obda_il_speed_state_t obda_il_speed_state(const obda_il_vehicle_t *vehicle, const obda_il_config_t *cfg,
                                           uint64_t now_ms);
 
+/*
+ * Standstill for a sequence or session this device started itself (owner decision 2026-12-24):
+ * obda_il_speed_state, and when that is UNKNOWN (ignition on, no car speed) also STILL when GNSS
+ * is a fresh still AND the brake input is a fresh "not pressed" AND no press was seen at or after
+ * since_ms. The reasoning: an automatic car cannot leave P without the brake. Used only to stop
+ * our own remote-start session (ENGINE_STOP, the auto-stop) and to keep our own start sequence
+ * going; ENGINE_START and UNLOCK themselves keep the strict obda_il_speed_state.
+ */
+obda_il_speed_state_t obda_il_own_still(const obda_il_vehicle_t *vehicle, const obda_il_config_t *cfg,
+                                        uint64_t since_ms, uint64_t now_ms);
+
+/* True when any brake press was seen at or after since_ms (latched press or a fresh YES). */
+bool obda_il_brake_pressed_since(const obda_il_vehicle_t *vehicle, const obda_il_config_t *cfg, uint64_t since_ms,
+                                 uint64_t now_ms);
+
 /* ---- Command history (keep in RTC memory; plain data, no pointers) ---- */
 
 typedef struct {
@@ -230,6 +275,11 @@ typedef struct {
     bool remote_active;  /* an engine this device started is (believed to be) running */
     uint64_t remote_started_ms;
     bool remote_confirmed; /* the engine was read running since the start */
+    /* A stop of this session was handed to the executor; the session stays open until the
+     * engine reads off (ENDED_ENGINE_OFF), so the auto-stop and ENGINE_STOP keep working when
+     * that stop did not take. */
+    bool stop_attempted;
+    uint64_t stop_attempt_ms;
 } obda_il_history_t;
 
 /*
@@ -241,7 +291,9 @@ obda_err_t obda_il_history_init(obda_il_history_t *history, bool history_lost, u
 
 /*
  * Records a command handed to the executor at now_ms, whatever its outcome (an attempted crank
- * counts as a start). ENGINE_START opens a remote-start session, ENGINE_STOP closes it.
+ * counts as a start). ENGINE_START opens a remote-start session. ENGINE_STOP only marks the
+ * session "stop attempted": it closes when the engine reads off (obda_il_remote_tick), so a stop
+ * that did not take leaves the auto-stop and further ENGINE_STOP working.
  * Use the same config as obda_il_evaluate. OBDA_ERR_INVALID_ARG for NULL arguments, a bad config,
  * an unknown command, `scheduled` on anything but ENGINE_START, or a time before the last record.
  */
@@ -273,6 +325,18 @@ typedef struct {
  * what the profile declares, plus for ENGINE_START gear/hood when the profile can read them.
  * Does not look at the action's steps: obda_cmd_plan_build does.
  *
+ * Owner decisions 2026-12-24 (SECURITY.md §2 тодруулга):
+ *   - ENGINE_START needs a way to confirm standstill once the engine runs (STANDSTILL_UNPROVABLE):
+ *     sources has CAR_SPEED, or both GNSS and BRAKE. With a brake input it must read a fresh
+ *     "not pressed" (BRAKE_*). A hood read open always refuses. Relay stage: the installer
+ *     confirmed the hardware runtime timer (RELAY_HW_LIMIT_MISSING). Manual: manual_start_opt_in.
+ *   - ENGINE_STOP of our own session: standstill by obda_il_own_still since the session start.
+ *     A toggling module with a status input: the status input must read running (it wins over
+ *     the voltage), and a second stop waits OBDA_IL_STOP_RETRY_MS after a stop attempt (COOLDOWN).
+ *   - LOCK: with the ignition a fresh "off" and no fresh source reporting motion, no GNSS needed.
+ *   - UNLOCK: allowed while our own remote-started engine runs (session open, engine confirmed),
+ *     at a strict standstill.
+ *
  * Module start path (config start_module.kind != NONE): ENGINE_START/STOP need no profile action
  * (profile may be NULL, e.g. a car without OBD) but keep every condition above. Added there:
  *   - ENGINE_START: the gearbox is known (TRANSMISSION_UNKNOWN). Automatic: P when readable, as
@@ -284,6 +348,31 @@ typedef struct {
  * automatics, and nothing there checks the reservation.
  */
 obda_il_reason_t obda_il_evaluate(const obda_il_input_t *in);
+
+/*
+ * Re-check between the steps of a long sequence (relay start attempts and waits, CAN plan steps;
+ * finding C 2026-12-24). Only the physical conditions that may change while the sequence runs:
+ *   - motion from any fresh source -> SPEED_NOT_ZERO; standstill as the gate needed it, except
+ *     that engine commands use obda_il_own_still(since_ms) (our own ignition is on now);
+ *   - ENGINE_START: brake (pressed now or since since_ms, or unknown with an input) -> BRAKE_*,
+ *     doors, hood (when needed or read open), gear P when needed, manual handbrake + reservation;
+ *   - body commands: the conditions the profile declared (doors, hood, gear).
+ * Not re-checked: battery (cranking dips), engine state (it is meant to change), garage ack,
+ * history and limits. ALLOW to go on; anything else = stop the sequence now.
+ */
+obda_il_reason_t obda_il_continue(const obda_cmd_def_t *cmd, const obda_il_vehicle_t *vehicle,
+                                  const obda_il_config_t *cfg, const obda_profile_t *profile, uint64_t since_ms,
+                                  uint64_t now_ms);
+
+/*
+ * Relay stage takeover (finding A): the standstill to accept a brake press as a driver takeover.
+ * NO when any fresh source reports motion. YES at a strict standstill; also YES while our own
+ * session is open (no motion seen since the start: the first press, before any motion, is the
+ * driver shifting out of P), and YES with a fresh GNSS still (the car stopped on the brake after
+ * a drive on the relays). Otherwise UNKNOWN.
+ */
+obda_tristate_t obda_il_takeover_still(const obda_il_history_t *history, const obda_il_vehicle_t *vehicle,
+                                       const obda_il_config_t *cfg, uint64_t now_ms);
 
 /* ---- Remote-start session ---- */
 
@@ -297,12 +386,16 @@ typedef enum {
     /* Module start path: the engine was never read running within start_module.confirm_ms.
      * Session closed; no automatic retry (the module's own crank attempts are over). */
     OBDA_IL_RS_START_FAILED,
+    /* A stop was attempted less than OBDA_IL_STOP_RETRY_MS ago: waiting for the engine to read off. */
+    OBDA_IL_RS_STOPPING,
 } obda_il_rs_action_t;
 
 /*
  * Call periodically (e.g. every second) while a session is active. Closes the session itself on
  * ENDED_* and START_FAILED; on STOP_NOW the caller builds the ENGINE_STOP plan, runs it and
- * records ENGINE_STOP.
+ * records ENGINE_STOP (stop attempted; the session closes once the engine reads off, or the
+ * module's status input reads "not running" after the attempt). Standstill = obda_il_own_still
+ * since the start. After a stop attempt, STOP_NOW comes again only OBDA_IL_STOP_RETRY_MS later.
  * Module start path: an engine read off within start_module.confirm_ms of the start is still
  * cranking, not ended; never seen running by then = START_FAILED. A manual car whose reservation
  * is lost (door, hood, handbrake) while the engine runs remotely is stopped (STOP_NOW at

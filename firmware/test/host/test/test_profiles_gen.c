@@ -139,7 +139,8 @@ static void test_fixture_lock_plan_with_wake(void)
     TEST_ASSERT_TRUE(plan.has_wake);
     TEST_ASSERT_EQUAL_HEX32(0x5A0u, plan.wake.id);
     TEST_ASSERT_EQUAL_UINT8(1u, plan.wake.dlc);
-    TEST_ASSERT_EQUAL_UINT(1u, plan.step_count);
+    TEST_ASSERT_EQUAL_UINT(2u, plan.step_count); /* takeover, then returnControlToECU */
+    TEST_ASSERT_TRUE(obda_action_is_return_control(plan.steps[1].request, plan.steps[1].request_len));
     TEST_ASSERT_EQUAL_HEX32(0x750u, plan.steps[0].tx);
     TEST_ASSERT_EQUAL_HEX32(0x758u, plan.steps[0].rx);
     static const uint8_t req[] = {0x2F, 0x00, 0x01, 0x03, 0x01};
@@ -153,7 +154,7 @@ static void test_fixture_lock_plan_with_wake(void)
 static void test_fixture_unlock_session_then_io_control(void)
 {
     EXPECT(OBDA_IL_ALLOW, build(fx, OBDA_CMD_UNLOCK));
-    TEST_ASSERT_EQUAL_UINT(2u, plan.step_count);
+    TEST_ASSERT_EQUAL_UINT(3u, plan.step_count);
     TEST_ASSERT_EQUAL_HEX8(0x10u, plan.steps[0].request[0]);
     TEST_ASSERT_EQUAL_UINT16(50u, plan.steps[0].delay_ms);
     TEST_ASSERT_EQUAL_HEX8(0x2Fu, plan.steps[1].request[0]);

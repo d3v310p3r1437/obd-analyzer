@@ -17,7 +17,8 @@
  * itself switches IGN1, IGN2, ACC and the starter, with an iDatalink (ADS-AL-CA) immobilizer
  * bypass in its standard hardwire mode. Its input does not toggle (stop = every relay off), so a
  * stop is never refused for an engine read off; its own cranking is limited (crank_max_ms,
- * crank_attempts) and needs a brake input for the driver's takeover.
+ * crank_attempts) and needs a brake input for the driver's takeover and a hardware runtime
+ * timer the installer confirms (hw_runtime_limit). No manual gearbox on this stage.
  *
  * Rules that the interlock (obda_interlock.h) and the plan builder (obda_cmd_plan.h) apply with
  * this spec, and why:
@@ -97,6 +98,10 @@ typedef struct {
     uint16_t crank_rest_ms;   /* pause between attempts: OBDA_SM_REST_MIN_MS..OBDA_SM_REST_MAX_MS */
     uint8_t crank_attempts;   /* starter runs within one ENGINE_START: 1..OBDA_SM_CRANK_ATTEMPTS_MAX */
     bool has_brake_input;     /* required: pressing the brake at standstill hands the car over */
+    /* The installer confirmed the stage's hardware runtime timer is fitted (it cuts IGN/START
+     * without the firmware). Firmware cannot check hardware: without this, ENGINE_START is
+     * refused (RELAY_HW_LIMIT_MISSING). Default false. */
+    bool hw_runtime_limit;
 } obda_sm_spec_t;
 
 /*
@@ -109,8 +114,10 @@ typedef struct {
  *              automatic transmission only (supports_manual false).
  *   GENERIC_PULSE: 1 pulse, no status input, no manual mode: the installer sets the rest.
  *   DIRECT_RELAY: no pulses (start/stop 1 for the checks), not toggling, status input = the
- *              stage's tach comparator, manual (reservation) mode by firmware, bypass 2 s,
- *              prime 2 s, crank at most 2 s, 2 attempts 10 s apart, brake input required.
+ *              stage's tach comparator, NO manual mode (nothing holds IGN when the driver removes
+ *              the key: needs an ignition takeover first), bypass 2 s, prime 2 s, crank at most
+ *              2 s, 2 attempts 10 s apart, brake input required, hardware runtime timer not yet
+ *              confirmed (hw_runtime_limit false: the installer sets it).
  *   NONE: zeroed spec with kind NONE.
  * OBDA_ERR_INVALID_ARG for NULL or a kind outside the enum (out is zeroed then).
  */

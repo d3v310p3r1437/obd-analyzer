@@ -12,6 +12,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "obda_profile.h"
@@ -45,6 +46,7 @@ typedef struct {
     uint16_t offset;        /* byte offset in the positive response, response SID included */
     uint8_t bit;            /* FLAG_BIT: 0 = LSB */
     obda_signal_decode_t decode;
+    bool verified; /* signal and ECU verified; the firmware reads nothing else (review 2026-12-24) */
 } obda_profile_signal_t;
 
 typedef struct {

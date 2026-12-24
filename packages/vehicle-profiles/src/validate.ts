@@ -24,6 +24,7 @@ export interface ValidationIssue {
     | "step_service"
     | "step_request"
     | "missing_expect"
+    | "io_control_not_returned"
     | "file_layout";
   message: string;
 }
@@ -60,6 +61,9 @@ export const ACTION_SERVICE_MIN_BYTES: Readonly<Record<number, number>> = {
   0x3b: 3,
 };
 
+/** UDS 0x31 routine ids never allowed in an action: 0xFF00 eraseMemory, 0xFF01 checkProgrammingDependencies. */
+export const REPROGRAMMING_ROUTINES: readonly string[] = ["ff00", "ff01"];
+
 export const ACTION_SERVICES: readonly number[] = Object.keys(ACTION_SERVICE_MIN_BYTES).map(Number);
 
 export interface StepRequestProblem {
@@ -81,6 +85,37 @@ export function stepRequestProblem(request: string): StepRequestProblem | undefi
       rule: "step_request",
       message: `service ${hex(sid)} request needs at least ${min} bytes, got ${bytes}`,
     };
+  }
+  if (sid === 0x31) {
+    const rid = request.slice(4, 8).toLowerCase();
+    if (REPROGRAMMING_ROUTINES.includes(rid)) {
+      return {
+        rule: "step_service",
+        message: `routine 0x${rid} is a reprogramming routine, not a body action`,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A UDS 0x2F IOControlByIdentifier step that takes an output over (control option other than 0x00
+ * returnControlToECU) must be followed in the same action by a 0x2F returnControlToECU for the same DID to the
+ * same ECU (obda_action_io_control_returned in the firmware). Returns the index of the first step that is
+ * never handed back, or undefined.
+ */
+export function ioControlNotReturned(steps: readonly { ecu: string; request: string }[]): number | undefined {
+  const parsed = steps.map((s) => ({ ecu: s.ecu, r: s.request.toLowerCase() }));
+  const isIo = (r: string): boolean => HEX_RE.test(r) && r.length >= 8 && r.startsWith("2f");
+  const isReturn = (r: string): boolean => isIo(r) && r.slice(6, 8) === "00";
+  for (let i = 0; i < parsed.length; i++) {
+    const s = parsed[i];
+    if (!s || !isIo(s.r) || isReturn(s.r)) continue;
+    const did = s.r.slice(2, 6);
+    const returned = parsed
+      .slice(i + 1)
+      .some((t) => t.ecu === s.ecu && isReturn(t.r) && t.r.slice(2, 6) === did);
+    if (!returned) return i;
   }
   return undefined;
 }
@@ -153,6 +188,13 @@ function profileIssues(p: VehicleProfile): ValidationIssue[] {
         add("missing_expect", `${where} is verified but has no expected response (expect)`);
       }
     });
+    const held = ioControlNotReturned(action.steps);
+    if (held !== undefined) {
+      add(
+        "io_control_not_returned",
+        `action "${name}" step ${held}: 0x2F takes an output over and no later step hands it back (returnControlToECU)`,
+      );
+    }
     const missing = missingPreconditions(name, action.preconditions);
     if (missing.length > 0) {
       add("missing_precondition", `action "${name}" must declare preconditions: ${missing.join(", ")}`);

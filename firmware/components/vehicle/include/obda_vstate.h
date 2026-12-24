@@ -66,6 +66,9 @@ typedef struct {
     uint32_t source_max_age_ms; /* 1 .. OBDA_IL_MAX_AGE_CAP_MS */
     uint32_t report_max_age_ms; /* 1 .. 60000 */
     uint32_t fix_max_age_ms;    /* 1 .. 60000 */
+    /* The device reads the car over CAN (CONFIG_OBDA_CMD_CAN_EXECUTOR): a profile speed signal
+     * is then a standstill source (snapshot `sources`). Default false. */
+    bool can_reads;
 } obda_vs_config_t;
 
 void obda_vs_config_default(obda_vs_config_t *cfg);
@@ -116,6 +119,12 @@ typedef struct {
  *   HANDBRAKE      parking-brake switch; the only handbrake source (YES = on).
  *   DOORS_CLOSED   door trigger (YES = all closed). Joined with the profile signal: open wins.
  *   HOOD_CLOSED    hood pin (YES = closed). Joined with the profile signal: open wins.
+ *   BRAKE          brake pedal switch (YES = pressed). Every YES is also latched as "a press was
+ *                  seen at" (brake_press_ms), so a press between two samples still counts (the
+ *                  device feeds an edge interrupt as a YES). Required for the relay stage.
+ * The snapshot's `sources` says which standstill sources the install has at all: CAR_SPEED when
+ * CAN reads are on and the selected profile has a vehicle_speed signal, GNSS once the receiver
+ * sent anything since boot, BRAKE once the brake input was sampled.
  */
 typedef enum {
     OBDA_VS_WIRED_IGNITION = 0,
@@ -123,6 +132,7 @@ typedef enum {
     OBDA_VS_WIRED_HANDBRAKE,
     OBDA_VS_WIRED_DOORS_CLOSED,
     OBDA_VS_WIRED_HOOD_CLOSED,
+    OBDA_VS_WIRED_BRAKE,
     OBDA_VS_WIRED_COUNT
 } obda_vs_wired_t;
 
@@ -156,6 +166,9 @@ typedef struct {
 
     obda_vs_reading_t charge_power;              /* YES = charging voltage in the latest sample */
     obda_vs_reading_t wired[OBDA_VS_WIRED_COUNT]; /* UNKNOWN until fed */
+    uint8_t wired_seen;                           /* bit per input: sampled YES/NO at least once */
+    bool brake_press_seen;                        /* latched brake press (BRAKE YES) */
+    uint64_t brake_press_ms;
 } obda_vs_t;
 
 /* OBDA_ERR_INVALID_ARG for NULL or a config outside the ranges above. cfg NULL = defaults. */
@@ -168,8 +181,9 @@ obda_err_t obda_vs_init(obda_vs_t *vs, const obda_vs_config_t *cfg);
 obda_err_t obda_vs_set_profile(obda_vs_t *vs, const obda_profile_entry_t *entry);
 
 /*
- * True when every signal of the entry is usable: a known kind and decode, at most one signal
- * per kind, the ECU index in range and the ECU verified, a read service with a request of
+ * True when every signal of the entry is usable: the signal and its ECU verified (the generator
+ * emits only verified signals; this re-check keeps a hand-edited table out), a known kind and
+ * decode, at most one signal per kind, the ECU index in range, a read service with a request of
  * 1..OBDA_PROFILE_MAX_REQUEST bytes, bit <= 7, offset < OBDA_VS_RESP_MAX. The generator only
  * emits such signals; this re-check keeps a hand-edited table from reaching the bus.
  */

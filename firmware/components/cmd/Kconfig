@@ -60,8 +60,10 @@ menu "OBDA remote commands (P4-02)"
                 help
                     IGN1, IGN2, ACC and starter relays on the board, the starter wired after IGN1,
                     an iDatalink ADS-AL-CA (standard hardwire mode) as the immobilizer bypass. Needs
-                    the tach input (status GPIO) and the brake input. Key-type ignitions only;
-                    push-start cars keep a ready module. Not bench-tested.
+                    the tach input (status GPIO), the brake input, the starter readback and the
+                    hardware runtime timer (OBDA_RELAY_HW_TIMER_FITTED). Key-type ignitions and
+                    automatic gearboxes only (nothing holds IGN when the key is removed, so no
+                    manual car); push-start cars keep a ready module. Not bench-tested.
         endchoice
 
         config OBDA_RELAY_IGN1_GPIO
@@ -90,15 +92,35 @@ menu "OBDA remote commands (P4-02)"
             range -1 48
             default -1
         config OBDA_RELAY_START_SENSE_GPIO
-            int "Relay stage: starter contact readback GPIO (-1 = none)"
+            int "Relay stage: starter contact readback GPIO (required)"
             depends on OBDA_STARTMOD_DIRECT_RELAY
             range -1 48
             default -1
+            help
+                Required: without the readback every start would end in FAULT (a stuck starter
+                cannot be told apart), so -1 keeps the relay stage off (engine commands
+                UNSUPPORTED).
+        config OBDA_RELAY_HW_TIMER_FITTED
+            bool "Relay stage: the hardware starter/runtime timer is fitted and bench-checked"
+            depends on OBDA_STARTMOD_DIRECT_RELAY
+            default n
+            help
+                The installer confirms that the stage's hardware timer (remote-start-module.md
+                section 8.2, TLC555-Q1 proposal) cuts the starter and the ignition without the
+                firmware, and that it was checked on the bench. Firmware cannot check hardware:
+                with this off every ENGINE_START is refused (RELAY_HW_LIMIT_MISSING). Owner
+                decision 2026-12-24.
         config OBDA_WIRED_BRAKE_GPIO
-            int "GPIO of the brake switch input (takeover; required for the relay stage)"
-            depends on OBDA_STARTMOD_DIRECT_RELAY
+            int "GPIO of the brake switch input (-1 = none; required for the relay stage)"
+            depends on OBDA_STARTMOD
             range -1 48
             default -1
+            help
+                Brake pedal switch, active low = pressed, with an edge interrupt so a short
+                press between two samples is not missed. On a car without its own speed
+                signal this input together with GNSS is what lets the device confirm standstill
+                once the engine runs (stop, 15 min auto-stop); without it such a car is never
+                started (STANDSTILL_UNPROVABLE). Owner decision 2026-12-24. `unverified`.
 
         config OBDA_STARTMOD_OUT_GPIO
             int "GPIO of the activation output (open drain to the module's input)"
@@ -138,6 +160,17 @@ menu "OBDA remote commands (P4-02)"
             config OBDA_TRANSMISSION_MANUAL
                 bool "Manual (reservation mode)"
         endchoice
+
+        config OBDA_MANUAL_REMOTE_START_OPT_IN
+            bool "Manual gearbox: this install opts in to remote start"
+            depends on OBDA_TRANSMISSION_MANUAL
+            default n
+            help
+                Off by default: a manual car is never started remotely. Turn on only when the
+                installer confirmed the reservation procedure and the neutral/handbrake inputs
+                on this car, the owner accepted the app's warning, and a lawyer/insurer check
+                (ANSI/CEA-885 treats manual remote starters as non-compliant) is on file. Never
+                on the relay stage. Owner decision 2026-12-24.
 
         config OBDA_WIRED_IGN_GPIO
             int "GPIO of the ignition-wire input (-1 = none)"
