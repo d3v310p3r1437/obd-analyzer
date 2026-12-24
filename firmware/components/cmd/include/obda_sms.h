@@ -4,7 +4,7 @@
  * Request:  <ver>.<cmd>.<kid>.<ctr>.<ts>.<mac>
  * Reply:    1.R.<cmd>.<ctr>.<status>.<data>.<mac>
  * MAC:      base64url(HMAC-SHA256(K_user, domain "|" device_id "|" body)[0:16])
- * K_user:   HKDF-SHA256(K_dev, "OBDA-v1", "sms|" user_id "|" epoch, 32)
+ * K_user:   HKDF-SHA256(K_dev, "OBDA-v1", "sms|" user_id "|" epoch ["|" gen when gen != 0], 32)
  *
  * Byte-for-byte the same rules as packages/protocol (sms.ts) and the shared vectors in
  * docs/specs/test-vectors/sms-v1.json. Nothing here runs a command: a verified request still
@@ -50,6 +50,7 @@ const char *obda_sms_result_name(obda_sms_result_t result);
 typedef struct {
     char user_id[OBDA_SMS_ID_MAX + 1u]; /* NUL-terminated */
     uint32_t epoch;
+    uint32_t gen; /* key generation (lost phone); 0 = the original derivation */
     uint32_t last_ctr;
     bool revoked;
     uint8_t role; /* opaque here; checked by the caller before running anything */
@@ -63,8 +64,11 @@ typedef struct {
     const char *device_id; /* NUL-terminated, [A-Za-z0-9_-]{1,64} */
     obda_sms_kid_lookup_fn lookup;
     void *lookup_user;
-    bool clock_trusted; /* only when synced from GNSS, NITZ or the server */
-    uint32_t now;       /* unix seconds */
+    /* Only a trusted clock (obda_cmd_clock.h), never the signed floor's lower bound: the window is
+     * two-sided. A high-risk command (UNL, EST) with ts = 0 is EXPIRED whatever the clock
+     * (command-protocol.md section 10.6); without a trusted clock the pipeline refuses it later. */
+    bool clock_trusted;
+    uint32_t now; /* unix seconds */
 } obda_sms_verify_ctx_t;
 
 typedef struct {
@@ -82,9 +86,15 @@ typedef struct {
     bool commit_ctr;
 } obda_sms_request_t;
 
-/* K_user = HKDF-SHA256(K_dev, "OBDA-v1", "sms|" user_id "|" epoch). user_id NUL-terminated. */
+/* K_user = HKDF-SHA256(K_dev, "OBDA-v1", "sms|" user_id "|" epoch). user_id NUL-terminated. Same as
+ * obda_sms_derive_user_key_gen with gen 0. */
 obda_err_t obda_sms_derive_user_key(const uint8_t k_dev[OBDA_SMS_KEY_LEN], const char *user_id, uint32_t epoch,
                                     uint8_t out[OBDA_SMS_KEY_LEN]);
+
+/* K_user of key generation gen (command-protocol.md section 2): info "sms|" user_id "|" epoch, followed by
+ * "|" gen only when gen != 0, so gen 0 is the original derivation (sms-v1.json key_derivation). */
+obda_err_t obda_sms_derive_user_key_gen(const uint8_t k_dev[OBDA_SMS_KEY_LEN], const char *user_id, uint32_t epoch,
+                                        uint32_t gen, uint8_t out[OBDA_SMS_KEY_LEN]);
 
 /*
  * Verifies an incoming command SMS in the spec's order: format -> kid known -> not revoked ->

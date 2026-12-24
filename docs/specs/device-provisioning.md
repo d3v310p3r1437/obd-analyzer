@@ -225,7 +225,7 @@ PIN-тэй утсанд `WHEN_PASSCODE_SET_THIS_DEVICE_ONLY` (`SECURITY.md §3 �
 илгээж вэб session болно.
 
 **Challenge.** `POST /v1/auth/step-up/challenge { purpose }` → `{ challengeId, nonce, expiresAt }` (≤ 60 сек, нэг удаагийн,
-session + purpose-д холбогдсон). `purpose` = `cmd:<device_id>:<COMMAND>`, `smskey:<device_id>`, хуваалцах
+session + purpose-д холбогдсон). `purpose` = `cmd:<device_id>:<COMMAND>`, `smskey:<device_id>`, `smskey-revoke:<device_id>`, хуваалцах
 (`share:<device>:invite|workshop|engine:<member>|org:<org>`, `org:<org>:invite`) эсвэл бүртгэлийн үйлдэл
 (`account:delete|export|logout_all`, `device:unbind:<device>`) — `@obda/protocol` `isStepUpPurpose`. Апп биометр/PIN-ээр
 баталсны дараа `OBDA-STEPUP-v1|<challengeId>|<nonce>|<sessionId>|<purpose>`-ийг ECDSA P-256/SHA-256 (RFC 6979, low-S,
@@ -244,7 +244,10 @@ HKDF(K_dev, user_id, epoch) (command-protocol §2), `kid` нь MQTT команд
 Зөвхөн одоогийн эзэмшигч, идэвхтэй төхөөрөмж, цагт 5 удаа. Сервер түлхүүрийг хадгалахгүй, логлохгүй. `ctrFloor` =
 серверийн unix секунд: апп тэр kid-ийн counter-ийг үүнээс доош эхлүүлэхгүй, тиймээс дахин суулгасан/шинэ утас
 төхөөрөмжийн өмнө харсан counter-ийг давтахгүй. Эзэмшигч солигдох эсвэл салгахад epoch +1 → шинэ kid ба түлхүүр; апп
-`status`-ийн kid өөрчлөгдвөл хуучин түлхүүрээ устгана. K_dev-ийн vault: `SMS_KEY_VAULT=none` (анхдагч, `503
+`status`-ийн kid өөрчлөгдвөл хуучин түлхүүрээ устгана. "Энэ утас алдагдсан": `POST /v1/devices/:id/sms-key/lost` → `{ deviceId, revokedKid, kid, epoch, gen }` —
+хэрэглэгчийн түлхүүрийн үе `gen` +1 (command-protocol §2), хуучин kid kid хүснэгтээр машин дээр хүчингүй болно; гарт
+байгаа утас шинэ kid-ийн түлхүүрийг дахин авна. Grant болон status-д `gen` нэмэгдсэн; K_user = HKDF(K_dev, user_id,
+epoch[, gen]). K_dev-ийн vault: `SMS_KEY_VAULT=none` (анхдагч, `503
 sms_keys_not_configured`) эсвэл `local-dev` (JSON файл, production-д татгалзана); бодит KMS — OWNER-ACTIONS §5.
 
 **Нээлттэй асуулт.** (1) Production-д K_dev-ийн KMS (HSM-д HKDF хийх эсэх). (2) Төхөөрөмжийн kid хүснэгтийг шинэ kid-ээр

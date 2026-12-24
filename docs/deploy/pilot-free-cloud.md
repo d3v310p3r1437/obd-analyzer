@@ -92,8 +92,8 @@ GitHub репо → **Settings → Secrets and variables → Actions → Variabl
 ### 3.6 Migration ба шинэчлэл
 
 Render `DB_MIGRATE_ON_START` анхдагчаар (`development`) асаалттай тул шинэ migration (жишээ нь
-`010_session_hardening`: session-ий төрөл `app`/`web`, step-up зорилгын шинэ жагсаалт) deploy хийхэд өөрөө
-явна. Логт `"applied":"010_session_hardening"` гарна. §7-ийн тусдаа role хэрэглэж байгаа бол эхлээд owner-оор
+`011_session_hardening`: session-ий төрөл `app`/`web`, step-up зорилгын шинэ жагсаалт) deploy хийхэд өөрөө
+явна. Логт `"applied":"011_session_hardening"` гарна. §7-ийн тусдаа role хэрэглэж байгаа бол эхлээд owner-оор
 `db:migrate` ажиллуулна.
 
 ## 4. Хожим Монголын VPS руу шилжих

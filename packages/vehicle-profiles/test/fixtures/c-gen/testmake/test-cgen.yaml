@@ -78,6 +78,11 @@ actions:
         expect: "6F0001"
         verified: true
         evidence: [testmake/test-cgen/fixture]
+      - ecu: body
+        request: "2F000100"
+        expect: "6F0001"
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
     verified: true
   UNLOCK:
     wake: { method: can_frame, id: 0x5A0, data: "01", verified: true, evidence: [testmake/test-cgen/fixture] }
@@ -91,6 +96,11 @@ actions:
         evidence: [testmake/test-cgen/fixture]
       - ecu: body
         request: "2F00010302"
+        expect: "6F0001"
+        verified: true
+        evidence: [testmake/test-cgen/fixture]
+      - ecu: body
+        request: "2F000100"
         expect: "6F0001"
         verified: true
         evidence: [testmake/test-cgen/fixture]
@@ -120,8 +130,8 @@ actions:
     preconditions: [speed_zero, doors_closed, battery_ok, garage_warning_ack]
     steps:
       - ecu: guess
-        request: "3101FF00"
-        expect: "7101FF00"
+        request: "31010A01"
+        expect: "71010A01"
         verified: true
         evidence: [testmake/test-cgen/fixture]
     verified: true
@@ -137,8 +147,8 @@ actions:
     preconditions: [speed_zero, remote_started]
     steps:
       - ecu: engine
-        request: "3102FF00"
-        expect: "7102FF00"
+        request: "31020A01"
+        expect: "71020A01"
         delay_ms: 100
         verified: true
         evidence: [testmake/test-cgen/fixture]

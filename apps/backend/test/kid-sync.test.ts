@@ -322,8 +322,9 @@ describe("kid table on ownership changes", () => {
     }
     await claim(s, s.authB, s.carB);
     const t = lastTable(s);
-    // Uuid user ids: eight such entries pass 1024 bytes, so the oldest revoked ones are dropped as well.
-    expect(t.payload.kids.length).toBeGreaterThanOrEqual(7);
+    // Uuid user ids: eight such entries pass 1024 bytes (with room kept for the widest counter floors), so
+    // the oldest revoked ones are dropped as well.
+    expect(t.payload.kids.length).toBeGreaterThanOrEqual(6);
     expect(t.payload.kids.length).toBeLessThanOrEqual(8);
     expect(t.payload.kids[0]).toEqual(owner(s, s.authB.userId, 11, false));
     const epochs = t.payload.kids.slice(1).map((k) => k.epoch);
@@ -361,6 +362,65 @@ describe("kid table on ownership changes", () => {
     expect(built).not.toBeNull();
     expect(built!.length).toBeLessThan(8);
     expect(built!.map((e) => e.epoch)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].slice(0, built!.length));
+  });
+});
+
+describe("key generations and counter floors (command-protocol §9.2)", () => {
+  it("an active entry carries its key generation and SMS grant floor; a revoked one keeps gen only", async () => {
+    const s = await setup();
+    await claim(s, s.auth, s.carA);
+    const device = await s.app.repos.devices.get(DEVICE);
+    const previous: KidTableEntry[] = [
+      {
+        ctr_floor: 1_766_000_000,
+        epoch: 1,
+        gen: 2,
+        kid: "oldgen2",
+        revoked: false,
+        role: "owner",
+        user_id: "u_x",
+      },
+    ];
+    const built = s.kidSync.desiredEntries(
+      device!,
+      previous,
+      [],
+      [{ deviceId: DEVICE, subject: s.auth.userId, gen: 3, ctrFloor: 1_766_000_500, updatedAt: 0 }],
+    );
+    expect(built).toEqual([
+      {
+        ctr_floor: 1_766_000_500,
+        epoch: 1,
+        gen: 3,
+        kid: userKid(s.app.services.keys, DEVICE, s.auth.userId, 1, 3),
+        revoked: false,
+        role: "owner",
+        user_id: s.auth.userId,
+      },
+      { epoch: 1, gen: 2, kid: "oldgen2", revoked: true, role: "owner", user_id: "u_x" },
+    ]);
+    // Generation 0 and no grant: the entry is exactly what it was before generations existed.
+    expect(s.kidSync.desiredEntries(device!, [])).toEqual([owner(s, s.auth.userId, 1, false)]);
+  });
+
+  it("every table carries the device's last server counter, a resend too (mqtt_ctr_floor)", async () => {
+    const s = await setup();
+    await claim(s, s.auth, s.carA);
+    const first = lastTable(s).payload;
+    expect(first.mqtt_ctr_floor).toBeUndefined(); // no command yet
+    await s.app.api.createCommand(s.auth, DEVICE, {
+      command: "STATUS",
+      idempotencyKey: "kid-sync-idem-floor1",
+    });
+    const cmd = s.transport.published.filter((m) => m.topic === `v1/dev/${DEVICE}/cmd`).at(-1)!;
+    const ctr = (JSON.parse(cmd.payload) as { payload: { ctr: number } }).payload.ctr;
+    s.app.clock.advance(2 * MINUTE);
+    await s.kidSync.unknownKid(DEVICE); // e.g. the device lost its NVS: same version, today's floors
+    const resent = lastTable(s).payload;
+    expect(resent.table_ver).toBe(first.table_ver);
+    expect(resent.kids).toEqual(first.kids);
+    expect(resent.mqtt_ctr_floor).toBe(ctr);
+    expect(deviceCheck(s, lastTable(s), 0)).toMatchObject({ ok: true });
   });
 });
 

@@ -3,8 +3,10 @@
  * SECURITY-REVIEW.
  *
  *   {"payload": {"device_id":..., "expires_at":N, "issued_at":N,
- *                "kids":[{"epoch":N,"kid":"..","revoked":false,"role":"owner"[,"sms_to":"+976.."],"user_id":".."}],
- *                "table_ver":N, "type":"kid_table", "v":1},
+ *                "kids":[{["ctr_floor":N,]"epoch":N[,"gen":N],"kid":"..","revoked":false,"role":"owner"
+ *                         [,"sms_to":"+976.."],"user_id":".."}],
+ *                ["mqtt_ctr_floor":N,] "table_ver":N, "type":"kid_table", "v":1},
+ *   gen, ctr_floor and mqtt_ctr_floor are optional u32 values, absent when 0 (written as 0 = SCHEMA).
  *    "sig": "<base64url ECDSA P-256 r||s over canonical_json(payload)>"}
  *
  * The same envelope, canonical JSON, pinned server keys and strict signature check as the commands
@@ -18,7 +20,8 @@
  *   WRONG_DEVICE  payload.device_id is another device
  *   STALE         table_ver < the device's current version (a replayed old table)
  *   CURRENT       table_ver = the device's current version (a resend: nothing changes, ack again)
- *   EXPIRED       trusted clock and now > expires_at
+ *   EXPIRED       clock_trusted and now > expires_at (now: a trusted time or a lower bound of it,
+ *                 command-protocol.md section 10.4)
  * Applying the table (sticky revocation, carried counters, storage) and the ack are the pipeline's
  * job (obda_cmd_pipeline.h); obda_admin_ack_json writes the ack bytes.
  *
@@ -42,7 +45,7 @@ extern "C" {
 #endif
 
 #define OBDA_ADMIN_MAX_KIDS 8u    /* = OBDA_PIPE_MAX_KIDS */
-#define OBDA_ADMIN_MAX_NODES 96u  /* 8 entries of 7 values + the envelope, with room to tell SCHEMA from FORMAT */
+#define OBDA_ADMIN_MAX_NODES 112u /* 8 entries of 9 values + the envelope, with room to tell SCHEMA from FORMAT */
 #define OBDA_ADMIN_PHONE_MAX 16u  /* "+" and up to 15 digits (E.164) */
 #define OBDA_ADMIN_ACK_MAX 256u   /* ack payload bytes (section 9.4) */
 
@@ -70,6 +73,8 @@ typedef struct {
     char kid[OBDA_SMS_KID_MAX + 1u];
     char user_id[OBDA_SMS_ID_MAX + 1u];
     uint32_t epoch;
+    uint32_t gen;       /* key generation (section 2); 0 = absent */
+    uint32_t ctr_floor; /* SMS counter floor (section 9.2); 0 = absent */
     uint8_t role; /* OBDA_ADMIN_ROLE_* */
     bool revoked;
     char sms_to[OBDA_ADMIN_PHONE_MAX + 1u]; /* "" = none */
@@ -79,6 +84,7 @@ typedef struct {
     uint32_t table_ver;
     uint32_t issued_at;
     uint32_t expires_at;
+    uint32_t mqtt_ctr_floor; /* MQTT counter floor (section 9.2); 0 = absent */
     size_t kid_count;
     obda_admin_kid_t kids[OBDA_ADMIN_MAX_KIDS];
 } obda_admin_table_t;
@@ -88,6 +94,7 @@ typedef struct {
     size_t server_pk_count;
     const char *device_id; /* NUL-terminated */
     uint32_t current_ver;  /* version of the table the device holds (0 = none yet) */
+    /* True when now is known: a trusted time or a lower bound of real time (obda_mqtt_verify_ctx_t). */
     bool clock_trusted;
     uint32_t now; /* unix seconds */
 } obda_admin_verify_ctx_t;

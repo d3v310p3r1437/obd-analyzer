@@ -9,6 +9,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "obda_cmd_clock.h"
 #include "obda_cmd_pipeline.h"
 #include "obda_cmd_store_nvs.h"
 #include "obda_modem_port.h"
@@ -19,6 +20,8 @@
 #include "obda_relay_start.h"
 #include "driver/gpio.h"
 #include "sdkconfig.h"
+
+#include <stdio.h>
 
 /* Compiled in every build (so CI checks it), used only with the option on. */
 #if CONFIG_OBDA_CMD_CAN_EXECUTOR
@@ -56,6 +59,12 @@
 #else
 #define STARTMOD_TRANS OBDA_IL_TRANS_UNKNOWN
 #endif
+/* Owner decision 2026-12-24: manual remote start only on an install that opted in. */
+#if defined(CONFIG_OBDA_MANUAL_REMOTE_START_OPT_IN)
+#define MANUAL_OPT_IN true
+#else
+#define MANUAL_OPT_IN false
+#endif
 
 /* The device's own relay stage (T2 rev-B). Pins come with the PCB (P3-08); `unverified`. */
 #if defined(CONFIG_OBDA_STARTMOD_DIRECT_RELAY)
@@ -67,9 +76,15 @@
 #define RELAY_PIN_START_SENSE CONFIG_OBDA_RELAY_START_SENSE_GPIO
 #define RELAY_PIN_BRAKE CONFIG_OBDA_WIRED_BRAKE_GPIO
 #define RELAY_PIN_TACH CONFIG_OBDA_WIRED_STATUS_GPIO
+/* The starter readback is required: without it every start would end in FAULT. */
 #define RELAY_ON                                                                                                       \
     (RELAY_PIN_IGN1 >= 0 && RELAY_PIN_IGN2 >= 0 && RELAY_PIN_ACC >= 0 && RELAY_PIN_START >= 0 &&                     \
-     RELAY_PIN_BRAKE >= 0 && RELAY_PIN_TACH >= 0)
+     RELAY_PIN_BRAKE >= 0 && RELAY_PIN_TACH >= 0 && RELAY_PIN_START_SENSE >= 0)
+#if defined(CONFIG_OBDA_RELAY_HW_TIMER_FITTED)
+#define RELAY_HW_TIMER true
+#else
+#define RELAY_HW_TIMER false
+#endif
 #else
 #define RELAY_PIN_IGN1 (-1)
 #define RELAY_PIN_IGN2 (-1)
@@ -80,6 +95,7 @@
 #define RELAY_PIN_BRAKE (-1)
 #define RELAY_PIN_TACH (-1)
 #define RELAY_ON 0
+#define RELAY_HW_TIMER false
 #endif
 
 static const char *TAG = "obda_cmd";
@@ -96,9 +112,8 @@ static SemaphoreHandle_t s_lock;
 static obda_pipe_t s_pipe;
 static obda_il_config_t s_config;
 static obda_il_vehicle_t s_vehicle;
-static bool s_wall_trusted;
-static uint32_t s_wall_base;
-static uint64_t s_wall_at_ms;
+static obda_clock_t s_clock; /* trusted wall time (GNSS), command-protocol.md section 10.3 */
+static obda_clock_update_t s_clock_last = OBDA_CLOCK_FORGOTTEN; /* logged only when it changes */
 static outbox_msg_t s_outbox[OUTBOX_LEN];
 static size_t s_out_head;
 static size_t s_out_count;
@@ -114,13 +129,7 @@ static uint64_t mono_ms(void *user)
 
 static bool wall_s(void *user, uint32_t *now)
 {
-    if (!s_wall_trusted) {
-        *now = 0u;
-        return false;
-    }
-    uint64_t elapsed = (mono_ms(user) - s_wall_at_ms) / 1000u;
-    *now = s_wall_base + (uint32_t)elapsed;
-    return true;
+    return obda_clock_now(&s_clock, mono_ms(user), now);
 }
 
 static obda_cmd_vehicle_hooks_t s_hooks; /* vehicle-state service; all NULL = none */
@@ -133,6 +142,49 @@ static void vehicle(void *user, obda_il_vehicle_t *out)
         return;
     }
     *out = s_vehicle;
+}
+
+/* Vehicle snapshot without reading the car (wired inputs only, no bus); all unknown without it. */
+static void peek(obda_il_vehicle_t *out)
+{
+    memset(out, 0, sizeof *out);
+    if (s_hooks.peek != NULL) {
+        s_hooks.peek(out);
+    }
+}
+
+/* Start of the plan or relay sequence that runs now (obda_il_continue's since_ms). */
+static uint64_t s_seq_since_ms;
+static obda_cmd_id_t s_seq_cmd = OBDA_CMD_COUNT;
+
+/* Re-check between the steps of a running sequence (finding C). Under s_lock (execute). */
+static bool seq_may_continue(obda_cmd_id_t id)
+{
+    const obda_cmd_def_t *cmd = obda_cmd_get(id);
+    if (cmd == NULL) {
+        return false;
+    }
+    obda_il_vehicle_t v;
+    peek(&v);
+    uint64_t now = esp_clk_rtc_time() / 1000u;
+    obda_il_reason_t r = obda_il_continue(cmd, &v, &s_config, s_pipe.cfg.profile, s_seq_since_ms, now);
+    if (r != OBDA_IL_ALLOW) {
+        ESP_LOGW(TAG, "%s stopped mid-sequence: %s", cmd->name, obda_il_reason_name(r));
+        return false;
+    }
+    return true;
+}
+
+static bool exec_may_continue(void *user, const obda_cmd_plan_t *plan)
+{
+    (void)user;
+    return plan != NULL && seq_may_continue(plan->cmd);
+}
+
+static bool relay_may_continue(void *user)
+{
+    (void)user;
+    return seq_may_continue(s_seq_cmd);
 }
 
 static obda_cmd_exec_t s_exec;
@@ -225,7 +277,8 @@ static obda_err_t relay_setup(void)
         return OBDA_ERR_NOT_IMPLEMENTED;
     }
     uint64_t in_mask = 0u;
-    const int inputs[] = {RELAY_PIN_START_SENSE, RELAY_PIN_BRAKE, RELAY_PIN_TACH};
+    /* The brake is the vehicle service's wired input (edge interrupt, obda_vehicle_service). */
+    const int inputs[] = {RELAY_PIN_START_SENSE, RELAY_PIN_TACH};
     for (size_t i = 0; i < sizeof inputs / sizeof inputs[0]; i++) {
         if (inputs[i] >= 0) {
             in_mask |= 1ull << (inputs[i] & 63);
@@ -241,7 +294,8 @@ static obda_err_t relay_setup(void)
     if (in_mask != 0u && gpio_config(&in) != ESP_OK) {
         return OBDA_ERR_NOT_IMPLEMENTED;
     }
-    const obda_relay_port_t port = {NULL, relay_set, relay_read_back, sm_sleep_relay, relay_engine, relay_battery};
+    const obda_relay_port_t port = {NULL,         relay_set,     relay_read_back,   sm_sleep_relay,
+                                    relay_engine, relay_battery, relay_may_continue};
     if (obda_relay_init(&s_relay, &port) != OBDA_OK) {
         return OBDA_ERR_INVALID_ARG;
     }
@@ -249,6 +303,8 @@ static obda_err_t relay_setup(void)
     s_relay_ready = true;
     return OBDA_OK;
 }
+
+static uint64_t s_relay_started_ms; /* presses before this start are not a takeover */
 
 /* Once a second from the watchdog, under s_lock: stall release and brake takeover. */
 static void relay_watch(obda_il_rs_action_t action, uint64_t now)
@@ -266,17 +322,20 @@ static void relay_watch(obda_il_rs_action_t action, uint64_t now)
         ESP_LOGW(TAG, "relay stage: engine not running, outputs released");
         return;
     }
-    obda_tristate_t brake = gpio_get_level((gpio_num_t)RELAY_PIN_BRAKE) == 0 ? OBDA_YES : OBDA_NO; /* `unverified` */
-    obda_tristate_t still = OBDA_UNKNOWN;
-    if (brake == OBDA_YES && s_hooks.snapshot != NULL) {
-        obda_il_vehicle_t v;
-        memset(&v, 0, sizeof v);
-        s_hooks.snapshot(&v);
-        still = obda_il_speed_state(&v, &s_config, esp_clk_rtc_time() / 1000u) == OBDA_IL_SPEED_STATE_STILL
-                    ? OBDA_YES
-                    : OBDA_UNKNOWN;
+    /* Brake pressed now, or a press latched since the start (edge interrupt). `unverified` */
+    obda_il_vehicle_t v;
+    peek(&v);
+    uint64_t t = esp_clk_rtc_time() / 1000u;
+    bool pressed = (v.brake_pressed.value == OBDA_YES && v.brake_pressed.at_ms <= t &&
+                    t - v.brake_pressed.at_ms <= (uint64_t)s_config.state_max_age_ms) ||
+                   (v.brake_press_seen && v.brake_press_ms >= s_relay_started_ms);
+    if (!pressed) {
+        return;
     }
-    if (obda_relay_on_brake(&s_relay, brake, still)) {
+    /* Finding A: the first press after our start, before any motion, is the driver's takeover
+     * (an automatic cannot leave P without it), with or without a car speed. Never while moving. */
+    obda_tristate_t still = obda_il_takeover_still(&s_pipe.vol.history, &v, &s_config, t);
+    if (obda_relay_on_brake(&s_relay, OBDA_YES, still)) {
         ESP_LOGI(TAG, "relay stage: brake at standstill, outputs released (takeover)");
     }
 }
@@ -344,6 +403,8 @@ static obda_err_t startmod_setup(void)
 static void execute(void *user, const obda_pipe_exec_request_t *req, obda_pipe_exec_result_t *out)
 {
     (void)user;
+    s_seq_since_ms = mono_ms(NULL);
+    s_seq_cmd = (req != NULL && req->plan != NULL) ? req->plan->cmd : OBDA_CMD_COUNT;
     if (req != NULL && req->plan != NULL && req->plan->kind == OBDA_PLAN_NONE && s_hooks.report != NULL) {
         s_hooks.report(req, out); /* STATUS / LOCATE: no bus */
         return;
@@ -352,6 +413,9 @@ static void execute(void *user, const obda_pipe_exec_request_t *req, obda_pipe_e
         if (!RELAY_ON || !s_relay_ready) {
             out->status = OBDA_SMS_STATUS_UNSUPPORTED;
             return;
+        }
+        if (req->plan->relay.start) {
+            s_relay_started_ms = s_seq_since_ms;
         }
         obda_relay_run_t rr = obda_relay_run(&s_relay, req->plan);
         out->status = obda_relay_run_status(rr);
@@ -435,6 +499,39 @@ static obda_err_t send_sms(void *user, const obda_pipe_kid_t *kid, const char *t
     return err;
 }
 
+/* ---- overdue alert (review 2026-12-24, finding F) ---- */
+
+static bool s_overdue_sent;
+static uint64_t s_overdue_last_ms;
+
+/* Under s_lock. OVERDUE_UNSAFE: the event at most every OBDA_CMD_OVERDUE_EVENT_MS, only with a
+ * trusted wall time (the backend checks ts); any other action re-arms it. */
+static void overdue_alert(obda_il_rs_action_t action, uint64_t now)
+{
+    if (action != OBDA_IL_RS_OVERDUE_UNSAFE) {
+        s_overdue_sent = false;
+        return;
+    }
+    if (s_overdue_sent && now >= s_overdue_last_ms && now - s_overdue_last_ms < OBDA_CMD_OVERDUE_EVENT_MS) {
+        return;
+    }
+    uint32_t ts = 0u;
+    if (!wall_s(NULL, &ts)) {
+        return; /* no trusted time: the log line only */
+    }
+    char topic[OBDA_PIPE_TOPIC_MAX];
+    char body[64];
+    int tn = snprintf(topic, sizeof topic, "v1/dev/%s/event", s_pipe.keys.device_id);
+    int bn = snprintf(body, sizeof body, "{\"ts\":%lu,\"type\":\"remote_start_overdue\",\"v\":1}", (unsigned long)ts);
+    if (tn <= 0 || (size_t)tn >= sizeof topic || bn <= 0 || (size_t)bn >= sizeof body) {
+        return;
+    }
+    if (publish(NULL, topic, body, (size_t)bn) == OBDA_OK) {
+        s_overdue_sent = true;
+        s_overdue_last_ms = now;
+    }
+}
+
 /* ---- tasks ---- */
 
 static void watchdog_task(void *arg)
@@ -448,6 +545,7 @@ static void watchdog_task(void *arg)
         }
         bool ran = false;
         obda_il_rs_action_t action = obda_pipe_tick(&s_pipe, &ran);
+        overdue_alert(action, mono_ms(NULL));
         xSemaphoreGive(s_lock);
         if (action == OBDA_IL_RS_OVERDUE_UNSAFE) {
             ESP_LOGW(TAG, "remote start overdue, standstill not confirmed: not stopping");
@@ -480,6 +578,7 @@ obda_err_t obda_cmd_service_start(void)
     }
     obda_il_config_default(&s_config); /* remote_start_module_present = false */
     s_config.transmission = STARTMOD_TRANS; /* Kconfig, default UNKNOWN: ENGINE_START refused */
+    s_config.manual_start_opt_in = MANUAL_OPT_IN; /* Kconfig, default off */
     memset(&s_vehicle, 0, sizeof s_vehicle);
 
     obda_pipe_config_t pc;
@@ -497,16 +596,19 @@ obda_err_t obda_cmd_service_start(void)
         if (obda_cmd_exec_init(&s_exec, &bus, &ecfg) != OBDA_OK) {
             return OBDA_ERR_NOT_IMPLEMENTED;
         }
+        s_exec.may_continue = exec_may_continue; /* vehicle re-check between steps */
         obda_cmd_exec_port(&s_exec, &s_exec_port);
     }
     if (STARTMOD_KIND == OBDA_SM_DIRECT_RELAY) {
         obda_sm_spec_t spec;
         if (RELAY_ON && obda_sm_spec_default(OBDA_SM_DIRECT_RELAY, &spec) == OBDA_OK) {
             spec.has_bypass = RELAY_PIN_BYPASS >= 0;
+            spec.hw_runtime_limit = RELAY_HW_TIMER; /* installer's confirmation (Kconfig) */
             if (relay_setup() == OBDA_OK && obda_sm_spec_check(&spec) == OBDA_OK) {
                 s_config.start_module = spec;
                 s_config.remote_start_module_present = true;
-                ESP_LOGI(TAG, "relay start stage, bypass %s", spec.has_bypass ? "on" : "none");
+                ESP_LOGI(TAG, "relay start stage, bypass %s, hardware timer %s", spec.has_bypass ? "on" : "none",
+                         spec.hw_runtime_limit ? "confirmed" : "NOT confirmed (starts refused)");
             }
         }
         if (!s_relay_ready) {
@@ -542,9 +644,10 @@ void obda_cmd_service_on_sms(const obda_modem_sms_t *sms)
     if (sms == NULL || s_lock == NULL) {
         return;
     }
-    /* sms->sender is spoofable: never logged, never used (replies go to the kid's number). */
+    /* sms->sender is spoofable: never logged and never answered (replies go to the kid's number); it is only
+     * the key of the bad-MAC lockout, kept as a keyed tag (obda_pipe_handle_sms_from). */
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    (void)obda_pipe_handle_sms(&s_pipe, sms->text, sms->text_len, sms->truncated, NULL);
+    (void)obda_pipe_handle_sms_from(&s_pipe, sms->sender, sms->text, sms->text_len, sms->truncated, NULL);
     xSemaphoreGive(s_lock);
 }
 
@@ -600,10 +703,15 @@ void obda_cmd_service_set_wall_time(uint32_t unix_s, bool trusted)
         return;
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    s_wall_trusted = trusted;
-    s_wall_base = unix_s;
-    s_wall_at_ms = mono_ms(NULL);
+    uint64_t now = mono_ms(NULL);
+    /* The signed floor's lower bound rules out a time that lags it (spoofed or broken receiver). */
+    obda_clock_update_t u = obda_clock_set(&s_clock, unix_s, trusted, now, obda_pipe_time_lower_bound(&s_pipe, now));
+    bool changed = u != s_clock_last;
+    s_clock_last = u;
     xSemaphoreGive(s_lock);
+    if (changed) {
+        ESP_LOGI(TAG, "wall clock: %s", obda_clock_update_name(u)); /* never the time itself: no tracking data */
+    }
 }
 
 void obda_cmd_service_set_vehicle_hooks(const obda_cmd_vehicle_hooks_t *hooks)

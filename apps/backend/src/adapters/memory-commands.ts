@@ -88,6 +88,10 @@ export class MemoryCommandStore implements CommandStore {
     return next;
   }
 
+  async lastCounter(deviceId: string): Promise<number> {
+    return this.counters.get(deviceId) ?? 0;
+  }
+
   async clearLocation(deviceId: string, bindingId: string): Promise<void> {
     for (const c of this.commands.values()) {
       if (c.deviceId !== deviceId || c.bindingId !== bindingId || c.result === null) continue;

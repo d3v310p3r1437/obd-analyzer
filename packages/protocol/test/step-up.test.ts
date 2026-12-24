@@ -14,6 +14,7 @@ import {
   stepUpSecretKeyFromSeed,
   stepUpSharePurpose,
   stepUpSmsKeyPurpose,
+  stepUpSmsKeyRevokePurpose,
   stepUpUnbindPurpose,
   verifyStepUp,
   type StepUpFields,
@@ -127,6 +128,11 @@ describe("step-up signatures", () => {
     expect(isStepUpPurpose("share:OBDA:1:invite")).toBe(false);
     expect(isStepUpPurpose("account:delete_all")).toBe(false);
     expect(isStepUpPurpose("device:unbind:OBDA|1")).toBe(false);
+    expect(stepUpSmsKeyRevokePurpose("OBDA0000000001")).toBe("smskey-revoke:OBDA0000000001");
+    expect(isStepUpPurpose(stepUpSmsKeyRevokePurpose("OBDA0000000001"))).toBe(true);
+    expect(stepUpSmsKeyRevokePurpose("D")).not.toBe(stepUpSmsKeyPurpose("D"));
+    expect(isStepUpPurpose("smskey-revoke:OBDA|1")).toBe(false);
+    expect(isStepUpPurpose("smskey-other:OBDA0000000001")).toBe(false);
     expect(isStepUpPurpose("smskey:OBDA|1")).toBe(false);
     expect(isStepUpPurpose("cmd:OBDA0000000001:unlock")).toBe(false);
     expect(isStepUpPurpose("other:1")).toBe(false);

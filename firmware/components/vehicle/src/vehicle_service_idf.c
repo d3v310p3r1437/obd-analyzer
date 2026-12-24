@@ -27,12 +27,14 @@
 #define W_HANDBRAKE CONFIG_OBDA_WIRED_HANDBRAKE_GPIO
 #define W_DOORS CONFIG_OBDA_WIRED_DOORS_GPIO
 #define W_HOOD CONFIG_OBDA_WIRED_HOOD_GPIO
+#define W_BRAKE CONFIG_OBDA_WIRED_BRAKE_GPIO
 #else
 #define W_IGN (-1)
 #define W_STATUS (-1)
 #define W_HANDBRAKE (-1)
 #define W_DOORS (-1)
 #define W_HOOD (-1)
+#define W_BRAKE (-1)
 #endif
 
 /* Compiled in every build (so CI checks it), used only with the option on. */
@@ -80,8 +82,17 @@ static const obda_profile_t *s_profile;
 static const int k_wired_gpio[OBDA_VS_WIRED_COUNT] = {
     [OBDA_VS_WIRED_IGNITION] = W_IGN,           [OBDA_VS_WIRED_MODULE_RUNNING] = W_STATUS,
     [OBDA_VS_WIRED_HANDBRAKE] = W_HANDBRAKE,     [OBDA_VS_WIRED_DOORS_CLOSED] = W_DOORS,
-    [OBDA_VS_WIRED_HOOD_CLOSED] = W_HOOD,
+    [OBDA_VS_WIRED_HOOD_CLOSED] = W_HOOD,       [OBDA_VS_WIRED_BRAKE] = W_BRAKE,
 };
+/* Brake edge (pressed) seen by the interrupt since the last sample: a short press between two
+ * samples still counts as "pressed since" (obda_vstate.h BRAKE). */
+static volatile bool s_brake_edge;
+
+static void IRAM_ATTR brake_isr(void *arg)
+{
+    (void)arg;
+    s_brake_edge = true;
+}
 /* Manual-gearbox reservation (obda_startmod.h). RAM only: a reboot never leaves a car reserved. */
 static obda_mt_resv_t s_mt;
 static bool s_ident_done;     /* this ignition cycle: a result that will not change */
@@ -188,15 +199,25 @@ static void wired_setup(void)
         if (pin < 0) {
             continue;
         }
+        bool brake = i == (int)OBDA_VS_WIRED_BRAKE;
         const gpio_config_t in = {
             .pin_bit_mask = 1ull << (pin & 63),
             .mode = GPIO_MODE_INPUT,
             .pull_up_en = GPIO_PULLUP_ENABLE,
             .pull_down_en = GPIO_PULLDOWN_DISABLE,
-            .intr_type = GPIO_INTR_DISABLE,
+            .intr_type = brake ? GPIO_INTR_NEGEDGE : GPIO_INTR_DISABLE, /* low = pressed */
         };
         if (gpio_config(&in) != ESP_OK) {
             ESP_LOGW(TAG, "wired input %d not set up: stays unknown", i);
+            continue;
+        }
+        if (brake) {
+            esp_err_t e = gpio_install_isr_service(0);
+            if ((e != ESP_OK && e != ESP_ERR_INVALID_STATE) ||
+                gpio_isr_handler_add((gpio_num_t)pin, brake_isr, NULL) != ESP_OK) {
+                /* sampled only: a press shorter than a sample may be missed */
+                ESP_LOGW(TAG, "brake edge interrupt not set up");
+            }
         }
     }
 }
@@ -205,6 +226,10 @@ static void wired_setup(void)
 static void wired_sample(uint64_t now)
 {
     bool any = false;
+    if (s_brake_edge) {
+        s_brake_edge = false;
+        (void)obda_vs_on_wired(&s_vs, OBDA_VS_WIRED_BRAKE, OBDA_YES, now); /* latched press */
+    }
     for (int i = 0; i < (int)OBDA_VS_WIRED_COUNT; i++) {
         int pin = k_wired_gpio[i];
         if (pin < 0) {
@@ -247,6 +272,16 @@ static void hook_snapshot(obda_il_vehicle_t *out)
     if (CAN_READS_ON && s_can_ready) {
         (void)obda_vs_refresh(&s_vs, &s_reader_port, now);
     }
+    wired_sample(mono_ms(NULL));
+    obda_vs_snapshot(&s_vs, mono_ms(NULL), out);
+    out->mt_reserved = obda_mt_reserved(&s_mt);
+    xSemaphoreGive(s_lock);
+}
+
+/* Without reading the car: the re-checks while a plan or a relay start runs (no bus). */
+static void hook_peek(obda_il_vehicle_t *out)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     wired_sample(mono_ms(NULL));
     obda_vs_snapshot(&s_vs, mono_ms(NULL), out);
     out->mt_reserved = obda_mt_reserved(&s_mt);
@@ -305,6 +340,12 @@ void obda_vehicle_service_gnss_rmc(const char *sentence)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     (void)obda_vs_on_gnss(&s_vs, &fix, mono_ms(NULL));
     xSemaphoreGive(s_lock);
+    /* Trusted wall time for command expiry (command-protocol.md section 10.3): only a real 'A' fix.
+     * Outside s_lock: the command service takes its own lock and calls back into our hooks. */
+    uint32_t unix_s;
+    if (obda_nmea_rmc_time(sentence, &unix_s) == OBDA_OK) {
+        obda_cmd_service_set_wall_time(unix_s, true);
+    }
 }
 
 obda_err_t obda_vehicle_service_start(void)
@@ -317,7 +358,10 @@ obda_err_t obda_vehicle_service_start(void)
         return OBDA_ERR_NOT_IMPLEMENTED;
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    (void)obda_vs_init(&s_vs, NULL); /* defaults: `unverified`, bench check (OWNER-ACTIONS) */
+    obda_vs_config_t vcfg;
+    obda_vs_config_default(&vcfg); /* `unverified`, bench check (OWNER-ACTIONS) */
+    vcfg.can_reads = CAN_READS_ON != 0; /* a profile speed signal is a standstill source only then */
+    (void)obda_vs_init(&s_vs, &vcfg);
     (void)obda_mt_init(&s_mt, 0u, mono_ms(NULL));
     wired_setup();
     if (s_power_magic != SEL_MAGIC || obda_power_state(&s_power_sm) == OBDA_POWER_DRIVING ||
@@ -348,7 +392,7 @@ obda_err_t obda_vehicle_service_start(void)
     restore_selection();
     xSemaphoreGive(s_lock);
 
-    const obda_cmd_vehicle_hooks_t hooks = {hook_snapshot, hook_report, hook_poll};
+    const obda_cmd_vehicle_hooks_t hooks = {hook_snapshot, hook_report, hook_poll, hook_peek};
     obda_cmd_service_set_vehicle_hooks(&hooks);
     ESP_LOGI(TAG, "vehicle state ready (%u compiled profiles, CAN reads %s)", (unsigned)OBDA_PROFILES_COUNT,
              s_can_ready ? "on" : "off");

@@ -85,7 +85,9 @@ obda_err_t obda_sm_spec_default(obda_sm_kind_t kind, obda_sm_spec_t *out)
             .gap_ms = OBDA_SM_GAP_MIN_MS,
             .output_active_low = false,
             .same_input_toggles = false, /* stop = every relay off */
-            .supports_manual = true,     /* reservation kept by firmware (obda_mt_*) */
+            /* Not until an ignition takeover exists: nothing holds IGN when the key is removed,
+             * so a manual car would stall in gear or be left without a running engine. */
+            .supports_manual = false,
             .has_status_input = true,    /* tach comparator of the stage */
             .status_active_low = true,
             .confirm_ms = 30000u,
@@ -96,6 +98,7 @@ obda_err_t obda_sm_spec_default(obda_sm_kind_t kind, obda_sm_spec_t *out)
             .crank_rest_ms = 10000u,
             .crank_attempts = 2u,
             .has_brake_input = true,
+            .hw_runtime_limit = false, /* the installer confirms the timer (Kconfig) */
         };
         return OBDA_OK;
     case OBDA_SM_KIND_COUNT:
@@ -124,7 +127,8 @@ obda_err_t obda_sm_spec_check(const obda_sm_spec_t *spec)
              spec->crank_rest_ms >= OBDA_SM_REST_MIN_MS && spec->crank_rest_ms <= OBDA_SM_REST_MAX_MS &&
              spec->crank_attempts >= 1u && spec->crank_attempts <= OBDA_SM_CRANK_ATTEMPTS_MAX;
     } else {
-        ok = ok && !spec->has_bypass && spec->crank_attempts == 0u && spec->crank_max_ms == 0u;
+        ok = ok && !spec->has_bypass && spec->crank_attempts == 0u && spec->crank_max_ms == 0u &&
+             !spec->hw_runtime_limit;
     }
     return ok ? OBDA_OK : OBDA_ERR_INVALID_ARG;
 }

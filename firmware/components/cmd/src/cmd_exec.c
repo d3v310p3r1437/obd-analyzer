@@ -47,6 +47,10 @@ const char *obda_exec_status_name(obda_exec_status_t status)
         return "UNEXPECTED";
     case OBDA_EXEC_TRANSPORT:
         return "TRANSPORT";
+    case OBDA_EXEC_ABORTED:
+        return "ABORTED";
+    case OBDA_EXEC_TIME_LIMIT:
+        return "TIME_LIMIT";
     default:
         return "?";
     }
@@ -75,6 +79,12 @@ obda_err_t obda_cmd_exec_init(obda_cmd_exec_t *ex, const obda_can_bus_t *bus, co
 static bool id_ok(uint32_t id, bool extended)
 {
     return id <= (extended ? OBDA_CAN_ID_29_MAX : OBDA_CAN_ID_11_MAX);
+}
+
+/* One key per ECU address (11- and 29-bit ids kept apart). */
+static uint32_t ecu_key(const obda_plan_step_t *s)
+{
+    return s->tx | (s->extended ? 0x80000000u : 0u);
 }
 
 static bool step_ok(const obda_plan_step_t *s)
@@ -106,7 +116,12 @@ static bool plan_ok(const obda_cmd_plan_t *p)
             return false;
         }
     }
-    return true;
+    return true; /* that a 0x2F takeover is handed back is the plan builder's check */
+}
+
+static bool body_cmd(obda_cmd_id_t id)
+{
+    return id == OBDA_CMD_LOCK || id == OBDA_CMD_UNLOCK || id == OBDA_CMD_MIRROR_FOLD || id == OBDA_CMD_MIRROR_UNFOLD;
 }
 
 /* ---- running ---- */
@@ -146,8 +161,34 @@ static obda_exec_status_t transport_status(obda_isotp_result_t r)
     return r == OBDA_ISOTP_BUS ? OBDA_EXEC_BUS_ERROR : OBDA_EXEC_TRANSPORT;
 }
 
+/* Plan time limit: has_limit = a body command; started_ms = bus time at begin. */
+typedef struct {
+    bool has_limit;
+    uint32_t started_ms;
+} plan_clock_t;
+
+static bool over_limit(const obda_cmd_exec_t *ex, const plan_clock_t *pc)
+{
+    return pc->has_limit && ex->bus.now_ms(ex->bus.user) - pc->started_ms >= OBDA_EXEC_BODY_PLAN_MAX_MS;
+}
+
+/* The answer deadline, never past the plan's own limit. */
+static uint32_t cap_deadline(const obda_cmd_exec_t *ex, const plan_clock_t *pc, uint32_t wait_ms)
+{
+    uint32_t now = ex->bus.now_ms(ex->bus.user);
+    if (pc->has_limit) {
+        uint32_t used = now - pc->started_ms;
+        uint32_t left = used >= OBDA_EXEC_BODY_PLAN_MAX_MS ? 0u : OBDA_EXEC_BODY_PLAN_MAX_MS - used;
+        if (wait_ms > left) {
+            wait_ms = left;
+        }
+    }
+    return now + wait_ms;
+}
+
 /* One request and its answer. */
-static obda_exec_status_t run_step(obda_cmd_exec_t *ex, const obda_plan_step_t *s, obda_exec_report_t *rep)
+static obda_exec_status_t run_step(obda_cmd_exec_t *ex, const obda_plan_step_t *s, obda_exec_report_t *rep,
+                                   const plan_clock_t *pc)
 {
     const obda_can_bus_t *bus = &ex->bus;
     obda_isotp_addr_t addr = {s->tx, s->rx, s->extended};
@@ -163,11 +204,14 @@ static obda_exec_status_t run_step(obda_cmd_exec_t *ex, const obda_plan_step_t *
 
     bool sprm = suppress_positive(s);
     uint8_t pending = 0u;
-    uint32_t deadline = bus->now_ms(bus->user) + ex->cfg.p2_ms;
+    uint32_t deadline = cap_deadline(ex, pc, ex->cfg.p2_ms);
     for (;;) {
         size_t n = 0u;
         r = obda_isotp_recv(bus, &addr, deadline, ex->resp, sizeof ex->resp, &n, &ex->cfg.isotp);
         if (r == OBDA_ISOTP_TIMEOUT) {
+            if (over_limit(ex, pc)) {
+                return OBDA_EXEC_TIME_LIMIT;
+            }
             /* With suppress-positive-response silence is success, unless the ECU announced an
              * answer with 0x78 (ISO 14229-1: the final response is then always sent). */
             return (sprm && pending == 0u) ? OBDA_EXEC_OK : OBDA_EXEC_TIMEOUT;
@@ -181,7 +225,10 @@ static obda_exec_status_t run_step(obda_cmd_exec_t *ex, const obda_plan_step_t *
                 if (++pending > ex->cfg.max_pending) {
                     return OBDA_EXEC_PENDING_LIMIT;
                 }
-                deadline = bus->now_ms(bus->user) + ex->cfg.p2_star_ms;
+                if (over_limit(ex, pc)) {
+                    return OBDA_EXEC_TIME_LIMIT;
+                }
+                deadline = cap_deadline(ex, pc, ex->cfg.p2_star_ms);
                 continue;
             }
             rep->nrc = ex->resp[2];
@@ -197,28 +244,53 @@ static obda_exec_status_t run_step(obda_cmd_exec_t *ex, const obda_plan_step_t *
     }
 }
 
+static bool same_did(const obda_plan_step_t *a, const obda_plan_step_t *b)
+{
+    return a->request[1] == b->request[1] && a->request[2] == b->request[2];
+}
+
+/* A 0x2F step that takes an output over (any control option but returnControlToECU). */
+static bool is_io_takeover(const obda_plan_step_t *s)
+{
+    return s->request[0] == 0x2Fu && s->request_len >= 4u && !obda_action_is_return_control(s->request, s->request_len);
+}
+
 /* After a failure: send the plan's own later default-session steps for ECUs that a session step
- * of this run may have left outside the default session. Results are not checked. */
-static void cleanup_sessions(obda_cmd_exec_t *ex, const obda_cmd_plan_t *p, uint8_t failed,
-                             const bool *nondefault, obda_exec_report_t *rep)
+ * of this run may have left outside the default session, and its own later 0x2F
+ * returnControlToECU steps for outputs a 0x2F step of this run took over. Results are not
+ * checked; no plan time limit (each is one request with its p2 wait). */
+static void cleanup_after(obda_cmd_exec_t *ex, const obda_cmd_plan_t *p, uint8_t failed, const bool *nondefault,
+                          const bool *taken, obda_exec_report_t *rep)
 {
     bool open[OBDA_PLAN_MAX_STEPS];
+    bool held[OBDA_PLAN_MAX_STEPS];
     memcpy(open, nondefault, sizeof open);
+    memcpy(held, taken, sizeof held);
+    const plan_clock_t no_limit = {false, 0u};
     for (uint8_t j = (uint8_t)(failed + 1u); j < p->step_count; j++) {
         const obda_plan_step_t *s = &p->steps[j];
-        if (!is_default_session(s)) {
+        bool session = is_default_session(s);
+        bool give_back = obda_action_is_return_control(s->request, s->request_len);
+        if (!session && !give_back) {
             continue;
         }
         bool needed = false;
         for (uint8_t i = 0u; i < p->step_count; i++) {
-            if (open[i] && p->steps[i].tx == s->tx && p->steps[i].extended == s->extended) {
+            if (ecu_key(&p->steps[i]) != ecu_key(s)) {
+                continue;
+            }
+            if (session && open[i]) {
                 open[i] = false;
+                needed = true;
+            }
+            if (give_back && held[i] && same_did(&p->steps[i], s)) {
+                held[i] = false;
                 needed = true;
             }
         }
         if (needed) {
             obda_exec_report_t scratch = *rep;
-            (void)run_step(ex, s, &scratch);
+            (void)run_step(ex, s, &scratch, &no_limit);
             rep->requests = scratch.requests;
             rep->cleanup = true;
         }
@@ -248,6 +320,7 @@ obda_exec_status_t obda_cmd_exec_run(obda_cmd_exec_t *ex, const obda_cmd_plan_t 
             rep.status = OBDA_EXEC_BUS_ERROR;
         } else {
             rep.status = OBDA_EXEC_OK;
+            const plan_clock_t pc = {body_cmd(plan->cmd), ex->bus.now_ms(ex->bus.user)};
             if (plan->has_wake) {
                 /* Rule 4 exception: the profile's verified wake frame, only when the plan has it. */
                 rate_wait(ex);
@@ -263,9 +336,28 @@ obda_exec_status_t obda_cmd_exec_run(obda_cmd_exec_t *ex, const obda_cmd_plan_t 
                 }
             }
             bool nondefault[OBDA_PLAN_MAX_STEPS];
+            bool taken[OBDA_PLAN_MAX_STEPS];
             memset(nondefault, 0, sizeof nondefault);
+            memset(taken, 0, sizeof taken);
             for (uint8_t i = 0u; i < plan->step_count && rep.status == OBDA_EXEC_OK; i++) {
                 const obda_plan_step_t *s = &plan->steps[i];
+                if (i > 0u) {
+                    obda_exec_status_t stop = OBDA_EXEC_OK;
+                    if (over_limit(ex, &pc)) {
+                        stop = OBDA_EXEC_TIME_LIMIT;
+                    } else if (ex->may_continue != NULL && !ex->may_continue(ex->guard_user, plan)) {
+                        stop = OBDA_EXEC_ABORTED;
+                    }
+                    if (stop != OBDA_EXEC_OK) {
+                        rep.status = stop;
+                        rep.failed_step = i;
+                        /* steps before i ran; give back what they took (from i on) */
+                        cleanup_after(ex, plan, (uint8_t)(i - 1u), nondefault, taken, &rep);
+                        break;
+                    }
+                }
+                /* marked before the answer: a timed-out takeover may still have happened */
+                taken[i] = is_io_takeover(s);
                 if (is_session_change(s)) {
                     /* marked before the answer: a timed-out switch may still have happened */
                     bool to_default = is_default_session(s);
@@ -276,11 +368,11 @@ obda_exec_status_t obda_cmd_exec_run(obda_cmd_exec_t *ex, const obda_cmd_plan_t 
                     }
                     nondefault[i] = !to_default;
                 }
-                obda_exec_status_t st = run_step(ex, s, &rep);
+                obda_exec_status_t st = run_step(ex, s, &rep, &pc);
                 if (st != OBDA_EXEC_OK) {
                     rep.status = st;
                     rep.failed_step = i;
-                    cleanup_sessions(ex, plan, i, nondefault, &rep);
+                    cleanup_after(ex, plan, i, nondefault, taken, &rep);
                     break;
                 }
                 rep.steps_done++;

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "obda_b64url.h"
+#include "obda_cmd_clock.h"
 #include "obda_cmd_pipeline.h"
 #include "obda_cmd_store_mem.h"
 #include "obda_crypto.h"
@@ -182,6 +183,7 @@ static void good_vehicle(void)
     g_veh.battery_mv = 12600u;
     g_veh.battery_at_ms = g_now;
     g_veh.power_state = OBDA_POWER_STANDBY;
+    g_veh.sources = OBDA_IL_SRC_CAR_SPEED | OBDA_IL_SRC_GNSS;
 }
 
 /* Moves the clocks forward and keeps the vehicle readings fresh. */
@@ -328,6 +330,28 @@ static obda_pipe_disposition_t sms_in(const char *text, obda_pipe_outcome_t *out
     return obda_pipe_handle_sms(&g_pipe, text, strlen(text), false, out);
 }
 
+/* The same from a given sender number (the key of the bad-MAC lockout). */
+static obda_pipe_disposition_t sms_from(const char *sender, const char *text, obda_pipe_outcome_t *out)
+{
+    return obda_pipe_handle_sms_from(&g_pipe, sender, text, strlen(text), false, out);
+}
+
+/* A request SMS for another kid (make_sms is for 7f3a1). */
+static const char *make_sms_kid(const char *code, const char *kid, uint32_t ctr, uint32_t ts, const uint8_t k_user[32])
+{
+    static char sms[OBDA_SMS_MAX_LEN + 1];
+    char body[64];
+    char msg[160];
+    uint8_t tag[32];
+    char mac[32];
+    snprintf(body, sizeof body, "1.%s.%s.%lu.%lu", code, kid, (unsigned long)ctr, (unsigned long)ts);
+    int n = snprintf(msg, sizeof msg, "OBDA-SMS|%s|%s", g_device_id, body);
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_crypto_hmac_sha256(k_user, 32u, (const uint8_t *)msg, (size_t)n, tag));
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_b64url_encode(tag, 16u, mac, sizeof mac, NULL));
+    snprintf(sms, sizeof sms, "%s.%s", body, mac);
+    return sms;
+}
+
 /* The reply verifies with K_user and has the expected status and data. */
 static void expect_reply(unsigned idx, const char *cmd, uint32_t ctr, const char *status, const char *data)
 {
@@ -361,21 +385,29 @@ static size_t mqtt_vector(unsigned i)
     return (size_t)n;
 }
 
-/* Signs a canonical payload with the vectors' test server key. */
-static size_t mqtt_signed(const char *cmd, const char *cmd_id, uint32_t ctr, const char *kid, const char *params)
+/* Signs a canonical payload with the vectors' test server key, with the given issued_at / expires_at. */
+static size_t mqtt_signed_at(const char *cmd, const char *cmd_id, uint32_t ctr, const char *kid, const char *params,
+                             uint32_t issued_at, uint32_t expires_at)
 {
     char payload[512];
     uint8_t sig[64];
     char sig_text[90];
     snprintf(payload, sizeof payload,
-             "{\"cmd\":\"%s\",\"cmd_id\":\"%s\",\"ctr\":%lu,\"device_id\":\"%s\",\"expires_at\":1727600030,"
-             "\"issued_at\":1727600000,\"kid\":\"%s\",\"params\":%s,\"v\":1}",
-             cmd, cmd_id, (unsigned long)ctr, g_device_id, kid, params);
+             "{\"cmd\":\"%s\",\"cmd_id\":\"%s\",\"ctr\":%lu,\"device_id\":\"%s\",\"expires_at\":%lu,"
+             "\"issued_at\":%lu,\"kid\":\"%s\",\"params\":%s,\"v\":1}",
+             cmd, cmd_id, (unsigned long)ctr, g_device_id, (unsigned long)expires_at, (unsigned long)issued_at, kid,
+             params);
     TEST_ASSERT_EQUAL_INT(1, test_p256_sign(g_sk, (const uint8_t *)payload, strlen(payload), sig));
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_b64url_encode(sig, sizeof sig, sig_text, sizeof sig_text, NULL));
     int n = snprintf(g_text, sizeof g_text, "{\"payload\":%s,\"sig\":\"%s\"}", payload, sig_text);
     TEST_ASSERT_TRUE(n > 0 && (size_t)n < sizeof g_text);
     return (size_t)n;
+}
+
+/* A command the server signs now: g_wall is the server's clock (it moves with advance()), TTL 30 s. */
+static size_t mqtt_signed(const char *cmd, const char *cmd_id, uint32_t ctr, const char *kid, const char *params)
+{
+    return mqtt_signed_at(cmd, cmd_id, ctr, kid, params, g_wall, g_wall + 30u);
 }
 
 /* Publish idx is command-reply-v1.json "replies" entry `name`: same topic, exactly the same bytes. */
@@ -416,26 +448,37 @@ static size_t admin_vector(unsigned i)
         c = g_kids.doc.nodes[c].next;
     }
     vec_cstr(&g_kids, c, "envelope", g_text, sizeof g_text);
+    /* The server signed it at issued_at: its clock (g_wall) is at least there (section 10.1). */
+    uint32_t issued_at = (uint32_t)vec_int(&g_kids, vec_get(&g_kids, c, "payload"), "issued_at");
+    if (g_wall < issued_at) {
+        g_wall = issued_at;
+    }
     return strlen(g_text);
 }
 
-enum { KV_CLAIM, KV_UNBIND, KV_TRANSFER, KV_ROLES, KV_EMPTY, KV_EIGHT };
+enum { KV_CLAIM, KV_UNBIND, KV_TRANSFER, KV_ROLES, KV_EMPTY, KV_EIGHT, KV_LOST, KV_U32 };
 
 /* A kid table (kids = the JSON array's contents) signed with the vectors' test server key. */
-static size_t admin_signed(const char *device_id, uint32_t table_ver, const char *kids)
+static size_t admin_signed_at(const char *device_id, uint32_t table_ver, const char *kids, uint32_t issued_at,
+                              uint32_t expires_at)
 {
     char payload[1024];
     uint8_t sig[64];
     char sig_text[90];
     snprintf(payload, sizeof payload,
-             "{\"device_id\":\"%s\",\"expires_at\":1765000900,\"issued_at\":1765000600,\"kids\":[%s],"
+             "{\"device_id\":\"%s\",\"expires_at\":%lu,\"issued_at\":%lu,\"kids\":[%s],"
              "\"table_ver\":%lu,\"type\":\"kid_table\",\"v\":1}",
-             device_id, kids, (unsigned long)table_ver);
+             device_id, (unsigned long)expires_at, (unsigned long)issued_at, kids, (unsigned long)table_ver);
     TEST_ASSERT_EQUAL_INT(1, test_p256_sign(g_sk, (const uint8_t *)payload, strlen(payload), sig));
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_b64url_encode(sig, sizeof sig, sig_text, sizeof sig_text, NULL));
     int n = snprintf(g_text, sizeof g_text, "{\"payload\":%s,\"sig\":\"%s\"}", payload, sig_text);
     TEST_ASSERT_TRUE(n > 0 && (size_t)n < sizeof g_text);
     return (size_t)n;
+}
+
+static size_t admin_signed(const char *device_id, uint32_t table_ver, const char *kids)
+{
+    return admin_signed_at(device_id, table_ver, kids, 1765000600u, 1765000900u);
 }
 
 static obda_pipe_disposition_t admin_in(size_t len, obda_pipe_outcome_t *out)
@@ -505,6 +548,12 @@ static void test_sms_vectors_end_to_end(void)
         vec_cstr(&g_sms, c, "sms", text, sizeof text);
         vec_cstr(&g_sms, c, "cmd", code, sizeof code);
         uint32_t ctr = (uint32_t)vec_int(&g_sms, c, "ctr");
+        /* UNL and EST need a trusted clock (section 10.5), here set to the vector's own ts; the
+         * others run without one (ESP's ts, 2^32 - 1, would be outside any window). */
+        g_wall_trusted = strcmp(code, "UNL") == 0 || strcmp(code, "EST") == 0;
+        if (g_wall_trusted) {
+            g_wall = (uint32_t)vec_int(&g_sms, c, "ts");
+        }
         obda_pipe_outcome_t out;
         obda_pipe_disposition_t d = sms_in(text, &out);
         TEST_ASSERT_EQUAL_INT(OBDA_SMS_OK, out.sms_result);
@@ -577,8 +626,7 @@ static void test_sms_negative_vectors(void)
         uint32_t last = (uint32_t)vec_int(&g_sms, cx, "last_ctr");
         g_mem.durable.kids[0].last_ctr = last;
         g_mem.durable.kids[0].revoked = vec_bool(&g_sms, cx, "revoked");
-        g_mem.durable.kids[0].lock_pending = false;
-        obda_auth_lockout_init(&g_mem.vol.lockout[0]); /* each vector alone: no lockout from earlier BAD_MACs */
+        obda_auth_senders_init(&g_mem.vol.senders); /* each vector alone: no lockout from earlier BAD_MACs */
         advance(61000u);
         TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
         g_wall_trusted = vec_bool(&g_sms, cx, "clock_trusted");
@@ -612,7 +660,7 @@ static void test_sms_negative_vectors(void)
         }
         seen++;
     }
-    TEST_ASSERT_EQUAL_UINT(35u, seen);
+    TEST_ASSERT_EQUAL_UINT(38u, seen);
 }
 
 static void test_sms_unauthenticated_messages_are_dropped(void)
@@ -632,26 +680,44 @@ static void test_sms_bad_mac_lockout(void)
 {
     static const uint8_t wrong[32] = {1};
     obda_pipe_outcome_t out;
+    /* A stranger (who sees the kid in clear text) sends 5 junk SMS for the owner's kid. */
     for (uint32_t i = 0u; i < OBDA_AUTH_MAX_FAILS; i++) {
-        TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(make_sms("LCK", 142u + i, 0u, wrong), &out));
+        TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_from("+97688000001", make_sms("LCK", 142u + i, 0u, wrong), &out));
         TEST_ASSERT_EQUAL_INT(OBDA_SMS_BAD_MAC, out.sms_result);
     }
-    TEST_ASSERT_TRUE(g_mem.durable.kids[0].lock_pending); /* durable: survives a cold boot */
-    /* Locked: even a valid message is dropped before its MAC is checked. */
+    /* That sender is locked: even a valid message from it is dropped before its MAC is checked. */
     const char *good = make_sms("LCK", 142u, 0u, g_k_user);
-    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(good, &out));
-    TEST_ASSERT_EQUAL_INT(OBDA_SMS_UNKNOWN_KID, out.sms_result);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_from("+97688000001", good, &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_INTERNAL, out.sms_result); /* never verified */
     TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
     TEST_ASSERT_EQUAL_UINT32(141u, g_mem.durable.kids[0].last_ctr);
-
-    /* A cold boot does not end the lock: it starts again for the full 15 min. */
-    reboot(true);
-    advance(OBDA_AUTH_LOCKOUT_MS - 1000u);
-    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(good, &out));
-    advance(2000u);
-    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(good, &out));
-    TEST_ASSERT_FALSE(g_mem.durable.kids[0].lock_pending);
+    /* The owner's own number is not locked out: the kid still works. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97699000000", good, &out));
     expect_reply(0u, "LCK", 142u, "OK", "-");
+    /* The stranger's lock ends after 15 min, and a warm restart keeps it until then. */
+    reboot(false);
+    advance(OBDA_AUTH_LOCKOUT_MS - 1000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_from("+97688000001", make_sms("STA", 143u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_INTERNAL, out.sms_result);
+    advance(2000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97688000001", make_sms("STA", 143u, 0u, g_k_user), &out));
+    /* The lock table holds a keyed tag, never the number. */
+    const uint8_t *raw = (const uint8_t *)&g_mem.vol;
+    for (size_t i = 0u; i + 11u <= sizeof g_mem.vol; i++) {
+        TEST_ASSERT_FALSE(memcmp(raw + i, "97688000001", 11u) == 0);
+    }
+}
+
+static void test_sms_lockout_ends_with_a_cold_boot(void)
+{
+    static const uint8_t wrong[32] = {1};
+    obda_pipe_outcome_t out;
+    for (uint32_t i = 0u; i < OBDA_AUTH_MAX_FAILS; i++) {
+        sms_from("+97688000001", make_sms("LCK", 142u + i, 0u, wrong), &out);
+    }
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_from("+97688000001", make_sms("STA", 142u, 0u, g_k_user), &out));
+    reboot(true); /* RTC memory lost: no lock (cutting the power needs the car) */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97688000001", make_sms("STA", 142u, 0u, g_k_user), &out));
 }
 
 static void test_sms_good_mac_resets_the_failure_run(void)
@@ -659,13 +725,36 @@ static void test_sms_good_mac_resets_the_failure_run(void)
     static const uint8_t wrong[32] = {1};
     obda_pipe_outcome_t out;
     for (uint32_t i = 0u; i < OBDA_AUTH_MAX_FAILS - 1u; i++) {
-        sms_in(make_sms("STA", 500u + i, 0u, wrong), &out);
+        sms_from("+97699000000", make_sms("STA", 500u + i, 0u, wrong), &out);
     }
-    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(make_sms("STA", 142u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97699000000", make_sms("STA", 142u, 0u, g_k_user), &out));
     advance(2000u);
-    sms_in(make_sms("STA", 600u, 0u, wrong), &out);
-    TEST_ASSERT_FALSE(g_mem.durable.kids[0].lock_pending);
-    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(make_sms("STA", 143u, 0u, g_k_user), &out));
+    sms_from("+97699000000", make_sms("STA", 600u, 0u, wrong), &out);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97699000000", make_sms("STA", 143u, 0u, g_k_user), &out));
+}
+
+static void test_sms_global_cap_spares_proven_senders(void)
+{
+    static const uint8_t wrong[32] = {1};
+    obda_pipe_outcome_t out;
+    char sender[24];
+    /* The owner's number has sent a valid SMS before. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97699000000", make_sms("STA", 142u, 0u, g_k_user), &out));
+    /* Junk from many numbers (each below its own lock) reaches the global cap. */
+    for (uint32_t i = 0u; i < OBDA_AUTH_GLOBAL_MAX_FAILS; i++) {
+        snprintf(sender, sizeof sender, "+9768800%04lu", (unsigned long)i);
+        TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_from(sender, make_sms("LCK", 900u + i, 0u, wrong), &out));
+        TEST_ASSERT_EQUAL_INT(OBDA_SMS_BAD_MAC, out.sms_result);
+    }
+    /* An unproven number is no longer verified, even with a valid MAC ... */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_from("+97677000000", make_sms("STA", 143u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_INTERNAL, out.sms_result);
+    /* ... but the owner's proven number still is. */
+    advance(2000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97699000000", make_sms("STA", 144u, 0u, g_k_user), &out));
+    /* The window ends after 15 min. */
+    advance(OBDA_AUTH_LOCKOUT_MS);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_from("+97677000000", make_sms("STA", 145u, 0u, g_k_user), &out));
 }
 
 static void test_sms_expired_commits_the_counter_and_answers_denied(void)
@@ -724,7 +813,8 @@ static void test_sms_interlock_denials(void)
 {
     obda_pipe_outcome_t out;
     g_veh.vehicle_speed.kmh_x10 = 120u; /* moving */
-    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, sms_in(make_sms("UNL", 142u, 0u, g_k_user), &out));
+    g_wall_trusted = true; /* UNL needs a trusted clock and its ts (section 10.5, 10.6) */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, sms_in(make_sms("UNL", 142u, g_wall, g_k_user), &out));
     expect_reply(0u, "UNL", 142u, "PRECOND", "SPEED_NOT_ZERO");
     advance(3000u);
     memset(&g_veh, 0, sizeof g_veh); /* nothing read: unknown = unsafe */
@@ -799,15 +889,16 @@ static void test_mqtt_vectors_end_to_end(void)
     TEST_ASSERT_EQUAL_UINT32(1024u, g_mem.durable.mqtt_last_ctr);
     TEST_ASSERT_EQUAL_INT(OBDA_CMD_LOCK, g_exec_last);
 
-    /* ENGINE_START, ctr 1025: params has run_minutes only, no garage acknowledgement. */
-    advance(3000u);
+    /* ENGINE_START, ctr 1025, signed 60 s later: params has run_minutes only, no garage
+     * acknowledgement. A trusted clock (ENGINE_START needs it, section 10.5) gives ts. */
+    advance(60000u);
+    g_wall_trusted = true;
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(mqtt_vector(1u), &out));
     expect_golden(2u, "engine_start_ack");
     expect_golden(3u, "engine_start_precond");
 
-    /* STATUS, ctr 1026: data in the result; a trusted clock gives ts. */
-    advance(3000u);
-    g_wall_trusted = true;
+    /* STATUS, ctr 1026, signed 40 s later: data in the result, ts from the trusted clock. */
+    advance(40000u);
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, mqtt_in(mqtt_vector(2u), &out));
     expect_golden(4u, "status_ack");
     /* The executor gave vbat_mv, locked, engine: published in key order. */
@@ -952,6 +1043,7 @@ static void test_mqtt_kid_checks(void)
 
 static void test_mqtt_engine_start_with_garage_ack(void)
 {
+    g_wall_trusted = true; /* ENGINE_START needs a trusted clock (section 10.5) */
     obda_pipe_outcome_t out;
     size_t len = mqtt_signed("ENGINE_START", "33333333-3333-4333-8333-333333333333", 1001u, "7f3a1",
                              "{\"garage_ack\":true,\"run_minutes\":10}");
@@ -966,9 +1058,15 @@ static void test_mqtt_engine_start_with_garage_ack(void)
     len = mqtt_signed("ENGINE_STOP", "33333333-3333-4333-8333-333333333334", 1002u, "7f3a1", "{}");
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, mqtt_in(len, &out));
     TEST_ASSERT_EQUAL_INT(OBDA_CMD_ENGINE_STOP, g_exec_last);
+    /* finding B: the session stays open until the engine reads off */
+    TEST_ASSERT_TRUE(g_pipe.vol.history.remote_active);
+    TEST_ASSERT_TRUE(g_pipe.vol.history.stop_attempted);
     /* garage_ack false or of the wrong type is no acknowledgement. */
     advance(120000u);
     good_vehicle();
+    bool ran = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_pipe_tick(&g_pipe, &ran));
+    TEST_ASSERT_FALSE(ran);
     len = mqtt_signed("ENGINE_START", "33333333-3333-4333-8333-333333333335", 1003u, "7f3a1", "{\"garage_ack\":false}");
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
     EXPECT_REASON("GARAGE_ACK_MISSING", out);
@@ -979,6 +1077,7 @@ static void test_mqtt_engine_start_with_garage_ack(void)
 
 static void test_cold_boot_blocks_engine_start_and_stop(void)
 {
+    g_wall_trusted = true; /* ENGINE_START needs a trusted clock (section 10.5) */
     obda_pipe_outcome_t out;
     size_t len = mqtt_signed("ENGINE_START", "44444444-4444-4444-8444-444444444444", 1001u, "7f3a1",
                              "{\"garage_ack\":true}");
@@ -1102,7 +1201,7 @@ static void test_admin_sync_end_to_end(void)
     TEST_ASSERT_TRUE(out.reply_sent);
     expect_admin_ack(0u, "{\"cur_ver\":1765000000,\"status\":\"APPLIED\",\"table_ver\":1765000000,\"ts\":0,"
                          "\"type\":\"kid_table\",\"v\":1}");
-    TEST_ASSERT_EQUAL_UINT(saves + 2u, g_mem.durable_saves);
+    TEST_ASSERT_EQUAL_UINT(saves + 3u, g_mem.durable_saves); /* time floor, table, version */
     TEST_ASSERT_EQUAL_UINT32(OBDA_PIPE_SAVE_KVER, g_mem.last_parts);
     TEST_ASSERT_EQUAL_UINT32(1765000000u, g_mem.durable.kid_table_ver);
     TEST_ASSERT_EQUAL_UINT(1u, table_size());
@@ -1197,8 +1296,7 @@ static void test_admin_sync_end_to_end(void)
 static void test_admin_kept_kid_keeps_its_limits(void)
 {
     obda_pipe_outcome_t out;
-    /* setUp's kid sits in slot 0 with a bad-MAC run and a rate-window entry. */
-    g_pipe.vol.lockout[0].fails = 2u;
+    /* setUp's kid sits in slot 0 with a rate-window entry. */
     g_pipe.vol.rate[0].count = 1u;
     g_pipe.vol.rate[0].at_ms[0] = g_now;
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_UNBIND), &out));
@@ -1208,9 +1306,7 @@ static void test_admin_kept_kid_keeps_its_limits(void)
     TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
     TEST_ASSERT_EQUAL_STRING("9c2b7", g_pipe.durable.kids[0].kid);
     TEST_ASSERT_EQUAL_STRING("7f3a1", g_pipe.durable.kids[1].kid);
-    TEST_ASSERT_EQUAL_UINT(0u, g_pipe.vol.lockout[0].fails);
     TEST_ASSERT_EQUAL_UINT(0u, g_pipe.vol.rate[0].count);
-    TEST_ASSERT_EQUAL_UINT(2u, g_pipe.vol.lockout[1].fails);
     TEST_ASSERT_EQUAL_UINT(1u, g_pipe.vol.rate[1].count);
     TEST_ASSERT_EQUAL_MEMORY(&g_pipe.vol, &g_mem.vol, sizeof g_mem.vol); /* saved to RTC memory */
 }
@@ -1228,6 +1324,8 @@ static void test_admin_revocation_is_final_and_kids_never_change(void)
         {"{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}", "UNREVOKE"},
         {"{\"epoch\":2,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}", "KID_CHANGED"},
         {"{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"owner\",\"user_id\":\"u_other\"}", "KID_CHANGED"},
+        {"{\"epoch\":1,\"gen\":1,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}",
+         "KID_CHANGED"},
         /* A valid new row does not make an invalid one pass. */
         {"{\"epoch\":5,\"kid\":\"n1\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_new\"},"
          "{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}",
@@ -1244,7 +1342,9 @@ static void test_admin_revocation_is_final_and_kids_never_change(void)
                  "\"type\":\"kid_table\",\"v\":1}",
                  cases[i].reason);
         expect_admin_ack(0u, json);
-        TEST_ASSERT_EQUAL_UINT(saves, g_mem.durable_saves);
+        /* Only the signed time floor was stored (section 10.1), by the first of these tables. */
+        TEST_ASSERT_EQUAL_UINT(saves + 1u, g_mem.durable_saves);
+        TEST_ASSERT_EQUAL_UINT32(OBDA_PIPE_SAVE_FLOOR, g_mem.last_parts);
         TEST_ASSERT_EQUAL_UINT(1u, table_size());
         TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);
         TEST_ASSERT_EQUAL_UINT32(1765000100u, g_pipe.durable.kid_table_ver);
@@ -1257,6 +1357,151 @@ static void test_admin_revocation_is_final_and_kids_never_change(void)
                  &out));
     TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
     TEST_ASSERT_EQUAL_UINT(OBDA_ROLE_VIEWER, table_kid("7f3a1")->role);
+}
+
+/* K_user of the vectors' owner for a key generation (lost phone). */
+static void k_user_gen(uint32_t gen, uint8_t out[32])
+{
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sms_derive_user_key_gen(g_k_dev, "u_7f3a", 1u, gen, out));
+}
+
+static void test_admin_lost_phone_new_generation(void)
+{
+    obda_pipe_outcome_t out;
+    uint8_t k_gen1[32];
+    k_user_gen(1u, k_gen1);
+    /* The owner's phone (gen 0, kid 7f3a1) works before. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(make_sms("STA", 142u, 0u, g_k_user), &out));
+    advance(2000u);
+    /* "This phone was lost": gen 1, a new kid with a counter floor; the old kid is revoked. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_LOST), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    const obda_pipe_kid_t *fresh = table_kid("m4q0p");
+    TEST_ASSERT_NOT_NULL(fresh);
+    TEST_ASSERT_EQUAL_UINT32(1u, fresh->gen);
+    TEST_ASSERT_EQUAL_UINT32(1765000590u, fresh->last_ctr);
+    TEST_ASSERT_TRUE(table_kid("7f3a1")->revoked);
+    TEST_ASSERT_EQUAL_UINT32(0u, table_kid("7f3a1")->gen);
+    TEST_ASSERT_EQUAL_UINT32(142u, table_kid("7f3a1")->last_ctr); /* a kept kid keeps its own counter */
+    TEST_ASSERT_EQUAL_UINT32(1765000555u, g_mem.durable.mqtt_last_ctr); /* on flash */
+    TEST_ASSERT_EQUAL_MEMORY(g_pipe.durable.kids, g_mem.durable.kids, sizeof g_mem.durable.kids);
+
+    reset_outputs();
+    /* The lost phone's key (gen 0) is refused, under the old kid and under the new one. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(make_sms("STA", 143u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_REVOKED, out.sms_result);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(make_sms_kid("STA", "m4q0p", 1765000600u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_BAD_MAC, out.sms_result);
+    /* The new key works above the floor, not at or below it. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(make_sms_kid("STA", "m4q0p", 1765000590u, 0u, k_gen1), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_REPLAY, out.sms_result);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(make_sms_kid("STA", "m4q0p", 1765000591u, 0u, k_gen1), &out));
+    obda_sms_reply_t r;
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_OK, obda_sms_verify_reply(g_sms_text[0], strlen(g_sms_text[0]), k_gen1, g_device_id, &r));
+    TEST_ASSERT_EQUAL_STRING("STA", r.cmd->sms_code);
+}
+
+static void test_admin_floors_stop_replay_after_counters_were_lost(void)
+{
+    obda_pipe_outcome_t out;
+    uint8_t k_gen1[32];
+    k_user_gen(1u, k_gen1);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_LOST), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    /* Messages captured while the device worked normally. */
+    static char old_sms[OBDA_SMS_MAX_LEN + 1];
+    snprintf(old_sms, sizeof old_sms, "%s", make_sms_kid("LCK", "m4q0p", 1765000591u, 0u, k_gen1));
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(old_sms, &out));
+    advance(3000u);
+
+    /* The command area of NVS is erased: no table, counters 0, no time floor. */
+    obda_pipe_deinit(&g_pipe);
+    memset(&g_mem.durable, 0, sizeof g_mem.durable);
+    g_mem.durable.version = OBDA_PIPE_STORE_VERSION;
+    obda_store_mem_cold_boot(&g_mem);
+    g_now = 5000u;
+    g_wall_trusted = false;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
+    reset_outputs();
+    /* The server re-sends the table (here: the same version, re-signed later) with its floors. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_LOST), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT32(1765000590u, table_kid("m4q0p")->last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(1765000555u, g_pipe.durable.mqtt_last_ctr);
+    /* An old SMS at or below the floor stays a replay. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(make_sms_kid("LCK", "m4q0p", 1765000590u, 0u, k_gen1), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_REPLAY, out.sms_result);
+    /* An old MQTT command at or below the floor is a replay too, never run. */
+    size_t len = mqtt_signed_at("LOCK", "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f", 1765000555u, "m4q0p", "{}",
+                                1765000550u, 1765000580u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_MQTT_REPLAY, out.mqtt_result);
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+    (void)old_sms;
+}
+
+static void test_admin_floors_only_raise_counters(void)
+{
+    obda_pipe_outcome_t out;
+    /* Counters above the floors stay where they are. */
+    g_mem.durable.kids[0].last_ctr = 4000000000u;
+    g_mem.durable.mqtt_last_ctr = 4000000000u;
+    reboot(false);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_LOST), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT32(4000000000u, table_kid("7f3a1")->last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(4000000000u, g_pipe.durable.mqtt_last_ctr);
+    /* The u32 limit vector: floors at 4294967295 accepted. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_U32), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT32(4294967295u, table_kid("z9")->last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(4294967295u, table_kid("z9")->gen);
+    TEST_ASSERT_EQUAL_UINT32(4294967295u, g_pipe.durable.mqtt_last_ctr);
+}
+
+static void test_admin_mqtt_floor_store_failure_keeps_it_in_ram(void)
+{
+    obda_pipe_outcome_t out;
+    g_mem.fail_parts = OBDA_PIPE_SAVE_MQTT;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN, admin_in(admin_vector(KV_LOST), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack); /* the table still applies */
+    TEST_ASSERT_EQUAL_UINT32(1765000555u, g_pipe.durable.mqtt_last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(1000u, g_mem.durable.mqtt_last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(1765000555u, g_mem.vol.unsaved_mqtt_ctr); /* back after a warm restart */
+    g_mem.fail_parts = 0u;
+    reboot(false);
+    TEST_ASSERT_EQUAL_UINT32(1765000555u, g_mem.durable.mqtt_last_ctr);
+}
+
+static void test_store_v2_rows_convert_with_gen_zero(void)
+{
+    static obda_pipe_kid_v2_t v2[OBDA_PIPE_MAX_KIDS];
+    static obda_pipe_kid_t v3[OBDA_PIPE_MAX_KIDS];
+    memset(v2, 0, sizeof v2);
+    memset(v3, 0xA5, sizeof v3);
+    v2[0].used = true;
+    snprintf(v2[0].kid, sizeof v2[0].kid, "7f3a1");
+    snprintf(v2[0].user_id, sizeof v2[0].user_id, "u_7f3a");
+    v2[0].epoch = 1u;
+    v2[0].last_ctr = 141u;
+    v2[0].revoked = true;
+    v2[0].role = OBDA_ROLE_DRIVER;
+    v2[0].lock_pending = true;
+    snprintf(v2[0].sms_to, sizeof v2[0].sms_to, "+97699000000");
+    obda_pipe_kids_from_v2(v2, v3);
+    TEST_ASSERT_TRUE(v3[0].used);
+    TEST_ASSERT_EQUAL_STRING("7f3a1", v3[0].kid);
+    TEST_ASSERT_EQUAL_STRING("u_7f3a", v3[0].user_id);
+    TEST_ASSERT_EQUAL_UINT32(1u, v3[0].epoch);
+    TEST_ASSERT_EQUAL_UINT32(0u, v3[0].gen);
+    TEST_ASSERT_EQUAL_UINT32(141u, v3[0].last_ctr);
+    TEST_ASSERT_TRUE(v3[0].revoked);
+    TEST_ASSERT_EQUAL_UINT(OBDA_ROLE_DRIVER, v3[0].role);
+    TEST_ASSERT_EQUAL_STRING("+97699000000", v3[0].sms_to);
+    for (size_t i = 1u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        TEST_ASSERT_FALSE(v3[i].used);
+        TEST_ASSERT_EQUAL_UINT32(0u, v3[i].gen);
+    }
 }
 
 static void test_admin_storage_failures(void)
@@ -1334,6 +1579,7 @@ static void test_admin_rejections_and_drops(void)
 
 static void test_tick_stops_an_overdue_remote_start(void)
 {
+    g_wall_trusted = true; /* ENGINE_START needs a trusted clock (section 10.5) */
     bool ran = true;
     TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_IDLE, obda_pipe_tick(&g_pipe, &ran)); /* no session */
     TEST_ASSERT_FALSE(ran);
@@ -1360,6 +1606,15 @@ static void test_tick_stops_an_overdue_remote_start(void)
     TEST_ASSERT_EQUAL_UINT(2u, g_exec_calls);
     TEST_ASSERT_EQUAL_INT(OBDA_CMD_ENGINE_STOP, g_exec_last);
     TEST_ASSERT_EQUAL_INT(OBDA_PLAN_CAN_STEPS, g_exec_kind);
+    /* finding B: open (stop attempted) until the engine reads off, no second stop right away */
+    TEST_ASSERT_TRUE(g_mem.vol.history.remote_active);
+    TEST_ASSERT_TRUE(g_mem.vol.history.stop_attempted);
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOPPING, obda_pipe_tick(&g_pipe, &ran));
+    TEST_ASSERT_FALSE(ran);
+    TEST_ASSERT_EQUAL_UINT(2u, g_exec_calls);
+    g_veh.engine_running = (obda_il_flag_t){OBDA_NO, g_now};
+    g_veh.ignition_on = (obda_il_flag_t){OBDA_NO, g_now};
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_pipe_tick(&g_pipe, &ran));
     TEST_ASSERT_FALSE(g_mem.vol.history.remote_active);
     TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_IDLE, obda_pipe_tick(&g_pipe, &ran));
     TEST_ASSERT_EQUAL_UINT(0u, g_pub_out - 2u); /* the watchdog publishes nothing itself */
@@ -1368,6 +1623,7 @@ static void test_tick_stops_an_overdue_remote_start(void)
 
 static void test_tick_ends_the_session_when_driven(void)
 {
+    g_wall_trusted = true; /* ENGINE_START needs a trusted clock (section 10.5) */
     obda_pipe_outcome_t out;
     size_t len = mqtt_signed("ENGINE_START", "88888888-8888-4888-8888-888888888888", 1001u, "7f3a1",
                              "{\"garage_ack\":true}");
@@ -1477,6 +1733,25 @@ static void test_volatile_from_another_clock_counts_as_lost(void)
     obda_pipe_deinit(&g_pipe);
     TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
     TEST_ASSERT_TRUE(g_pipe.cold_boot);
+    /* a stop attempt stamped after "now" is just as untrustworthy (control first: a past one is fine) */
+    obda_pipe_deinit(&g_pipe);
+    g_mem.vol.history.history_lost = false;
+    g_mem.vol.history.remote_active = true;
+    g_mem.vol.history.remote_started_ms = g_now;
+    g_mem.vol.history.stop_attempted = true;
+    g_mem.vol.history.stop_attempt_ms = g_now;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
+    TEST_ASSERT_FALSE(g_pipe.cold_boot);
+    TEST_ASSERT_TRUE(g_pipe.vol.history.remote_active);
+    obda_pipe_deinit(&g_pipe);
+    g_mem.vol.history.history_lost = false;
+    g_mem.vol.history.remote_active = true;
+    g_mem.vol.history.remote_started_ms = g_now;
+    g_mem.vol.history.stop_attempted = true;
+    g_mem.vol.history.stop_attempt_ms = g_now + 1u;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
+    TEST_ASSERT_TRUE(g_pipe.cold_boot);
+    TEST_ASSERT_FALSE(g_pipe.vol.history.remote_active);
 }
 
 static void test_deinit_wipes_keys(void)
@@ -1505,6 +1780,260 @@ static void test_role_table(void)
     TEST_ASSERT_EQUAL_STRING("ERROR", obda_pipe_reason_code(OBDA_PIPE_R_COUNT, OBDA_IL_ALLOW));
 }
 
+/* ---- time (command-protocol.md section 10) ---- */
+
+static const char *last_pub(void)
+{
+    TEST_ASSERT_TRUE(g_pub_out > 0u);
+    return g_pub_payload[g_pub_out - 1u];
+}
+
+#define KID_ROW "{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}"
+
+/* No trusted clock anywhere: the signed floor alone expires a command that was held back. */
+static void test_time_floor_expires_a_withheld_command(void)
+{
+    obda_pipe_outcome_t out;
+    uint32_t w = g_wall;
+    TEST_ASSERT_EQUAL_UINT32(0u, obda_pipe_time_lower_bound(&g_pipe, g_now)); /* nothing signed seen yet */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("STATUS", "a0000000-0000-4000-8000-000000000001", 1001u, "7f3a1", "{}"),
+                                  &out));
+    TEST_ASSERT_EQUAL_UINT32(w, g_mem.durable.time_floor); /* on flash with the counter */
+    TEST_ASSERT_EQUAL_UINT32(w, obda_pipe_time_lower_bound(&g_pipe, g_now));
+    /* The server signs LOCK 5 s later; someone holds it back for two minutes. */
+    advance(5000u);
+    size_t len = mqtt_signed("LOCK", "a0000000-0000-4000-8000-000000000002", 1002u, "7f3a1", "{}");
+    advance(120000u);
+    TEST_ASSERT_TRUE(obda_pipe_time_lower_bound(&g_pipe, g_now) > w + 35u);
+    reset_outputs();
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_MQTT_EXPIRED, out.mqtt_result);
+    EXPECT_REASON("EXPIRED", out);
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+    TEST_ASSERT_NOT_NULL(strstr(last_pub(), "\"reason\":\"EXPIRED\",\"status\":\"DENIED\",\"ts\":0"));
+    TEST_ASSERT_EQUAL_UINT32(1002u, g_mem.durable.mqtt_last_ctr); /* committed: never runs later */
+    /* A command signed now still runs. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("LOCK", "a0000000-0000-4000-8000-000000000003", 1003u, "7f3a1", "{}"),
+                                  &out));
+}
+
+static void test_time_floor_survives_a_cold_boot(void)
+{
+    obda_pipe_outcome_t out;
+    uint32_t w = g_wall;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("STATUS", "b0000000-0000-4000-8000-000000000001", 1001u, "7f3a1", "{}"),
+                                  &out));
+    reboot(true); /* power loss: RAM and RTC gone, the monotonic clock restarts */
+    TEST_ASSERT_EQUAL_UINT32(w, g_pipe.durable.time_floor);
+    TEST_ASSERT_EQUAL_UINT32(w, obda_pipe_time_lower_bound(&g_pipe, g_now));
+    /* A command that had expired before the floor was set never runs, even right after the boot. */
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          mqtt_in(mqtt_signed_at("LOCK", "b0000000-0000-4000-8000-000000000002", 1002u, "7f3a1", "{}",
+                                                 w - 100u, w - 70u),
+                                  &out));
+    EXPECT_REASON("EXPIRED", out);
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("LOCK", "b0000000-0000-4000-8000-000000000003", 1003u, "7f3a1", "{}"),
+                                  &out));
+    TEST_ASSERT_EQUAL_UINT(2u, g_exec_calls); /* STATUS before the boot, this LOCK after */
+}
+
+static void test_time_floor_from_the_kid_table(void)
+{
+    obda_pipe_outcome_t out;
+    /* UNLOCK signed now and held back ... */
+    size_t len = mqtt_signed("UNLOCK", "c0000000-0000-4000-8000-000000000001", 1001u, "7f3a1", "{}");
+    char withheld[2048];
+    memcpy(withheld, g_text, len + 1u);
+    /* ... while a kid table signed 100 s later (its own version counter, not the command counter)
+     * moves the floor ... */
+    advance(100000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN,
+                          admin_in(admin_signed_at(g_device_id, 7u, KID_ROW, g_wall, g_wall + 300u), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_ACK_APPLIED, out.admin_ack);
+    TEST_ASSERT_EQUAL_UINT32(g_wall, g_mem.durable.time_floor);
+    /* ... so the command is refused, with no trusted clock. */
+    reset_outputs();
+    memcpy(g_text, withheld, len + 1u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
+    EXPECT_REASON("EXPIRED", out);
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+    /* And a kid table that expired before a later command was signed is refused too. */
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("STATUS", "c0000000-0000-4000-8000-000000000002", 1002u, "7f3a1", "{}"),
+                                  &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_ADMIN,
+                          admin_in(admin_signed_at(g_device_id, 8u, KID_ROW, g_wall - 400u, g_wall - 100u), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_ADMIN_EXPIRED, out.admin_result);
+    TEST_ASSERT_EQUAL_UINT32(7u, g_pipe.durable.kid_table_ver);
+}
+
+static void test_time_floor_ignores_a_far_future_issued_at_with_a_trusted_clock(void)
+{
+    obda_pipe_outcome_t out;
+    g_wall_trusted = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed_at("STATUS", "d0000000-0000-4000-8000-000000000001", 1001u, "7f3a1", "{}",
+                                                 g_wall + OBDA_CLOCK_FUTURE_S + 1u, g_wall + OBDA_CLOCK_FUTURE_S + 31u),
+                                  &out));
+    TEST_ASSERT_EQUAL_UINT32(0u, g_mem.durable.time_floor); /* a server clock gone wrong does not block the device */
+    advance(2000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed_at("STATUS", "d0000000-0000-4000-8000-000000000002", 1002u, "7f3a1", "{}",
+                                                 g_wall + OBDA_CLOCK_FUTURE_S, g_wall + OBDA_CLOCK_FUTURE_S + 30u),
+                                  &out));
+    TEST_ASSERT_EQUAL_UINT32(g_wall + OBDA_CLOCK_FUTURE_S, g_mem.durable.time_floor);
+    /* Without a trusted clock a signed time is taken as it is. */
+    g_wall_trusted = false;
+    advance(2000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed_at("STATUS", "d0000000-0000-4000-8000-000000000003", 1003u, "7f3a1", "{}",
+                                                 g_wall + 5000u, g_wall + 5030u),
+                                  &out));
+    TEST_ASSERT_EQUAL_UINT32(g_wall + 5000u, g_mem.durable.time_floor);
+}
+
+static void test_mqtt_unlock_and_start_need_a_trusted_clock(void)
+{
+    obda_pipe_outcome_t out;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          mqtt_in(mqtt_signed("UNLOCK", "e0000000-0000-4000-8000-000000000001", 1001u, "7f3a1", "{}"),
+                                  &out));
+    EXPECT_REASON("CLOCK_UNTRUSTED", out);
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_STATUS_PRECOND, out.status);
+    TEST_ASSERT_EQUAL_UINT(2u, g_pub_out); /* ack, then the result */
+    TEST_ASSERT_EQUAL_STRING(TOPIC_ACK, g_pub_topic[0]);
+    TEST_ASSERT_NOT_NULL(strstr(last_pub(), "\"reason\":\"CLOCK_UNTRUSTED\",\"status\":\"PRECOND\""));
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          mqtt_in(mqtt_signed("ENGINE_START", "e0000000-0000-4000-8000-000000000002", 1002u, "7f3a1",
+                                              "{\"garage_ack\":true}"),
+                                  &out));
+    EXPECT_REASON("CLOCK_UNTRUSTED", out);
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+    /* Lower risk commands run on the floor check alone. */
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("LOCK", "e0000000-0000-4000-8000-000000000003", 1003u, "7f3a1", "{}"),
+                                  &out));
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("STATUS", "e0000000-0000-4000-8000-000000000004", 1004u, "7f3a1", "{}"),
+                                  &out));
+    /* A trusted clock that lags the signed floor by more than the slack is not trusted. */
+    g_wall_trusted = true;
+    g_wall -= OBDA_CLOCK_SLACK_S + 5u;
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          mqtt_in(mqtt_signed_at("UNLOCK", "e0000000-0000-4000-8000-000000000005", 1005u, "7f3a1", "{}",
+                                                 g_wall + OBDA_CLOCK_SLACK_S + 5u, g_wall + OBDA_CLOCK_SLACK_S + 35u),
+                                  &out));
+    EXPECT_REASON("CLOCK_UNTRUSTED", out);
+    /* A good trusted clock: UNLOCK runs. */
+    g_wall += OBDA_CLOCK_SLACK_S + 5u;
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED,
+                          mqtt_in(mqtt_signed("UNLOCK", "e0000000-0000-4000-8000-000000000006", 1006u, "7f3a1", "{}"),
+                                  &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_CMD_UNLOCK, g_exec_last);
+}
+
+static void test_sms_unlock_needs_ts_and_a_trusted_clock(void)
+{
+    obda_pipe_outcome_t out;
+    /* ts = 0 on UNL / EST: EXPIRED whatever the clock, the counter is used up. */
+    g_wall_trusted = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, sms_in(make_sms("UNL", 142u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_EXPIRED, out.sms_result);
+    expect_reply(0u, "UNL", 142u, "DENIED", "EXPIRED");
+    g_wall_trusted = false;
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, sms_in(make_sms("EST", 143u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_EXPIRED, out.sms_result);
+    TEST_ASSERT_EQUAL_UINT32(143u, g_mem.durable.kids[0].last_ctr);
+    /* A real ts but no trusted clock: PRECOND/CLOCK_UNTRUSTED. */
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, sms_in(make_sms("UNL", 144u, g_wall, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_OK, out.sms_result);
+    expect_reply(2u, "UNL", 144u, "PRECOND", "CLOCK_UNTRUSTED");
+    /* A real ts outside the window of a trusted clock. */
+    g_wall_trusted = true;
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED,
+                          sms_in(make_sms("UNL", 145u, g_wall - OBDA_SMS_TS_WINDOW_S - 1u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_EXPIRED, out.sms_result);
+    /* In the window: runs. */
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(make_sms("UNL", 146u, g_wall - 10u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_CMD_UNLOCK, g_exec_last);
+    /* Other commands keep ts = 0 as "unknown". */
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(make_sms("LCK", 147u, 0u, g_k_user), &out));
+    g_wall_trusted = false;
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, sms_in(make_sms("STA", 148u, 0u, g_k_user), &out));
+    TEST_ASSERT_EQUAL_UINT(3u, g_exec_calls);
+}
+
+/* The server was told ERROR/STORAGE: after a warm restart the same command must still not run. */
+static void test_mqtt_storage_failure_redelivery_after_restart_is_refused(void)
+{
+    obda_pipe_outcome_t out;
+    g_mem.fail_parts = OBDA_PIPE_SAVE_MQTT;
+    size_t len = mqtt_signed("LOCK", "f0000000-0000-4000-8000-000000000001", 1001u, "7f3a1", "{}");
+    char envelope[2048];
+    memcpy(envelope, g_text, len + 1u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
+    EXPECT_REASON("STORAGE", out);
+    TEST_ASSERT_EQUAL_UINT32(1000u, g_mem.durable.mqtt_last_ctr); /* not on flash */
+    TEST_ASSERT_EQUAL_UINT32(1001u, g_mem.vol.unsaved_mqtt_ctr);  /* noted in RTC memory */
+    /* Restart while the store still fails: RAM takes the noted counter back. */
+    reboot(false);
+    TEST_ASSERT_EQUAL_UINT32(1001u, g_pipe.durable.mqtt_last_ctr);
+    memcpy(g_text, envelope, len + 1u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
+    EXPECT_REASON("REPLAY", out);
+    /* Restart with a working store: the counter reaches flash at init, the note is cleared. */
+    g_mem.fail_parts = 0u;
+    reboot(false);
+    TEST_ASSERT_EQUAL_UINT32(1001u, g_mem.durable.mqtt_last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(0u, g_mem.vol.unsaved_mqtt_ctr);
+    memcpy(g_text, envelope, len + 1u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
+    EXPECT_REASON("REPLAY", out);
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+}
+
+static void test_sms_storage_failure_redelivery_after_restart_is_refused(void)
+{
+    obda_pipe_outcome_t out;
+    g_mem.fail_parts = OBDA_PIPE_SAVE_KIDS;
+    const char *text = "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg";
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, sms_in(text, &out));
+    expect_reply(0u, "LCK", 142u, "ERROR", "STORAGE");
+    TEST_ASSERT_EQUAL_UINT32(141u, g_mem.durable.kids[0].last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(142u, g_mem.vol.unsaved_sms_ctr[0]);
+    g_mem.fail_parts = 0u;
+    reboot(false);
+    TEST_ASSERT_EQUAL_UINT32(142u, g_mem.durable.kids[0].last_ctr);
+    TEST_ASSERT_EQUAL_UINT32(0u, g_mem.vol.unsaved_sms_ctr[0]);
+    advance(3000u);
+    TEST_ASSERT_EQUAL_INT(OBDA_PIPE_DROPPED, sms_in(text, &out));
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_REPLAY, out.sms_result);
+    TEST_ASSERT_EQUAL_UINT(0u, g_exec_calls);
+    /* A noted counter at or below the stored one changes nothing. */
+    obda_pipe_deinit(&g_pipe);
+    g_mem.vol.unsaved_sms_ctr[0] = 100u;
+    unsigned saves = g_mem.durable_saves;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
+    TEST_ASSERT_EQUAL_UINT32(142u, g_pipe.durable.kids[0].last_ctr);
+    TEST_ASSERT_EQUAL_UINT(saves, g_mem.durable_saves);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1515,7 +2044,9 @@ int main(void)
     RUN_TEST(test_sms_negative_vectors);
     RUN_TEST(test_sms_unauthenticated_messages_are_dropped);
     RUN_TEST(test_sms_bad_mac_lockout);
+    RUN_TEST(test_sms_lockout_ends_with_a_cold_boot);
     RUN_TEST(test_sms_good_mac_resets_the_failure_run);
+    RUN_TEST(test_sms_global_cap_spares_proven_senders);
     RUN_TEST(test_sms_expired_commits_the_counter_and_answers_denied);
     RUN_TEST(test_sms_rate_limit_per_kid);
     RUN_TEST(test_sms_role_is_checked);
@@ -1537,6 +2068,11 @@ int main(void)
     RUN_TEST(test_admin_sync_end_to_end);
     RUN_TEST(test_admin_kept_kid_keeps_its_limits);
     RUN_TEST(test_admin_revocation_is_final_and_kids_never_change);
+    RUN_TEST(test_admin_lost_phone_new_generation);
+    RUN_TEST(test_admin_floors_stop_replay_after_counters_were_lost);
+    RUN_TEST(test_admin_floors_only_raise_counters);
+    RUN_TEST(test_admin_mqtt_floor_store_failure_keeps_it_in_ram);
+    RUN_TEST(test_store_v2_rows_convert_with_gen_zero);
     RUN_TEST(test_admin_storage_failures);
     RUN_TEST(test_admin_rejections_and_drops);
     RUN_TEST(test_tick_stops_an_overdue_remote_start);
@@ -1546,6 +2082,14 @@ int main(void)
     RUN_TEST(test_first_boot_has_an_empty_kid_table);
     RUN_TEST(test_volatile_from_another_clock_counts_as_lost);
     RUN_TEST(test_deinit_wipes_keys);
+    RUN_TEST(test_time_floor_expires_a_withheld_command);
+    RUN_TEST(test_time_floor_survives_a_cold_boot);
+    RUN_TEST(test_time_floor_from_the_kid_table);
+    RUN_TEST(test_time_floor_ignores_a_far_future_issued_at_with_a_trusted_clock);
+    RUN_TEST(test_mqtt_unlock_and_start_need_a_trusted_clock);
+    RUN_TEST(test_sms_unlock_needs_ts_and_a_trusted_clock);
+    RUN_TEST(test_mqtt_storage_failure_redelivery_after_restart_is_refused);
+    RUN_TEST(test_sms_storage_failure_redelivery_after_restart_is_refused);
     RUN_TEST(test_role_table);
     return UNITY_END();
 }

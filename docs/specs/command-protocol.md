@@ -19,10 +19,20 @@
 ## 2. Түлхүүр гарган авах
 ```
 K_dev   = 32 байт санамсаргүй (үйлдвэрт provisioning хийхэд)
-K_user  = HKDF-SHA256(ikm = K_dev, salt = "OBDA-v1", info = "sms|" + user_id + "|" + epoch, L = 32)
-kid     = богино ID (≤ 8 тэмдэгт [0-9a-z]), сервер оноож төхөөрөмжид (user_id, epoch, role)-г синк хийнэ
+K_user  = HKDF-SHA256(ikm = K_dev, salt = "OBDA-v1", info, L = 32)
+info    = "sms|" + user_id + "|" + epoch                 (gen = 0)
+        = "sms|" + user_id + "|" + epoch + "|" + gen     (gen ≥ 1)
+kid     = богино ID (≤ 8 тэмдэгт [0-9a-z]), сервер оноож төхөөрөмжид (user_id, epoch, gen, role)-г синк хийнэ
 ```
-Төхөөрөмж `kid → (user_id, epoch, role, last_ctr, revoked)` хүснэгтийг NVS-д хадгална. Энэ хүснэгтийг зөвхөн серверийн гарын үсэгтэй MQTT мессежээр шинэчилнэ.
+Төхөөрөмж `kid → (user_id, epoch, gen, role, last_ctr, revoked)` хүснэгтийг NVS-д хадгална. Энэ хүснэгтийг зөвхөн серверийн гарын үсэгтэй MQTT мессежээр шинэчилнэ.
+
+**Түлхүүрийн үе `gen` (2026-12-24, `SECURITY-REVIEW`, эзэмшигч баталсан засвар):** хэрэглэгч (төхөөрөмж тутамд) бүрийн
+u32 тоо, анхдагч 0. "Энэ утас алдагдсан" (`POST /v1/devices/:id/sms-key/lost`, §7.1) нь тухайн хэрэглэгчийн `gen`-ийг +1
+болгоно → шинэ K_user ба шинэ kid; хуучин kid нь дараагийн kid хүснэгтэд (§9) `revoked` болж, алдсан утасны түлхүүр
+машин дээр ажиллахаа болино. Epoch-оос ялгаатай нь бусад хэрэглэгчийн түлхүүрт нөлөөлөхгүй. `gen` хэзээ ч буурахгүй,
+тэглэгдэхгүй (unbind-д ч). `gen = 0` нь өмнөх 3 талбартай info-г яг хэвээр ашиглана, тиймээс одоо байгаа түлхүүр,
+kid, векторууд өөрчлөгдөхгүй; `user_id`-д `|` байхгүй, epoch ба gen нь аравтын тоо тул 3 ба 4 талбартай info хэзээ ч
+давхцахгүй.
 
 ## 3. SMS формат (GSM-7, ≤ 160 тэмдэгт)
 ```
@@ -30,7 +40,7 @@ kid     = богино ID (≤ 8 тэмдэгт [0-9a-z]), сервер оноо
 ver = "1"
 cmd = STA|GPS|LCK|UNL|MFD|MUF|EST|ESP
 ctr = аравтын бүхэл тоо, kid тус бүрд хатуу өсөх
-ts  = unix секунд (апп-ын цаг); 0 = тодорхойгүй
+ts  = unix секунд (апп-ын цаг); 0 = тодорхойгүй (UNL, EST-д хориотой — §10.6)
 mac = base64url( HMAC-SHA256(K_user, "OBDA-SMS|" + device_id + "|" + body)[0:16] ), padding-гүй (22 тэмдэгт)
 body = "<ver>.<cmd>.<kid>.<ctr>.<ts>"
 ```
@@ -39,8 +49,8 @@ body = "<ver>.<cmd>.<kid>.<ctr>.<ts>"
 2. `kid` бүртгэлтэй, хүчингүй болоогүй эсэх.
 3. MAC шалгах.
 4. `ctr > last_ctr` эсэх → `last_ctr`-ийг шинэчилж NVS-д commit хийх (гүйцэтгэхээс өмнө).
-5. Төхөөрөмжийн цаг найдвартай бөгөөд `ts ≠ 0` бол `|now − ts| ≤ 300` эсэх.
-6. Эрх (role) болон interlock шалгах → гүйцэтгэх.
+5. Цаг (§10.6): UNL, EST-д `ts = 0` → `EXPIRED`. Төхөөрөмжийн цаг итгэмжтэй (§10.3) бөгөөд `ts ≠ 0` бол `|now − ts| ≤ 300` эсэх.
+6. Эрх (role), UNL/EST-д итгэмжтэй цаг (§10.5, үгүй бол `PRECOND`/`CLOCK_UNTRUSTED`), interlock шалгах → гүйцэтгэх.
 
 **Хариу SMS** (илгээгч дугаар руу биш, kid-д бүртгэлтэй дугаар руу):
 ```
@@ -58,7 +68,7 @@ v1/dev/{device_id}/ack        device → server   QoS1  (хүлээн авсан
 v1/dev/{device_id}/result     device → server   QoS1
 v1/dev/{device_id}/state      device → server   QoS1, retained
 v1/dev/{device_id}/telemetry  device → server   QoS0
-v1/dev/{device_id}/event      device → server   QoS1  (alert, last-gasp)
+v1/dev/{device_id}/event      device → server   QoS1  (alert, last-gasp; remote_start_overdue — 2026-12-24, backend хараахан хүлээж авахгүй)
 v1/dev/{device_id}/admin      server → device   QoS1  (kid sync, revoke, ota)
 ```
 Командын payload (CBOR эсвэл JSON; v1 = JSON, canonical: түлхүүрүүд цагаан толгойн дарааллаар, зай авахгүй):
@@ -67,7 +77,8 @@ v1/dev/{device_id}/admin      server → device   QoS1  (kid sync, revoke, ota)
  "expires_at":1727600030,"issued_at":1727600000,"kid":"7f3a1","params":{},"v":1}
 ```
 Гарын үсэг: `sig = ECDSA-P256-SHA256(server_sk, canonical_json)`, `r || s` (64 байт, `s ≤ n/2`) → `{"payload": <above>, "sig": "<base64url>"}`. Дэлгэрэнгүй: §6 дүгнэлт 7, 10.
-Төхөөрөмж: гарын үсэг → device_id → server counter → хугацаа → interlock гэсэн дарааллаар шалгана.
+Төхөөрөмж: гарын үсэг → device_id → server counter → хугацаа (§10.4) → interlock гэсэн дарааллаар шалгана.
+UNLOCK, ENGINE_START-д итгэмжтэй цаг заавал (§10.5).
 `cmd_id`-ийн сүүлийн 64-ийг санаж, давхар ирвэл өмнөх үр дүнг дахин илгээнэ.
 
 ## 5. Test vectors (Python stdlib + `cryptography`-оор шалгасан)
@@ -87,6 +98,10 @@ K_user   = 5c179a568f4edc81b67a2329375fffd8f9dc0a096ea013ab3628078adb72876d
 - `sms-v1.json`: 8 командын вектор, `key_derivation` (epoch 2, өөр user), `reply_vectors`, `negative_vectors` (context + хүлээгдэх `expect` код), `negative_reply_vectors`.
 - `mqtt-v1.json`: canonical JSON, ECDSA P-256 гарын үсэг (RFC 6979 A.2.5-ийн **туршилтын** түлхүүр), сөрөг векторууд (high-S, r/s хүрээнээс гадуур г.м.).
 - `expect` кодууд — SMS: `OK FORMAT UNKNOWN_KID REVOKED BAD_MAC REPLAY EXPIRED`; MQTT: `OK FORMAT BAD_SIGNATURE SCHEMA WRONG_DEVICE REPLAY EXPIRED`.
+- 2026-12-23 (§10.6): `sms-v1.json` `negative_vectors`-д `ts = 0`-тэй UNL (итгэмжтэй цаг) ба EST (итгэмжгүй цаг) → `EXPIRED` гэсэн 2 вектор нэмсэн. Формат өөрчлөгдөөгүй.
+- 2026-12-24 (§2 `gen`, §9.2 floor): `sms-v1.json` `key_derivation`-д `gen`, `info`-той 3 вектор (gen 0 = эх вектор,
+  gen 1, gen = u32 max), `negative_vectors`-д "өөр gen-ий түлхүүр → `BAD_MAC`". `kid-table-v1.json`-д 2 вектор
+  ("lost phone", u32 хязгаар) ба `gen`/`ctr_floor`/`mqtt_ctr_floor`-ийн 10 сөрөг вектор. Хуучин векторууд өөрчлөгдөөгүй.
 
 ## 6. v1 тодруулга — САНАЛ (P0-05, `SECURITY-REVIEW` хүлээгдэж буй)
 Spec-д тодорхойгүй байсан, TS хэрэгжүүлэлт болон векторуудад дараах шийдлийг баримталсан. Хүн хянаж батлах хэрэгтэй.
@@ -113,6 +128,7 @@ Spec-д тодорхойгүй байсан, TS хэрэгжүүлэлт бол�
 | POST | `/v1/devices/:deviceId/commands` | `202` → `CommandView` |
 | GET | `/v1/devices/:deviceId/commands/:commandId` | `CommandView` |
 | GET | `/v1/devices/:deviceId/commands?limit=1..50&cursor=` | `{ "items": CommandView[], "nextCursor": string \| null }` (шинэ нь эхэнд; анхдагч limit 20) |
+| POST | `/v1/devices/:deviceId/sms-key/lost` | `200` → `{ deviceId, revokedKid, kid, epoch, gen }` — "энэ утас алдагдсан" (§2 `gen`): зөвхөн эзэмшигч өөрийн түлхүүрт; үргэлж `smskey-revoke:<deviceId>` step-up; `KID_SYNC` унтраалттай бол `503 kid_sync_not_configured`; цагт ≤ `SMS_KEY_MAX_ISSUES_PER_HOUR` |
 
 POST-ийн бие (илүү талбар → `400 invalid_request`):
 ```json
@@ -138,7 +154,7 @@ POST-ийн бие (илүү талбар → `400 invalid_request`):
 1. Shape (zod) → whitelist ба параметр → эзэмшил (404) → `status = active` (409) → `confirm` → idempotency.
 2. Signer тохируулсан эсэх, MQTT transport байгаа эсэх (503) → rate limit (429).
 3. `ctr = max(last_ctr + 1, unix_now)` — төхөөрөмж тутмын, хэзээ ч буурахгүй, unbind-д ч устгахгүй (`device_command_counters`). `cmd_id` = шинэ UUIDv4. `issued_at = unix_now`, `expires_at = issued_at + 30` (`COMMAND_TTL_SECONDS`, 10…120).
-4. `kid` = HMAC(серверийн түлхүүр, device_id | user_id | key_epoch)-ийн эхний 40 бит, 8 тэмдэгт `[0-9a-v]` (§2-ын `[0-9a-z]{1,8}` дотор). Нэг эзэмшлийн хугацаанд тогтмол, unbind/шилжүүлэлтэд (epoch +1) өөрчлөгдөнө.
+4. `kid` = HMAC(серверийн түлхүүр, device_id | user_id | key_epoch [| gen])-ийн эхний 40 бит, 8 тэмдэгт `[0-9a-v]` (§2-ын `[0-9a-z]{1,8}` дотор; `gen = 0` бол өмнөх шигээ 4 хэсэг). Нэг эзэмшлийн хугацаанд тогтмол, unbind/шилжүүлэлтэд (epoch +1) ба утас алдагдахад (`gen` +1) өөрчлөгдөнө.
 5. `CommandSigner` порт (KMS) §4-ийн дагуу гарын үсэг зурна (`@obda/protocol` `signCommand`-той byte-ээр ижил байх ёстой) → бичлэг + аудит → `v1/dev/{device_id}/cmd` руу QoS1, retain-гүй publish (offline үед дараалалд тавихгүй).
 
 ### 7.3 Төхөөрөмжийн хариу (MQTT bridge, `$share/obda/v1/dev/+/{ack,result}`)
@@ -158,6 +174,13 @@ POST-ийн бие (илүү талбар → `400 invalid_request`):
 | Хэрэглэгч, бүх төхөөрөмж | 20 / мин, 200 / өдөр |
 
 Тогтмол цонх (fixed window). Idempotent давталт хязгаарт тооцогдохгүй. Төхөөрөмж өөрөө дахин шалгана.
+
+**Эзэмшигчийн нөөц (2026-12-24, `SECURITY-REVIEW`):** төхөөрөмжийн хязгаарууд (дээрх) бүх хэрэглэгчид нийтлэг (машиныг
+хамгаална). Эзэмшигчээс бусад (хуваалцсан хэрэглэгч, флотын гишүүн) нэмж (1) өөрийн (төхөөрөмж, хэрэглэгч)-ийн цонхтой —
+хязгаар бүрийн `limit − max(1, ⌊limit/3⌋)` (6 → 4, 4 → 3, 3 → 2, 2 → 1); (2) бүх эзэмшигч бус хамтдаа нэг цонхтой —
+`limit − 1`. Тиймээс 2 ба түүнээс их хязгаар бүрээс эзэмшигчид дор хаяж нэг удаа үлдэнэ. 1-ийн хязгаар (1/сек, 1/2 сек,
+1/мин) нь завсрын дүрэм тул нийтлэг хэвээр. Аль нэг хязгаар татгалзсан хүсэлт өмнөх хязгааруудаас авсан эрхээ буцааж
+өгнө (`RateLimiter.refund`): татгалзсан хүсэлт хэний ч эрхийг идэхгүй.
 
 ### 7.5 Аудит
 `command_audit` — зөвхөн нэмэх (append-only; DB trigger UPDATE/DELETE/TRUNCATE-г татгалзана). Үйл явдал: `denied` (шалтгаан = API алдааны код, команд үүсээгүй), `created`, `sent`, `publish_failed`, `acked`, `completed`, `expired`. Талбар: хэн (user, session), юу (device, command, cmd_id, ctr, kid, signer key id), хэзээ, үр дүн (status, reason), `has_location` (байршил өөрөө биш). VIN, түлхүүр, гарын үсэг, payload, байршил, утасны дугаар **бичигдэхгүй**. Командын бичлэг 90 хоног (`COMMAND_RETENTION_DAYS`), эзэмшил дуусахад устна; аудитын хадгалах хугацаа — эзэмшигчийн шийдвэр.
@@ -189,7 +212,8 @@ result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{"<key>":<int|bool>,...}
 - `data`: зөвхөн `OK` ба ≥ 1 талбартай үед. 1…8 түлхүүр `[a-z0-9_]{1,32}` (давхардалгүй), утга нь ±(2⁵³−1) доторх
   бүхэл тоо эсвэл `true`/`false`. Өөр төрөл (мөр, бутархай, объект), хоосон объект, 8-аас олон түлхүүр → `schema`.
 - `reason`: зөвхөн `OK` биш үед, `^[A-Z][A-Z0-9_]{0,31}$`: interlock-ийн нэр (`SPEED_NOT_ZERO` г.м.), `EXPIRED`, `REPLAY`,
-  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `ROLE`, `RATE_LIMITED`, `STORAGE`, `EXEC_FAILED`, `EXEC_BUSY`, `EXEC_UNSUPPORTED`.
+  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `ROLE`, `RATE_LIMITED`, `STORAGE`, `EXEC_FAILED`, `EXEC_BUSY`, `EXEC_UNSUPPORTED`,
+  `CLOCK_UNTRUSTED` (`PRECOND`-той, §10.5).
 - `replay: true`: firmware-ийн сүүлийн 64 `cmd_id`-ийн cache-аас дахин илгээсэн result (data-гүй — байршлыг flash-д
   хадгалахгүй). Backend үүнийг энгийн result шиг шалгана: эцсийн төлөвтэй командад `duplicate`.
 
@@ -209,7 +233,7 @@ result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{"<key>":<int|bool>,...}
 - **Ack**: гарын үсэг, device, counter, хугацаа шалгагдсан шинэ команд, counter flash-д бичигдсэн, kid мэдэгдэж байгаа ба
   цуцлагдаагүй үед, rate limit/interlock-оос **өмнө** нэг удаа. `EXPIRED`, `REPLAY`, `WRONG_DEVICE`, `UNKNOWN_KID`,
   `REVOKED`, `STORAGE`-д ack илгээхгүй (шууд result).
-- **Result**: гүйцэтгэлийн үр дүн, эсвэл `DENIED`/`WRONG_DEVICE`, `DENIED`/`EXPIRED`, `ERROR`/`STORAGE`,
+- **Result**: гүйцэтгэлийн үр дүн (итгэмжтэй цаггүй UNLOCK/ENGINE_START → `PRECOND`/`CLOCK_UNTRUSTED`, §10.5), эсвэл `DENIED`/`WRONG_DEVICE`, `DENIED`/`EXPIRED`, `ERROR`/`STORAGE`,
   `DENIED`/`UNKNOWN_KID`, `DENIED`/`REVOKED`, counter давтагдсан ба cache-д байхгүй бол `DENIED`/`REPLAY`.
 - Хариугүй: `FORMAT`, `BAD_SIGNATURE`, `SCHEMA`, дотоод алдаа (баталгаажаагүй мессеж).
 
@@ -267,9 +291,12 @@ Topic `v1/dev/{device_id}/admin` (§4), QoS1, **retain-гүй**. Envelope нь �
 | `table_ver` | u32, ≥ 1, төхөөрөмж тутамд хатуу өсөх |
 | `issued_at`, `expires_at` | u32 unix секунд, `expires_at ≥ issued_at` |
 | `kids` | 0…8 мөр (firmware `OBDA_PIPE_MAX_KIDS`), `kid` давхардахгүй |
+| `mqtt_ctr_floor` | заавал биш, u32 ≥ 1 (0 үед байхгүй): серверийн өгсөн хамгийн их MQTT командын counter |
 | `kids[].kid` | `[0-9a-z]{1,8}` (§6.2) |
 | `kids[].user_id` | `[A-Za-z0-9_-]{1,64}` (§6.2) — §2-ын HKDF-ийн оролт |
 | `kids[].epoch` | u32 — §2-ын HKDF-ийн оролт |
+| `kids[].gen` | заавал биш, u32 ≥ 1 (0 үед байхгүй; `0` гэж бичвэл `SCHEMA`) — §2-ын түлхүүрийн үе, kid-ийн нэг хэсэг |
+| `kids[].ctr_floor` | заавал биш, u32 ≥ 1 (0 үед байхгүй): SMS counter-ийн доод хязгаар (доорх "Counter floor") |
 | `kids[].role` | `"viewer"` (STATUS, LOCATE) · `"driver"` (+ LOCK, UNLOCK, MIRROR_*) · `"owner"` (+ ENGINE_*) — firmware 1/2/3 (OWNER-ACTIONS P4-02 санал 1). Хуваалцалтын мөрүүд (`user_id = g_…`): `access-control.md §3` |
 | `kids[].revoked` | bool |
 | `kids[].sms_to` | заавал биш, `^\+[1-9][0-9]{6,14}$` (E.164): хариу SMS-ийн дугаар. Байхгүй = энэ kid-д хариу SMS илгээхгүй |
@@ -280,7 +307,20 @@ Topic `v1/dev/{device_id}/admin` (§4), QoS1, **retain-гүй**. Envelope нь �
 - **Хэмжээ:** envelope ≤ 1024 байт (модемын `OBDA_MODEM_PAYLOAD_MAX`, firmware `OBDA_MQTT_MAX_LEN`), JSON-ий зангилаа
   ≤ 96, үүрлэлт ≤ 4. Сервер багтахгүй бол хамгийн хуучин `revoked` мөрийг хасна; идэвхтэй мөр хэзээ ч хасагдахгүй
   (идэвхтэй мөрүүд дангаараа багтахгүй бол илгээхгүй, `too_large` гэж логлоно).
-- **K_user MQTT-ээр хэзээ ч явахгүй.** Төхөөрөмж `K_user = HKDF(K_dev, "OBDA-v1", "sms|" + user_id + "|" + epoch)`-ийг
+- **Counter floor (2026-12-24, `SECURITY-REVIEW`).** Өмнө нь төхөөрөмжийн NVS-ийн командын хэсэг арчигдвал сервер
+  хүснэгтийг дахин илгээхэд мөр бүр `last_ctr = 0`-ээс эхэлж, MQTT counter 0 болж, урьд нь барьж авсан бүх SMS/команд
+  дахин хүчинтэй болдог байв. Одоо төхөөрөмж шинэ хүснэгт хэрэгжүүлэхдээ мөр бүрийн SMS counter-ийг
+  `max(өөрийнх, ctr_floor)`, MQTT counter-ийг `max(өөрийнх, mqtt_ctr_floor)` болгоно (зөвхөн өсгөнө). Сервер:
+  `mqtt_ctr_floor` = тухайн төхөөрөмжид өгсөн хамгийн сүүлийн командын counter (`device_command_counters`);
+  `ctr_floor` = энэ kid-ийн үеийн SMS түлхүүрийг олгосон хамгийн сүүлийн `ctrFloor`-ийг илгээх мөчийн
+  `unix_now − 3600` хүртэл өсгөсөн утга (`SMS_CTR_FLOOR_SLACK_SECONDS`); SMS түлхүүр олгогдоогүй ба `revoked` мөрөнд
+  байхгүй. Апп SMS counter-ийг `max(last + 1, утасны unix секунд)` болгодог тул (цаг нь тодорхойгүй бол `last + 1`)
+  илгээхээс нэг цагийн өмнөх SMS бүр floor-оос доош орно. Floor-ууд хувилбарт хадгалагдахгүй, илгээх бүрт (ижил
+  хувилбарын дахин илгээлтэд ч) шинээр бодогдоно: хувилбартаа байгаа төхөөрөмж `CURRENT` гэж юу ч өөрчлөхгүй; NVS-ээ
+  алдсан (`kver = 0`) төхөөрөмж тухайн өдрийн floor-уудтайгаар хэрэгжүүлнэ. **Үлдэх эрсдэл:** NVS арчигдахаас өмнөх
+  сүүлийн 1 цагийн бага эрсдэлтэй SMS (LCK, STA г.м.) дахин хүчинтэй болж болно (UNL/EST-ийг ±300 сек `ts` хаана);
+  утасны цаг 1 цагаас илүү хоцорсон бол дараагийн хүснэгтээс хойш түүний SMS `REPLAY` болж чимээгүй хаягдана.
+- **K_user MQTT-ээр хэзээ ч явахгүй.** Төхөөрөмж `K_user = HKDF(K_dev, "OBDA-v1", "sms|" + user_id + "|" + epoch [+ "|" + gen])`-ийг
   өөрт байгаа `K_dev`-ээс (§2) өөрөө гаргана — `user_id`, `epoch` ирмэгц SMS kid ажиллана. Апп K_user-ийг хэрхэн авах нь
   тусдаа асуулт (OWNER-ACTIONS §5 "K_user олгох урсгал").
 
@@ -291,16 +331,21 @@ Topic `v1/dev/{device_id}/admin` (§4), QoS1, **retain-гүй**. Envelope нь �
 3. `SCHEMA` — §9.2-ын хэлбэр биш (илүү/дутуу талбар, 8-аас олон мөр, давхардсан kid, `table_ver = 0`, үл мэдэгдэх role г.м.).
 4. `WRONG_DEVICE` — `device_id` өөр.
 5. Хувилбар: `table_ver < cur_ver` → `STALE`; `table_ver = cur_ver` → `CURRENT` (юу ч өөрчлөхгүй, дахин ack).
-6. `EXPIRED` — цаг итгэмжтэй (GNSS/NITZ/сервер) ба `now > expires_at`. Цаг итгэмжгүй бол алгасна (хувилбар хамгаална).
+6. `EXPIRED` — `now > expires_at`, `now` нь §10.4-ийнх (итгэмжтэй цаг эсвэл гарын үсэгтэй floor-оос гаргасан доод хязгаар).
+   Аль аль нь байхгүй бол алгасна (хувилбар хамгаална). `issued_at` нь floor-ыг өсгөнө (§10.1).
 7. Хэрэгжүүлэхийн өмнөх шалгалт: хадгалсан хүснэгтэд `revoked` байсан kid шинэд `revoked: false` → `UNREVOKE`
-   (хүчингүй болголт буцаагдахгүй); ижил kid өөр `user_id`/`epoch`-тэй → `KID_CHANGED` (kid нь тэдгээрээс гардаг тул
+   (хүчингүй болголт буцаагдахгүй); ижил kid өөр `user_id`/`epoch`/`gen`-тэй → `KID_CHANGED` (kid нь тэдгээрээс гардаг тул
    серверийн алдаа). Аль алинд нь хүснэгт өөрчлөгдөхгүй.
-8. Хэрэгжүүлэх: шинэ хүснэгт = мессежийн мөрүүд яг тэр чигээрээ. Ижил kid-ийн SMS `last_ctr`, MAC түгжээ (`lock_pending`
-   ба RTC дахь түгжээ, rate limit-ийн цонх) хадгалагдана; шинэ kid `last_ctr = 0`, түгжээгүй; хүснэгтэд байхгүй kid
-   устана (дараа нь `UNKNOWN_KID`). `sms_to` мессежээс (байхгүй = хоосон).
+8. Хэрэгжүүлэх: шинэ хүснэгт = мессежийн мөрүүд яг тэр чигээрээ. Ижил kid-ийн SMS `last_ctr` ба rate limit-ийн цонх
+   хадгалагдана; шинэ kid `last_ctr = 0`; дараа нь мөр бүрийн `last_ctr = max(last_ctr, ctr_floor)`, MQTT counter
+   `max(mqtt_last_ctr, mqtt_ctr_floor)` (MQTT floor-ыг хадгалж чадаагүй бол RAM-д өссөн хэвээр, §10.7-ийн RTC
+   тэмдэглэгээтэй; хүснэгт хэрэгжинэ). Хүснэгтэд байхгүй kid устана (дараа нь `UNKNOWN_KID`). `sms_to` мессежээс
+   (байхгүй = хоосон). MAC түгжээ kid-д биш, илгээгчийн дугаарт (SECURITY.md §3) тул хүснэгттэй хамааралгүй.
 9. NVS: эхлээд `kids` blob, дараа нь `kver` (u32) — хоёулаа commit-той. Хооронд нь тэжээл тасарвал зөвхөн ижил
    хувилбар дахин хэрэгжинэ (аюулгүй); эсрэг дараалал (эхлээд `kver`) хуучин хүснэгтийг шинэ дугаартай үлдээх тул
-   хориотой. `kver` байхгүй = 0 (одоо байгаа төхөөрөмж; store-ийн хувилбар 2 хэвээр, NVS арчих шаардлагагүй).
+   хориотой. `kver` байхгүй = 0 (одоо байгаа төхөөрөмж). Store-ийн хувилбар 3 (2026-12-24: мөрөнд `gen`, `lock_pending`
+   хасагдсан): хувилбар 2-ын `kids` blob-ийг ачаалахдаа `gen = 0`-ээр хөрвүүлж, дараагийн хадгалалт бүгдийг хувилбар
+   3-аар бичнэ — NVS арчих шаардлагагүй.
    Хадгалж чадаагүй бол ack `REJECTED`/`STORAGE`, RAM нь flash-д байгаатай яг ижил үлдэнэ: `kids` бичигдээгүй бол хуучин
    хүснэгт ба хувилбар; `kids` бичигдээд `kver` бичигдээгүй бол шинэ мөрүүд ба хуучин хувилбар (зөвхөн ижил хувилбар
    дахин хэрэгжинэ).
@@ -324,12 +369,14 @@ Golden байт: `kid-table-v1.json` → `acks`.
 
 ### 9.5 Сервер
 - **Агуулга** нь төхөөрөмжийн бичлэг + сүүлд илгээсэн хүснэгтээс: одоогийн binding → идэвхтэй мөр (`kid` = §7.2 алхам 4,
-  `user_id`, `epoch = key_epoch`, `role = "owner"`; хуваалцах эрх одоогоор байхгүй); өмнөх хүснэгтийн бусад мөр →
-  `revoked: true`, шинэ нь эхэнд; нийт ≤ 8 (идэвхтэй нь эхэнд).
+  `user_id`, `epoch = key_epoch`, `gen` > 0 бол `gen`, SMS түлхүүр олгосон бол `ctr_floor`, `role = "owner"`; хуваалцах
+  эрх одоогоор байхгүй); өмнөх хүснэгтийн бусад мөр → `revoked: true` (`gen` хэвээр, `ctr_floor`-гүй), шинэ нь эхэнд;
+  нийт ≤ 8 (идэвхтэй нь эхэнд). Хэмжээг floor-уудын хамгийн өргөн утгаар (u32 max) тооцно.
 - **Өдөөгч:** claim; unbind/шилжүүлэлт (epoch +1 → хуучин kid `revoked`, шинэ эзэмшигчийнх дараагийн хувилбарт хуучныг
   `revoked` хэвээр нь агуулна); бүртгэл устгах (төхөөрөмж бүрийн unbind); role өөрчлөх (хуваалцах эрх нэмэгдэхэд);
   төхөөрөмж "харагдах" (telemetry/event хүлээн авсан) — `KID_SYNC_RESEND_SECONDS` тутамд нэгээс илүүгүй тулгалт;
-  командын result `UNKNOWN_KID` — төхөөрөмж хүснэгтээ алдсан байж болзошгүй тул дахин илгээнэ.
+  командын result `UNKNOWN_KID` — төхөөрөмж хүснэгтээ алдсан байж болзошгүй тул дахин илгээнэ; SMS түлхүүр олгох
+  (`sms_key_issued`, шинэ `ctr_floor`) ба "утас алдагдсан" (`sms_key_lost`, `gen` +1).
 - **Хувилбар:** `table_ver = max(last + 1, unix_now, device cur_ver + 1)` (§7.2-ын `ctr`-тэй адил: хадгалсан утга алдагдсан ч
   буурахгүй). Ижил дугаарыг өөр агуулгаар хэзээ ч ашиглахгүй.
 - **Илгээх:** хүснэгт → zod → `CommandSigner.signKidTable` (командын түлхүүр) → аудит `sent` → QoS1 publish (алдаа →
@@ -355,7 +402,7 @@ Golden байт: `kid-table-v1.json` → `acks`.
 | Хадгалсан `kver`-ээс хойш тэжээл тасарсан | 9.3-ын 9: зөвхөн ижил хувилбар дахин |
 | Төхөөрөмжийн NVS арчигдсан | Хүснэгт хоосон, `kver = 0`; командын `UNKNOWN_KID` result → сервер дахин илгээнэ |
 | Сервер дахин эхэлсэн (санах ойн store) | Төлөв алдагдана; дараагийн тулгалт шинэ хувилбар (`unix_now`) илгээнэ; хүчингүй мөрийн жагсаалт алдагдсан ч тэдгээр kid хүснэгтэд байхгүй = мөн татгалзана |
-| Төхөөрөмжийн цаг итгэмжгүй | Хугацааг алгасна; хувилбар replay-аас хамгаална |
+| Төхөөрөмжийн цаг итгэмжгүй | Гарын үсэгтэй floor-оос гаргасан доод хязгаараар хугацааг шалгана (§10.4); floor ч байхгүй бол алгасна, хувилбар replay-аас хамгаална |
 | Хоёр backend instance | Санах ойн store instance тутамд тул **нэг instance** (PostgreSQL store хүртэл) |
 
 ### 9.7 Аюулгүй байдлын тэмдэглэл
@@ -376,4 +423,55 @@ Golden байт: `kid-table-v1.json` → `acks`.
    дугаарыг апп бүртгүүлэх урсгал (P4-05) ба төхөөрөмжийн flash-д хувийн мэдээлэл хадгалах зөвшөөрөл.
 4. PostgreSQL store ба олон instance; аудитын хадгалах хугацаа (командын аудиттай хамт).
 5. Модем provisioning-той асахад төхөөрөмж өөрөө (reconnect үед) `cur_ver`-ээ мэдээлэх эсэх.
-6. Нэг kid-ийг (алдсан утас) epoch-гүйгээр хүчингүй болгох — одоо epoch +1 нь бүх kid-ийг сольдог.
+6. ~~Нэг kid-ийг (алдсан утас) epoch-гүйгээр хүчингүй болгох — одоо epoch +1 нь бүх kid-ийг сольдог.~~ → §2 `gen`
+   (2026-12-24).
+
+## 10. Төхөөрөмжийн цаг ба командын хугацаа — `SECURITY-REVIEW` (2026-12-23, эзэмшигч баталсан засвар)
+
+> Өмнө нь firmware-д итгэмжтэй цаг огт ирдэггүй байсан (`obda_cmd_service_set_wall_time`-ийг хэн ч дууддаггүй), тиймээс
+> MQTT-ийн `expires_at`, SMS-ийн ±300 сек, kid хүснэгтийн хугацаа хэзээ ч шалгагддаггүй байв: саатсан SMS UNL эсвэл
+> барьж байгаад илгээсэн гарын үсэгтэй команд хэзээ ирсэн ч гүйцэтгэгдэх боломжтой байсан. Хэрэгжүүлэлт:
+> `firmware/components/cmd` (`obda_cmd_clock.h`, `cmd_clock.c`, `cmd_pipeline.c`, `cmd_sms.c`, `cmd_service_idf.c`),
+> `firmware/components/gnss` (`obda_nmea_rmc_time`), `packages/protocol` (`sms.ts`), `apps/mobile` (`remote/sms.ts`).
+
+1. **Гарын үсэгтэй цагийн доод хязгаар (floor).** Гарын үсэг, schema, `device_id` шалгалтыг давсан мессежийн
+   `issued_at`-ийн хамгийн их утгыг төхөөрөмж NVS-д хадгална (`tfloor`, u32; байхгүй = 0, store-ийн хувилбар өөрчлөхгүй):
+   MQTT команд (`OK`, `EXPIRED`, `REPLAY`) ба kid хүснэгт (`OK`, `CURRENT`, `STALE`, `EXPIRED`). MQTT-д шинэ
+   counter-той нэг commit-оор, kid хүснэгтэд тусдаа commit-оор (хүснэгтээс өмнө) бичнэ. Хадгалж чадаагүй бол RAM-д өссөн
+   хэвээр үлдэнэ (зөвхөн хатуурна). **Гарын үсэггүй эх үүсвэр (SMS-ийн `ts`, GNSS, NITZ) floor-ыг хэзээ ч хөдөлгөхгүй.**
+   Итгэмжтэй цагтай үед `issued_at > now + 300` бол floor хөдөлгөхгүй (серверийн цаг урагшаа алдаатай бол бүх командыг
+   удаан хугацаагаар хаахаас сэргийлнэ); мессеж өөрөө ердийнхөөрөө шалгагдана.
+2. **Доод хязгаар `lb`.** RAM-д anchor = (утга, түүнийг тавьсан monotonic ms) хадгална: асахад (хадгалсан floor, асах
+   үеийн ms); дээрх мессежийн `issued_at` одоогийн `lb`-ээс их бол (`issued_at`, одоо). `lb = anchor + e − ⌊e/50⌋`,
+   `e` = anchor-оос хойш өнгөрсөн секунд (RTC цаг 2% хүртэл түргэн явж болохыг тооцож бууруулсан); floor = 0 бол
+   `lb = 0` (мэдээлэл байхгүй). Бодит цаг ≥ `lb` үргэлж (сервер `issued_at`-ийг илгээхээс өмнө тавьдаг).
+3. **Итгэмжтэй цаг.** Одоогоор зөвхөн GNSS: RMC, checksum зөв, статус `A`, NMEA 2.3+ горим `A` эсвэл `D` (талбар
+   байхгүй бол статус `A` хангалттай), цаг ба огноо бүтэн (`hhmmss[.ss]`, `ddmmyy` → 2000–2099 он). Горим `E`
+   (тооцоолсон), `M`, `S`, `N` эсвэл статус `V` → цаг өгөхгүй. Төхөөрөмж (`obda_clock_set`) дараахыг хүлээн авахгүй:
+   2025-01-01-ээс өмнөх цаг; `lb`-ээс 60 сек-ээс илүү хоцорсон цаг; итгэмжтэй цагийг 60 сек + сүүлд тавьснаас хойш
+   өнгөрсөн хугацааны 2%-иас илүү ухраах цаг. Pipeline өөрөө ч `lb`-ээс 60 сек-ээс илүү хоцорсон цагийг итгэмжгүй гэж
+   үзнэ. Итгэмжтэй цаг зөвхөн RAM-д (cold boot ба restart-д алдагдана). NITZ (`+CTZV`, `*PSUTTZ`) холбогдоогүй —
+   `OWNER-ACTIONS.md`. Серверийн цаг зөвхөн floor-оор (гарын үсэгтэй) ирнэ.
+4. **Хугацаа (MQTT команд, kid хүснэгт).** `now > expires_at` → `EXPIRED`. `now` = итгэмжтэй цагтай бол
+   `max(цаг, lb)`, эс бөгөөс `lb`; `lb = 0` ба итгэмжтэй цаггүй бол шалгахгүй. `lb` нь зөвхөн **татгалзахад** хэрэглэгдэнэ,
+   "итгэмжтэй цаг" биш (5-ыг хангахгүй). Иймд floor өссөний дараа хуучин гарын үсэгтэй команд (жишээ нь барьж байгаад
+   илгээсэн) GNSS-гүй байсан ч `EXPIRED` болно. Хариуны `ts` (§8.1, §9.4) = итгэмжтэй цагтай бол `now`, эс бөгөөс 0.
+5. **Эрсдэл өндөр команд (UNLOCK, ENGINE_START), MQTT ба SMS.** Итгэмжтэй цаггүй бол `PRECOND` / `CLOCK_UNTRUSTED`:
+   role шалгалтын дараа, interlock-оос өмнө; rate limit-д тооцогдоно; MQTT-д ack илгээгдсэн байна (§8.3). STATUS, LOCATE,
+   LOCK, MIRROR_*, ENGINE_STOP итгэмжтэй цаггүй ч явна (4-ийн шалгалт хэвээр).
+6. **SMS.** UNL, EST: `ts = 0` → `EXPIRED` (цаг итгэмжтэй эсэхээс үл хамааран; counter commit хийгдэж, `DENIED.EXPIRED`
+   хариу); итгэмжтэй цагтай бол `|now − ts| ≤ 300`; цаг итгэмжгүй бол 5 (`PRECOND.CLOCK_UNTRUSTED`). Бусад SMS команд
+   хуучнаараа (итгэмжтэй цаг ба `ts ≠ 0` үед л ±300 сек). SMS-ийн `ts` floor-д нөлөөлөхгүй. `@obda/protocol` `encodeSms`
+   UNL/EST-д `ts = 0`-ийг `RangeError`-оор татгалзаж, `verifySms` ч `EXPIRED` өгнө; апп утасны цаг тодорхойгүй
+   (< 2024-01-01) үед UNL SMS бэлдэхгүй (`clock_unknown`; EST-ийг SMS-ээр илгээдэггүй).
+7. **Counter хадгалж чадаагүй (`ERROR`/`STORAGE`).** RAM дахь counter өссөн хэвээр (энэ сесст дахин хүргэлт `REPLAY`)
+   ба хадгалагдаагүй утгыг RTC санах ойд (`obda_pipe_volatile_t`: MQTT counter, kid тутмын SMS counter) тэмдэглэнэ.
+   RTC хадгалагдсан дахин асалтад (deep sleep, software reset, watchdog, panic) init энэ утга NVS-ийнхээс их бол RAM-д
+   сэргээж, дахин хадгалахыг оролдоно, тиймээс сервер `failed STORAGE` гэж бүртгэсэн командыг дахин хүргэвэл `REPLAY`
+   болж гүйцэтгэгдэхгүй. Тухайн хэсгийн дараагийн амжилттай хадгалалт тэмдэглэгээг арилгана. **Үлдэх эрсдэл:** тэжээл
+   бүрэн тасарсан (cold boot — RTC алдагдана) бөгөөд тэр хооронд ямар ч хадгалалт амжилтгүй байсан үед л. Тэр үед
+   UNLOCK/ENGINE_START итгэмжтэй цаг шаардах тул 30 сек-ийн хугацаа нь өнгөрсөн команд `EXPIRED` болно; бага эрсдэлтэй
+   команд (LOCK г.м.) дахин гүйцэтгэгдэж болно. Flash бичигдэхгүй байгаа үед өөр найдвартай газар байхгүй.
+8. **Нээлттэй асуулт.** NITZ-ийг итгэмжтэй цагт тооцох эсэх (сүлжээ/хуурамч суурь станцаас ирэх, гарын үсэггүй);
+   серверээс гарын үсэгтэй тусдаа цагийн мессеж (`type: "time"`) хэрэгтэй эсэх (GNSS-гүй газар доорх гаражид UNLOCK
+   ажиллахгүй); 60 сек slack ба 2% drift-ийн утга (bench дээр RTC-ийн бодит зөрүүг хэмжих).

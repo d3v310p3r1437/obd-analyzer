@@ -47,6 +47,17 @@ export class PgRateLimiter implements RateLimiter {
     return { allowed: false, retryAfterMs: Math.max(0, row.window_end - now), hits: row.hits };
   }
 
+  async refund(key: string): Promise<void> {
+    // One statement: the last hit of a window removes its row (hits stays >= 1), any other is decremented.
+    await this.db.query(
+      `WITH last_hit AS (
+         DELETE FROM rate_limits WHERE key_hash = $1 AND hits = 1 AND window_end > ${toTs(2)} RETURNING 1
+       )
+       UPDATE rate_limits SET hits = hits - 1 WHERE key_hash = $1 AND hits > 1 AND window_end > ${toTs(2)}`,
+      [keyedHash(this.key, "rate-limit", key), this.clock.now()],
+    );
+  }
+
   async purgeExpired(): Promise<number> {
     const result = await this.db.query(`DELETE FROM rate_limits WHERE window_end <= ${toTs(1)}`, [
       this.clock.now(),

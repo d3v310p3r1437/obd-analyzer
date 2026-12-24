@@ -9,7 +9,7 @@ import {
   kidTablePayloadSchema,
 } from "@obda/protocol";
 import type { KidSyncPolicy } from "../config.js";
-import type { CommandSigner } from "../ports/commands.js";
+import type { CommandSigner, CommandStore } from "../ports/commands.js";
 import type { DeviceRecord, DeviceRepository } from "../ports/devices.js";
 import type {
   KidSyncAuditEvent,
@@ -20,6 +20,7 @@ import type {
 } from "../ports/kid-sync.js";
 import type { MqttTransport } from "../ports/mqtt.js";
 import type { RateLimiter } from "../ports/repositories.js";
+import type { SmsKeyState, SmsKeyStateStore } from "../ports/sms-key-state.js";
 import type { Clock } from "../shared/clock.js";
 import { type ServerKeys, randomUuid } from "../shared/crypto.js";
 import type { Logger } from "../shared/logger.js";
@@ -72,6 +73,10 @@ export interface KidSyncServiceDeps {
   policy: KidSyncPolicy;
   /** The device's active shares (docs/specs/access-control.md); none when absent. */
   shares?: Pick<AccessResolver, "activeShareKeys">;
+  /** Key generations and SMS grant floors (`gen`, `ctr_floor`); all generation 0 without a floor when absent. */
+  smsKeys?: Pick<SmsKeyStateStore, "listForDevice">;
+  /** The device's last server counter (`mqtt_ctr_floor`); none when absent. */
+  counters?: Pick<CommandStore, "lastCounter">;
 }
 
 const CAS_RETRIES = 3;
@@ -82,6 +87,13 @@ const SIZE_PROBE_SIG = "A".repeat(86);
 const SIZE_PROBE_TIME = 4_294_967_295;
 /** Upper bound of the per-device throttle map (one entry per device seen recently). */
 const MAX_THROTTLE_ENTRIES = 100_000;
+/**
+ * How far an SMS counter floor is raised toward the send time (command-protocol §9.2): the app's SMS counter
+ * is at least its own clock's unix seconds, so a floor of `now − 1 h` refuses every SMS older than an hour
+ * (high-risk ones are refused after 300 s by their `ts` anyway) while a phone clock up to an hour behind
+ * still gets through.
+ */
+export const SMS_CTR_FLOOR_SLACK_SECONDS = 3_600;
 
 /**
  * Kid table sync (command-protocol §9, proposal; KID_SYNC=on). Keeps each device's kid table (§2) in step with
@@ -145,7 +157,8 @@ export class KidSyncService implements KidSyncIngest, KidSyncHooks {
       if (!device) return "unknown_device";
       const state = await store.get(deviceId);
       const shares = (await this.deps.shares?.activeShareKeys(device)) ?? [];
-      const built = this.desiredEntries(device, state?.entries ?? [], shares);
+      const smsKeys = (await this.deps.smsKeys?.listForDevice(device.id)) ?? [];
+      const built = this.desiredEntries(device, state?.entries ?? [], shares, smsKeys);
       if (built === null) {
         await this.auditRaw("too_large", deviceId, state?.version ?? 0, [], trigger, null, null);
         return "too_large";
@@ -185,40 +198,45 @@ export class KidSyncService implements KidSyncIngest, KidSyncHooks {
    * The current owner's kid and the kids of the active shares (active), then the earlier table's other kids
    * as revoked (newest first), at most
    * KID_TABLE_MAX_ENTRIES and small enough for one message: the oldest revoked entries go first. Null when
-   * the active entries alone do not fit.
+   * the active entries alone do not fit. An active entry carries its subject's key generation (`gen`, a lost
+   * phone's old kid then falls to the revoked ones) and, once an SMS key of that generation was handed out,
+   * the grant's counter floor (`ctr_floor`). Revoked entries keep `gen` (it is part of the kid's identity on
+   * the device) and drop `ctr_floor`.
    */
   desiredEntries(
     device: DeviceRecord,
     previous: readonly KidTableEntry[],
     shares: readonly ActiveShareKey[] = [],
+    smsKeys: readonly SmsKeyState[] = [],
   ): KidTableEntry[] | null {
+    const bySubject = new Map(smsKeys.map((s) => [s.subject, s]));
+    const activeEntry = (subject: string, role: KidTableEntry["role"]): KidTableEntry => {
+      const sms = bySubject.get(subject);
+      const gen = sms?.gen ?? 0;
+      return {
+        ...(sms !== undefined && sms.ctrFloor > 0 ? { ctr_floor: sms.ctrFloor } : {}),
+        epoch: device.keyEpoch,
+        ...(gen > 0 ? { gen } : {}),
+        kid: userKid(this.deps.keys, device.id, subject, device.keyEpoch, gen),
+        revoked: false,
+        role,
+        user_id: subject,
+      };
+    };
     const active: KidTableEntry[] = [];
     const binding = device.binding;
     if (binding !== null) {
-      active.push({
-        epoch: device.keyEpoch,
-        kid: userKid(this.deps.keys, device.id, binding.userId, device.keyEpoch),
-        revoked: false,
-        role: "owner",
-        user_id: binding.userId,
-      });
+      active.push(activeEntry(binding.userId, "owner"));
       // Shares after the owner, oldest first. Each has its own key subject (`grantSubject`), so its kid is
       // new even for a person shared before: the device never un-revokes a kid.
-      for (const share of shares) {
-        active.push({
-          epoch: device.keyEpoch,
-          kid: userKid(this.deps.keys, device.id, share.keySubject, device.keyEpoch),
-          revoked: false,
-          role: share.kidRole,
-          user_id: share.keySubject,
-        });
-      }
+      for (const share of shares) active.push(activeEntry(share.keySubject, share.kidRole));
     }
     const activeKids = new Set(active.map((e) => e.kid));
     const revoked: KidTableEntry[] = previous
       .filter((e) => !activeKids.has(e.kid))
       .map((e): KidTableEntry => ({
         epoch: e.epoch,
+        ...(e.gen !== undefined ? { gen: e.gen } : {}),
         kid: e.kid,
         revoked: true,
         role: e.role,
@@ -232,13 +250,14 @@ export class KidSyncService implements KidSyncIngest, KidSyncHooks {
     return entries;
   }
 
-  /** The worst-case envelope of these entries fits in one device message. */
+  /** The worst-case envelope of these entries fits in one device message (floors at their widest too). */
   private fits(deviceId: string, kids: KidTableEntry[]): boolean {
     const payload: KidTablePayload = {
       device_id: deviceId,
       expires_at: SIZE_PROBE_TIME,
       issued_at: SIZE_PROBE_TIME,
-      kids,
+      kids: kids.map((e) => (e.ctr_floor === undefined ? e : { ...e, ctr_floor: SIZE_PROBE_TIME })),
+      mqtt_ctr_floor: SIZE_PROBE_TIME,
       table_ver: SIZE_PROBE_TIME,
       type: "kid_table",
       v: 1,
@@ -246,16 +265,31 @@ export class KidSyncService implements KidSyncIngest, KidSyncHooks {
     return utf8Encode(canonicalJson({ payload, sig: SIZE_PROBE_SIG })).length <= KID_TABLE_MAX_ENVELOPE_BYTES;
   }
 
-  /** Signs `state` afresh (new issued_at/expires_at) and publishes it. True when the broker took it. */
+  /**
+   * Signs `state` afresh (new issued_at/expires_at) and publishes it. True when the broker took it.
+   *
+   * The counter floors are worked out now, not stored with the version (command-protocol §9.2): every send,
+   * a resend of the same version too, carries the device's last server counter (`mqtt_ctr_floor`) and raises
+   * each SMS floor to `now − SMS_CTR_FLOOR_SLACK_SECONDS`. A device that holds the version answers CURRENT and
+   * changes nothing; one that lost its counters (NVS erased, kver 0) applies the version with today's floors.
+   */
   private async send(state: KidSyncState, trigger: KidSyncTrigger, resend: boolean): Promise<boolean> {
     const { transport, clock, policy, logger } = this.deps;
     const now = clock.now();
     const nowS = Math.floor(now / 1000);
+    const lastCounter = Math.min(
+      (await this.deps.counters?.lastCounter(state.deviceId)) ?? 0,
+      SIZE_PROBE_TIME,
+    );
+    const smsFloor = Math.max(1, nowS - SMS_CTR_FLOOR_SLACK_SECONDS);
     const payload = kidTablePayloadSchema.parse({
       device_id: state.deviceId,
       expires_at: nowS + Math.max(1, Math.floor(policy.ttlMs / 1000)),
       issued_at: nowS,
-      kids: state.entries,
+      kids: state.entries.map((e) =>
+        e.ctr_floor === undefined || e.revoked ? e : { ...e, ctr_floor: Math.max(e.ctr_floor, smsFloor) },
+      ),
+      ...(lastCounter > 0 ? { mqtt_ctr_floor: lastCounter } : {}),
       table_ver: state.version,
       type: "kid_table",
       v: 1,

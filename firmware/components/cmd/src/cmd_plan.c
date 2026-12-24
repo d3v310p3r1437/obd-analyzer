@@ -62,10 +62,9 @@ static obda_il_reason_t refuse(obda_cmd_plan_t *out, obda_il_reason_t reason)
     return reason;
 }
 
-/* The engine flag when fresh, else UNKNOWN. */
-static obda_tristate_t engine_now(const obda_il_vehicle_t *v, const obda_il_config_t *cfg, uint64_t now_ms)
+/* A flag's value when fresh, else UNKNOWN. */
+static obda_tristate_t flag_now(const obda_il_flag_t *f, const obda_il_config_t *cfg, uint64_t now_ms)
 {
-    const obda_il_flag_t *f = &v->engine_running;
     if ((f->value != OBDA_YES && f->value != OBDA_NO) || f->at_ms > now_ms ||
         now_ms - f->at_ms > (uint64_t)cfg->state_max_age_ms) {
         return OBDA_UNKNOWN;
@@ -81,14 +80,17 @@ static obda_il_reason_t module_plan(obda_cmd_id_t id, const obda_il_vehicle_t *v
     if (!cfg->remote_start_module_present) {
         return refuse(out, OBDA_IL_NO_REMOTE_START_MODULE);
     }
-    obda_tristate_t engine = engine_now(v, cfg, now_ms);
+    obda_tristate_t engine = flag_now(&v->engine_running, cfg, now_ms);
     uint8_t count;
     if (id == OBDA_CMD_ENGINE_START) {
         if (cfg->transmission == OBDA_IL_TRANS_UNKNOWN) {
             return refuse(out, OBDA_IL_TRANSMISSION_UNKNOWN);
         }
-        if (cfg->transmission == OBDA_IL_TRANS_MANUAL && !sm->supports_manual) {
+        if (cfg->transmission == OBDA_IL_TRANS_MANUAL && (!sm->supports_manual || !cfg->manual_start_opt_in)) {
             return refuse(out, OBDA_IL_MANUAL_UNSUPPORTED);
+        }
+        if (sm->kind == OBDA_SM_DIRECT_RELAY && !sm->hw_runtime_limit) {
+            return refuse(out, OBDA_IL_RELAY_HW_LIMIT_MISSING);
         }
         if (engine != OBDA_NO) {
             /* A toggling input would stop a running engine; and never crank a running one. */
@@ -96,8 +98,10 @@ static obda_il_reason_t module_plan(obda_cmd_id_t id, const obda_il_vehicle_t *v
         }
         count = sm->start_pulses;
     } else {
-        if (sm->same_input_toggles && engine != OBDA_YES) {
-            return refuse(out, engine == OBDA_NO ? OBDA_IL_ENGINE_NOT_RUNNING : OBDA_IL_ENGINE_STATE_UNKNOWN);
+        /* A toggling input: the status input, when wired, decides (finding D). */
+        obda_tristate_t running = sm->has_status_input ? flag_now(&v->module_running, cfg, now_ms) : engine;
+        if (sm->same_input_toggles && running != OBDA_YES) {
+            return refuse(out, running == OBDA_NO ? OBDA_IL_ENGINE_NOT_RUNNING : OBDA_IL_ENGINE_STATE_UNKNOWN);
         }
         count = sm->stop_pulses;
     }
@@ -155,11 +159,16 @@ obda_il_reason_t obda_cmd_plan_build(const obda_cmd_def_t *cmd, const obda_profi
     if (r != OBDA_IL_ALLOW) {
         return refuse(out, r);
     }
+    obda_action_step_ref_t refs[OBDA_PLAN_MAX_STEPS];
     for (uint8_t i = 0; i < action->step_count; i++) {
         r = check_step(profile, &action->steps[i]);
         if (r != OBDA_IL_ALLOW) {
             return refuse(out, r);
         }
+        refs[i] = (obda_action_step_ref_t){action->steps[i].ecu, action->steps[i].request, action->steps[i].request_len};
+    }
+    if (!obda_action_io_control_returned(refs, action->step_count)) {
+        return refuse(out, OBDA_IL_PROFILE_INVALID); /* a 0x2F takeover the plan never hands back */
     }
 
     /* Rule 4: with the ignition not confirmed on, the ECUs may be asleep. Only the profile's

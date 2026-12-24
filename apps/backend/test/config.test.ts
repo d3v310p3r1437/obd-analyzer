@@ -17,6 +17,23 @@ function problems(env: Record<string, string>): string[] {
 }
 
 describe("configuration", () => {
+  it("production refuses delivering SMS keys without the kid table sync (no way to revoke a lost phone)", () => {
+    const smsKey = (env: Record<string, string>) =>
+      problems(env).some((p) => p.startsWith("SMS_KEY_VAULT: delivering"));
+    expect(smsKey({ ...PROD, SMS_KEY_VAULT: "local-dev", SMS_KEY_DEV_FILE: "/k.json" })).toBe(true);
+    expect(
+      smsKey({ ...PROD, SMS_KEY_VAULT: "local-dev", SMS_KEY_DEV_FILE: "/k.json", KID_SYNC: "off" }),
+    ).toBe(true);
+    expect(smsKey({ ...PROD, SMS_KEY_VAULT: "local-dev", SMS_KEY_DEV_FILE: "/k.json", KID_SYNC: "on" })).toBe(
+      false,
+    );
+    expect(smsKey({ ...PROD })).toBe(false); // no vault, nothing to revoke
+    // Development keeps working without it (tests, the local-dev vault).
+    expect(smsKey({ NODE_ENV: "development", SMS_KEY_VAULT: "local-dev", SMS_KEY_DEV_FILE: "/k.json" })).toBe(
+      false,
+    );
+  });
+
   it("keeps the StarLine path off and refuses to turn it on", () => {
     expect(testConfig().remoteStart.starline.enabled).toBe(false);
     expect(problems({ NODE_ENV: "development", REMOTE_START_STARLINE: "1" }).join("\n")).toMatch(

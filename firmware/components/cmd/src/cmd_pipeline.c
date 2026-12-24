@@ -12,6 +12,7 @@
 #endif
 
 #include "cmd_validate.h"
+#include "obda_cmd_clock.h"
 
 _Static_assert(OBDA_ADMIN_MAX_KIDS == OBDA_PIPE_MAX_KIDS, "admin table rows = kid table slots");
 _Static_assert(OBDA_ADMIN_PHONE_MAX == OBDA_PIPE_PHONE_MAX, "sms_to fits the kid table");
@@ -153,6 +154,8 @@ const char *obda_pipe_reason_code(obda_pipe_reason_t reason, obda_il_reason_t il
         return "EXEC_BUSY";
     case OBDA_PIPE_R_EXEC_UNSUPPORTED:
         return "EXEC_UNSUPPORTED";
+    case OBDA_PIPE_R_CLOCK_UNTRUSTED:
+        return "CLOCK_UNTRUSTED";
     case OBDA_PIPE_R_COUNT:
     default:
         return "ERROR";
@@ -254,15 +257,15 @@ static bool volatile_ok(const obda_pipe_volatile_t *v, uint64_t now_ms)
                 return false;
             }
         }
-        const obda_auth_lockout_t *l = &v->lockout[i];
-        if (l->fails >= OBDA_AUTH_MAX_FAILS || (l->locked && l->locked_until_ms > now_ms + OBDA_AUTH_LOCKOUT_MS)) {
-            return false;
-        }
+    }
+    if (!obda_auth_senders_valid(&v->senders, now_ms)) {
+        return false;
     }
     const obda_il_history_t *h = &v->history;
     if (h->init_ms > now_ms || h->start_streak > OBDA_IL_SPEC_START_STREAK ||
         h->sched_count > OBDA_IL_SPEC_SCHEDULED_PER_DAY || (h->has_last_start && h->last_start_ms > now_ms) ||
-        (h->remote_active && h->remote_started_ms > now_ms)) {
+        (h->remote_active && h->remote_started_ms > now_ms) ||
+        (h->remote_active && h->stop_attempted && h->stop_attempt_ms > now_ms)) {
         return false;
     }
     for (size_t c = 0u; c < OBDA_IL_CLASS_COUNT; c++) {
@@ -285,12 +288,8 @@ static obda_err_t volatile_reset(obda_pipe_t *p, uint64_t now_ms)
     p->vol.magic = OBDA_PIPE_VOLATILE_MAGIC;
     for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
         obda_rate_window_init(&p->vol.rate[i]);
-        obda_auth_lockout_init(&p->vol.lockout[i]);
-        if (p->durable.kids[i].used && p->durable.kids[i].lock_pending) {
-            p->vol.lockout[i].locked = true;
-            p->vol.lockout[i].locked_until_ms = now_ms + OBDA_AUTH_LOCKOUT_MS;
-        }
     }
+    obda_auth_senders_init(&p->vol.senders);
     return obda_il_history_init(&p->vol.history, true, now_ms);
 }
 
@@ -301,7 +300,121 @@ static void save_volatile(obda_pipe_t *p)
 
 static obda_err_t save_durable(obda_pipe_t *p, uint32_t parts)
 {
-    return p->cfg.store.save_durable(p->cfg.store.user, &p->durable, parts);
+    obda_err_t err = p->cfg.store.save_durable(p->cfg.store.user, &p->durable, parts);
+    if (err != OBDA_OK) {
+        return err;
+    }
+    /* What RAM had is on flash now: a counter noted as unsaved is no longer needed (section 10.7). */
+    bool changed = false;
+    if ((parts & OBDA_PIPE_SAVE_MQTT) != 0u && p->vol.unsaved_mqtt_ctr != 0u) {
+        p->vol.unsaved_mqtt_ctr = 0u;
+        changed = true;
+    }
+    if ((parts & OBDA_PIPE_SAVE_KIDS) != 0u) {
+        for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+            changed = changed || p->vol.unsaved_sms_ctr[i] != 0u;
+            p->vol.unsaved_sms_ctr[i] = 0u;
+        }
+    }
+    if (changed) {
+        save_volatile(p);
+    }
+    return OBDA_OK;
+}
+
+/*
+ * Stores a counter that RAM already holds. On failure the counter stays in RAM (no replay in this
+ * session) and is noted in RTC memory, so a warm restart puts it back (section 10.7): the server was
+ * told ERROR/STORAGE and a redelivery of that command must never run later.
+ */
+static bool save_counter(obda_pipe_t *p, uint32_t parts, size_t slot)
+{
+    if (save_durable(p, parts) == OBDA_OK) {
+        return true;
+    }
+    if ((parts & OBDA_PIPE_SAVE_MQTT) != 0u) {
+        p->vol.unsaved_mqtt_ctr = p->durable.mqtt_last_ctr;
+    }
+    if ((parts & OBDA_PIPE_SAVE_KIDS) != 0u && slot < OBDA_PIPE_MAX_KIDS) {
+        p->vol.unsaved_sms_ctr[slot] = p->durable.kids[slot].last_ctr;
+    }
+    save_volatile(p);
+    return false;
+}
+
+/* Warm restart: counters noted as unsaved go back into RAM, then to flash if it works now. */
+static void restore_unsaved(obda_pipe_t *p)
+{
+    uint32_t parts = 0u;
+    if (p->vol.unsaved_mqtt_ctr > p->durable.mqtt_last_ctr) {
+        p->durable.mqtt_last_ctr = p->vol.unsaved_mqtt_ctr;
+        parts |= OBDA_PIPE_SAVE_MQTT;
+    } else {
+        p->vol.unsaved_mqtt_ctr = 0u;
+    }
+    for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        obda_pipe_kid_t *k = &p->durable.kids[i];
+        if (k->used && p->vol.unsaved_sms_ctr[i] > k->last_ctr) {
+            k->last_ctr = p->vol.unsaved_sms_ctr[i];
+            parts |= OBDA_PIPE_SAVE_KIDS;
+        } else {
+            p->vol.unsaved_sms_ctr[i] = 0u;
+        }
+    }
+    if (parts != 0u) {
+        (void)save_durable(p, parts); /* failure: the notes stay for the next restart */
+    }
+}
+
+/* ---- time (section 10) ---- */
+
+uint32_t obda_pipe_time_lower_bound(const obda_pipe_t *pipe, uint64_t now_ms)
+{
+    if (pipe == NULL || !pipe->ready) {
+        return 0u;
+    }
+    return obda_clock_lower_bound(pipe->floor_anchor_s, pipe->floor_anchor_ms, now_ms);
+}
+
+typedef struct {
+    bool trusted; /* a trusted clock that does not lag the signed lower bound */
+    uint32_t now; /* trusted: max(clock, lower bound); else the lower bound; 0 = unknown */
+} time_view_t;
+
+static time_view_t time_view(obda_pipe_t *p, uint64_t now_ms)
+{
+    time_view_t tv = {false, 0u};
+    uint32_t lb = obda_clock_lower_bound(p->floor_anchor_s, p->floor_anchor_ms, now_ms);
+    uint32_t wall = 0u;
+    bool trusted = p->cfg.platform.wall_s(p->cfg.platform.user, &wall);
+    if (trusted && (uint64_t)wall + OBDA_CLOCK_SLACK_S < lb) {
+        trusted = false; /* a "trusted" clock behind a signed time is wrong */
+    }
+    tv.trusted = trusted;
+    tv.now = trusted && wall > lb ? wall : lb;
+    return tv;
+}
+
+/*
+ * A verified server message was signed at issued_at: raise the lower-bound anchor and the durable
+ * floor. Returns OBDA_PIPE_SAVE_FLOOR when the durable floor rose (the caller stores it), else 0.
+ * A time far ahead of a trusted clock moves nothing (a server clock gone wrong must not block the
+ * device for long).
+ */
+static uint32_t floor_note(obda_pipe_t *p, uint32_t issued_at, const time_view_t *tv, uint64_t now_ms)
+{
+    if (tv->trusted && (uint64_t)issued_at > (uint64_t)tv->now + OBDA_CLOCK_FUTURE_S) {
+        return 0u;
+    }
+    if (issued_at > obda_clock_lower_bound(p->floor_anchor_s, p->floor_anchor_ms, now_ms)) {
+        p->floor_anchor_s = issued_at;
+        p->floor_anchor_ms = now_ms;
+    }
+    if (issued_at > p->durable.time_floor) {
+        p->durable.time_floor = issued_at;
+        return OBDA_PIPE_SAVE_FLOOR;
+    }
+    return 0u;
 }
 
 /* ---- init ---- */
@@ -327,6 +440,15 @@ obda_err_t obda_pipe_init(obda_pipe_t *pipe, const obda_pipe_config_t *cfg)
         return OBDA_ERR_NOT_FOUND;
     }
 
+    static const char sender_salt[] = "OBDA-v1";
+    static const char sender_info[] = "sender-tag";
+    if (obda_crypto_hkdf_sha256(pipe->keys.k_dev, OBDA_SMS_KEY_LEN, (const uint8_t *)sender_salt,
+                                sizeof sender_salt - 1u, (const uint8_t *)sender_info, sizeof sender_info - 1u,
+                                pipe->sender_key, sizeof pipe->sender_key) != OBDA_OK) {
+        wipe(pipe, sizeof *pipe);
+        return OBDA_ERR_INVALID_ARG;
+    }
+
     err = cfg->store.load_durable(cfg->store.user, &pipe->durable);
     if (err == OBDA_ERR_NOT_FOUND) {
         memset(&pipe->durable, 0, sizeof pipe->durable); /* first boot: provisioning fills the table */
@@ -345,6 +467,11 @@ obda_err_t obda_pipe_init(obda_pipe_t *pipe, const obda_pipe_config_t *cfg)
             return OBDA_ERR_INVALID_ARG;
         }
     }
+    if (!pipe->cold_boot) {
+        restore_unsaved(pipe);
+    }
+    pipe->floor_anchor_s = pipe->durable.time_floor;
+    pipe->floor_anchor_ms = now_ms;
     save_volatile(pipe);
     pipe->ready = true;
     return OBDA_OK;
@@ -373,16 +500,6 @@ static int kid_slot(const obda_pipe_t *p, const char *kid, size_t len)
     return -1;
 }
 
-/* Clears the durable lock flag once a lock is over. */
-static void lockout_sync(obda_pipe_t *p, size_t slot, uint64_t now_ms)
-{
-    bool locked = obda_auth_lockout_active(&p->vol.lockout[slot], now_ms);
-    if (!locked && p->durable.kids[slot].lock_pending) {
-        p->durable.kids[slot].lock_pending = false;
-        (void)save_durable(p, OBDA_PIPE_SAVE_KIDS); /* failure only means a longer lock after a cold boot */
-    }
-}
-
 static bool sms_lookup(void *user, const char *kid, size_t kid_len, obda_sms_kid_record_t *out)
 {
     obda_pipe_t *p = user;
@@ -390,14 +507,10 @@ static bool sms_lookup(void *user, const char *kid, size_t kid_len, obda_sms_kid
     if (slot < 0) {
         return false;
     }
-    lockout_sync(p, (size_t)slot, p->lookup_now_ms);
-    if (obda_auth_lockout_active(&p->vol.lockout[slot], p->lookup_now_ms)) {
-        p->lookup_locked = true; /* locked: no MAC is computed, the message is dropped */
-        return false;
-    }
     const obda_pipe_kid_t *k = &p->durable.kids[slot];
     memcpy(out->user_id, k->user_id, sizeof out->user_id);
     out->epoch = k->epoch;
+    out->gen = k->gen;
     out->last_ctr = k->last_ctr;
     out->revoked = k->revoked;
     out->role = k->role;
@@ -412,6 +525,7 @@ typedef struct {
     obda_pipe_channel_t channel;
     obda_tristate_t garage_ack;
     uint64_t now_ms;
+    bool clock_trusted; /* section 10.5: UNLOCK / ENGINE_START need it */
 } run_req_t;
 
 typedef struct {
@@ -448,6 +562,11 @@ static void run_command(obda_pipe_t *p, const run_req_t *rq, run_res_t *res)
     if (!obda_pipe_role_allows(kid->role, rq->cmd)) {
         res->status = OBDA_SMS_STATUS_DENIED;
         res->reason = OBDA_PIPE_R_ROLE;
+        return;
+    }
+    if (rq->cmd->risk == OBDA_CMD_RISK_HIGH && !rq->clock_trusted) {
+        res->status = OBDA_SMS_STATUS_PRECOND;
+        res->reason = OBDA_PIPE_R_CLOCK_UNTRUSTED;
         return;
     }
 
@@ -530,7 +649,7 @@ static bool sms_reply(obda_pipe_t *p, size_t slot, const obda_cmd_def_t *cmd, ui
     uint8_t k_user[OBDA_SMS_KEY_LEN];
     char text[OBDA_PIPE_SMS_REPLY_MAX + 1u];
     size_t len = 0u;
-    obda_err_t err = obda_sms_derive_user_key(p->keys.k_dev, kid->user_id, kid->epoch, k_user);
+    obda_err_t err = obda_sms_derive_user_key_gen(p->keys.k_dev, kid->user_id, kid->epoch, kid->gen, k_user);
     if (err == OBDA_OK) {
         err = obda_sms_build_reply(k_user, p->keys.device_id, cmd, ctr, status, d, text, sizeof text, &len);
     }
@@ -541,8 +660,34 @@ static bool sms_reply(obda_pipe_t *p, size_t slot, const obda_cmd_def_t *cmd, ui
     return p->cfg.reply.send_sms(p->cfg.reply.user, kid, text, len) == OBDA_OK;
 }
 
+/* Keyed tag of the sender number: the lockout table never holds a number (SECURITY.md section 6). */
+static void sender_tag(const obda_pipe_t *p, const char *sender, uint8_t tag[OBDA_AUTH_SENDER_TAG_LEN])
+{
+    static const char domain[] = "OBDA-SND|";
+    char msg[sizeof domain - 1u + OBDA_SMS_ID_MAX];
+    size_t n = sizeof domain - 1u;
+    memcpy(msg, domain, n);
+    if (sender != NULL) {
+        for (size_t i = 0u; sender[i] != '\0' && n < sizeof msg; i++) {
+            msg[n++] = sender[i]; /* longer numbers: the first OBDA_SMS_ID_MAX characters */
+        }
+    }
+    uint8_t full[OBDA_CRYPTO_SHA256_LEN];
+    if (obda_crypto_hmac_sha256(p->sender_key, sizeof p->sender_key, (const uint8_t *)msg, n, full) != OBDA_OK) {
+        memset(full, 0, sizeof full); /* every sender then shares one bucket: stricter, never looser */
+    }
+    memcpy(tag, full, OBDA_AUTH_SENDER_TAG_LEN);
+    wipe(full, sizeof full);
+}
+
 obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text, size_t len, bool truncated,
                                              obda_pipe_outcome_t *out)
+{
+    return obda_pipe_handle_sms_from(pipe, NULL, text, len, truncated, out);
+}
+
+obda_pipe_disposition_t obda_pipe_handle_sms_from(obda_pipe_t *pipe, const char *sender, const char *text, size_t len,
+                                                  bool truncated, obda_pipe_outcome_t *out)
 {
     if (out != NULL) {
         memset(out, 0, sizeof *out);
@@ -561,39 +706,35 @@ obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text
     }
 
     uint64_t now_ms = pipe->cfg.platform.mono_ms(pipe->cfg.platform.user);
-    uint32_t wall = 0u;
-    bool trusted = pipe->cfg.platform.wall_s(pipe->cfg.platform.user, &wall);
-    pipe->lookup_locked = false;
-    pipe->lookup_now_ms = now_ms;
-    obda_sms_verify_ctx_t ctx = {pipe->keys.k_dev, pipe->keys.device_id, sms_lookup, pipe, trusted, wall};
+    /* Only a trusted clock for the two-sided SMS window, never the lower bound alone. */
+    time_view_t tv = time_view(pipe, now_ms);
+    uint8_t tag[OBDA_AUTH_SENDER_TAG_LEN];
+    sender_tag(pipe, sender, tag);
+    if (obda_auth_sender_gate(&pipe->vol.senders, tag, now_ms) != OBDA_AUTH_ALLOW) {
+        save_volatile(pipe);
+        return finish(out, OBDA_PIPE_DROPPED); /* locked sender, or unproven sender under the global cap */
+    }
+    obda_sms_verify_ctx_t ctx = {pipe->keys.k_dev, pipe->keys.device_id, sms_lookup, pipe, tv.trusted,
+                                 tv.trusted ? tv.now : 0u};
     obda_sms_request_t rq;
     obda_sms_result_t vr = obda_sms_verify(text, len, &ctx, &rq);
     if (out != NULL) {
         out->sms_result = vr;
     }
 
+    if (vr == OBDA_SMS_BAD_MAC) {
+        obda_auth_sender_fail(&pipe->vol.senders, tag, now_ms); /* the sender, never the kid */
+        save_volatile(pipe);
+        return finish(out, OBDA_PIPE_DROPPED);
+    }
     int found = (vr == OBDA_SMS_FORMAT || vr == OBDA_SMS_INTERNAL) ? -1 : kid_slot(pipe, rq.kid, strlen(rq.kid));
-    if (found < 0 || pipe->lookup_locked) {
-        return finish(out, OBDA_PIPE_DROPPED); /* format, unknown kid, locked kid */
+    if (found < 0 || vr == OBDA_SMS_REVOKED) {
+        return finish(out, OBDA_PIPE_DROPPED); /* format, unknown kid, revoked kid */
     }
     size_t slot = (size_t)found;
     obda_pipe_kid_t *kid = &pipe->durable.kids[slot];
-
-    if (vr == OBDA_SMS_BAD_MAC) {
-        bool was = obda_auth_lockout_active(&pipe->vol.lockout[slot], now_ms);
-        obda_auth_lockout_fail(&pipe->vol.lockout[slot], now_ms);
-        save_volatile(pipe);
-        if (!was && obda_auth_lockout_active(&pipe->vol.lockout[slot], now_ms)) {
-            kid->lock_pending = true;
-            (void)save_durable(pipe, OBDA_PIPE_SAVE_KIDS); /* failure: the lock still holds until a cold boot */
-        }
-        return finish(out, OBDA_PIPE_DROPPED);
-    }
-    if (vr == OBDA_SMS_REVOKED) {
-        return finish(out, OBDA_PIPE_DROPPED);
-    }
     /* From here the MAC was valid (OK, REPLAY, EXPIRED). */
-    obda_auth_lockout_success(&pipe->vol.lockout[slot]);
+    obda_auth_sender_success(&pipe->vol.senders, tag, now_ms);
     save_volatile(pipe);
     if (vr == OBDA_SMS_REPLAY) {
         return finish(out, OBDA_PIPE_DROPPED); /* already answered when it was new */
@@ -608,7 +749,7 @@ obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text
 
     /* Spec section 3 step 4: store the counter before anything runs (also for EXPIRED). */
     kid->last_ctr = rq.ctr; /* in RAM even if the store fails: no replay in this session */
-    bool stored = save_durable(pipe, OBDA_PIPE_SAVE_KIDS) == OBDA_OK;
+    bool stored = save_counter(pipe, OBDA_PIPE_SAVE_KIDS, slot);
 
     obda_sms_status_t status;
     obda_pipe_reason_t reason;
@@ -623,7 +764,7 @@ obda_pipe_disposition_t obda_pipe_handle_sms(obda_pipe_t *pipe, const char *text
         status = OBDA_SMS_STATUS_ERROR;
         reason = OBDA_PIPE_R_STORAGE;
     } else {
-        run_req_t rr = {cmd, slot, OBDA_PIPE_CH_SMS, OBDA_UNKNOWN /* no garage ack field in SMS */, now_ms};
+        run_req_t rr = {cmd, slot, OBDA_PIPE_CH_SMS, OBDA_UNKNOWN /* no garage ack field in SMS */, now_ms, tv.trusted};
         run_command(pipe, &rr, &res);
         status = res.status;
         reason = res.reason;
@@ -850,7 +991,7 @@ static bool admin_ack(obda_pipe_t *p, obda_admin_ack_t ack, obda_admin_reason_t 
     return sent;
 }
 
-/* Step 3: a revocation is final, and a kid always names the same user_id and epoch. */
+/* Step 3: a revocation is final, and a kid always names the same user_id, epoch and gen. */
 static obda_admin_reason_t admin_precheck(const obda_pipe_t *p, const obda_admin_table_t *t)
 {
     for (size_t i = 0u; i < t->kid_count; i++) {
@@ -860,7 +1001,7 @@ static obda_admin_reason_t admin_precheck(const obda_pipe_t *p, const obda_admin
             continue;
         }
         const obda_pipe_kid_t *o = &p->durable.kids[slot];
-        if (strcmp(o->user_id, n->user_id) != 0 || o->epoch != n->epoch) {
+        if (strcmp(o->user_id, n->user_id) != 0 || o->epoch != n->epoch || o->gen != n->gen) {
             return OBDA_ADMIN_R_KID_CHANGED;
         }
         if (o->revoked && !n->revoked) {
@@ -870,13 +1011,12 @@ static obda_admin_reason_t admin_precheck(const obda_pipe_t *p, const obda_admin
     return OBDA_ADMIN_R_NONE;
 }
 
-/* Step 4: the new rows in the message's order, carrying what a kept kid had. */
+/* Step 4: the new rows in the message's order, carrying what a kept kid had, raised to the signed floors. */
 static void admin_build(obda_pipe_t *p, const obda_admin_table_t *t)
 {
     memset(p->admin_kids, 0, sizeof p->admin_kids);
     for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
         obda_rate_window_init(&p->admin_rate[i]);
-        obda_auth_lockout_init(&p->admin_lockout[i]);
     }
     for (size_t i = 0u; i < t->kid_count; i++) {
         const obda_admin_kid_t *n = &t->kids[i];
@@ -885,15 +1025,18 @@ static void admin_build(obda_pipe_t *p, const obda_admin_table_t *t)
         memcpy(k->kid, n->kid, sizeof k->kid);
         memcpy(k->user_id, n->user_id, sizeof k->user_id);
         k->epoch = n->epoch;
+        k->gen = n->gen;
         k->revoked = n->revoked;
         k->role = n->role;
         memcpy(k->sms_to, n->sms_to, sizeof k->sms_to);
         int slot = kid_slot(p, n->kid, strlen(n->kid));
         if (slot >= 0) {
             k->last_ctr = p->durable.kids[slot].last_ctr;
-            k->lock_pending = p->durable.kids[slot].lock_pending;
             p->admin_rate[i] = p->vol.rate[slot];
-            p->admin_lockout[i] = p->vol.lockout[slot];
+        }
+        /* Signed counter floor (section 9.2): never lower than what the server knows was used. */
+        if (n->ctr_floor > k->last_ctr) {
+            k->last_ctr = n->ctr_floor;
         }
     }
 }
@@ -910,19 +1053,27 @@ static void kids_swap(obda_pipe_t *p)
 
 static obda_pipe_disposition_t admin_in(obda_pipe_t *p, const uint8_t *payload, size_t len, obda_pipe_outcome_t *out)
 {
-    uint32_t wall = 0u;
-    bool trusted = p->cfg.platform.wall_s(p->cfg.platform.user, &wall);
-    uint32_t ts = trusted ? wall : 0u;
+    uint64_t now_ms = p->cfg.platform.mono_ms(p->cfg.platform.user);
+    time_view_t tv = time_view(p, now_ms);
+    uint32_t ts = tv.trusted ? tv.now : 0u;
     obda_admin_verify_ctx_t ctx = {(const uint8_t(*)[OBDA_CRYPTO_P256_PK_LEN])p->keys.server_pks,
                                    p->keys.server_pk_count,
                                    p->keys.device_id,
                                    p->durable.kid_table_ver,
-                                   trusted,
-                                   wall};
+                                   tv.now != 0u, /* a trusted time or the signed lower bound */
+                                   tv.now};
     obda_admin_table_t *t = &p->admin_table;
     obda_admin_result_t vr = obda_admin_verify((const char *)payload, len, &ctx, &p->ws.admin, t);
     if (out != NULL) {
         out->admin_result = vr;
+    }
+    if (vr == OBDA_ADMIN_OK || vr == OBDA_ADMIN_CURRENT || vr == OBDA_ADMIN_STALE || vr == OBDA_ADMIN_EXPIRED) {
+        /* Signed for this device: its issued_at is server time (section 10.1). Stored before the
+         * table; a failed store only leaves the floor higher in RAM than on flash. */
+        uint32_t parts = floor_note(p, t->issued_at, &tv, now_ms);
+        if (parts != 0u) {
+            (void)save_durable(p, parts);
+        }
     }
     switch (vr) {
     case OBDA_ADMIN_OK:
@@ -953,6 +1104,13 @@ static obda_pipe_disposition_t admin_in(obda_pipe_t *p, const uint8_t *payload, 
         return finish(out, OBDA_PIPE_ADMIN);
     }
 
+    /* Signed MQTT counter floor (section 9.2): only ever raises the counter. A failed store keeps it in RAM
+     * and notes it for a warm restart (save_counter), like any other counter; the table still applies. */
+    if (t->mqtt_ctr_floor > p->durable.mqtt_last_ctr) {
+        p->durable.mqtt_last_ctr = t->mqtt_ctr_floor;
+        (void)save_counter(p, OBDA_PIPE_SAVE_MQTT, OBDA_PIPE_MAX_KIDS);
+    }
+
     /* Two commits: the table, then its version. RAM always ends up as flash has it. */
     admin_build(p, t);
     kids_swap(p); /* durable.kids = new rows, admin_kids = the old ones */
@@ -962,7 +1120,6 @@ static obda_pipe_disposition_t admin_in(obda_pipe_t *p, const uint8_t *payload, 
         return finish(out, OBDA_PIPE_ADMIN);
     }
     memcpy(p->vol.rate, p->admin_rate, sizeof p->vol.rate);
-    memcpy(p->vol.lockout, p->admin_lockout, sizeof p->vol.lockout);
     save_volatile(p);
     uint32_t prev = p->durable.kid_table_ver;
     p->durable.kid_table_ver = t->table_ver;
@@ -1012,15 +1169,14 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
     }
 
     uint64_t now_ms = pipe->cfg.platform.mono_ms(pipe->cfg.platform.user);
-    uint32_t wall = 0u;
-    bool trusted = pipe->cfg.platform.wall_s(pipe->cfg.platform.user, &wall);
-    uint32_t ts = trusted ? wall : 0u;
+    time_view_t tv = time_view(pipe, now_ms);
+    uint32_t ts = tv.trusted ? tv.now : 0u;
     obda_mqtt_verify_ctx_t ctx = {(const uint8_t(*)[OBDA_CRYPTO_P256_PK_LEN])pipe->keys.server_pks,
                                   pipe->keys.server_pk_count,
                                   pipe->keys.device_id,
                                   pipe->durable.mqtt_last_ctr,
-                                  trusted,
-                                  wall};
+                                  tv.now != 0u, /* a trusted time or the signed lower bound (section 10.4) */
+                                  tv.now};
     obda_mqtt_command_t c;
     memset(&c, 0, sizeof c);
     obda_mqtt_result_t vr = obda_mqtt_verify((const char *)payload, len, &ctx, &pipe->ws.cmd, &c);
@@ -1033,6 +1189,10 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
     case OBDA_MQTT_EXPIRED:
         break;
     case OBDA_MQTT_REPLAY: {
+        uint32_t floor_parts = floor_note(pipe, c.issued_at, &tv, now_ms);
+        if (floor_parts != 0u) {
+            (void)save_durable(pipe, floor_parts);
+        }
         int idx = cache_find(pipe, c.cmd_id);
         if (idx >= 0) {
             return mqtt_resend(pipe, idx, ts, out); /* QoS1 redelivery */
@@ -1052,10 +1212,11 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
         return finish(out, OBDA_PIPE_DROPPED);
     }
 
-    /* New server counter: store it before anything runs (also for EXPIRED). */
+    /* New server counter: store it before anything runs (also for EXPIRED), with the floor. */
     pipe->durable.mqtt_last_ctr = c.ctr;
+    uint32_t floor_parts = floor_note(pipe, c.issued_at, &tv, now_ms);
     int cached = cache_find(pipe, c.cmd_id);
-    bool stored = save_durable(pipe, OBDA_PIPE_SAVE_MQTT) == OBDA_OK;
+    bool stored = save_counter(pipe, OBDA_PIPE_SAVE_MQTT | floor_parts, OBDA_PIPE_MAX_KIDS);
     if (cached >= 0) {
         return mqtt_resend(pipe, cached, ts, out); /* idempotent by cmd_id: never run twice */
     }
@@ -1081,7 +1242,7 @@ obda_pipe_disposition_t obda_pipe_handle_mqtt(obda_pipe_t *pipe, const char *top
         reason = OBDA_PIPE_R_REVOKED;
     } else {
         (void)mqtt_ack(pipe, &c, ts);
-        run_req_t rr = {c.cmd, (size_t)found, OBDA_PIPE_CH_MQTT, garage_ack_of(&c), now_ms};
+        run_req_t rr = {c.cmd, (size_t)found, OBDA_PIPE_CH_MQTT, garage_ack_of(&c), now_ms, tv.trusted};
         run_command(pipe, &rr, &res);
         status = res.status;
         reason = res.reason;
@@ -1145,5 +1306,28 @@ void obda_pipe_set_profile(obda_pipe_t *pipe, const obda_profile_t *profile)
 {
     if (pipe != NULL) {
         pipe->cfg.profile = profile;
+    }
+}
+
+/* ---- store version 2 ---- */
+
+void obda_pipe_kids_from_v2(const obda_pipe_kid_v2_t in[OBDA_PIPE_MAX_KIDS], obda_pipe_kid_t out[OBDA_PIPE_MAX_KIDS])
+{
+    if (in == NULL || out == NULL) {
+        return;
+    }
+    for (size_t i = 0u; i < OBDA_PIPE_MAX_KIDS; i++) {
+        obda_pipe_kid_t *o = &out[i];
+        const obda_pipe_kid_v2_t *v = &in[i];
+        memset(o, 0, sizeof *o);
+        o->used = v->used;
+        memcpy(o->kid, v->kid, sizeof o->kid);
+        memcpy(o->user_id, v->user_id, sizeof o->user_id);
+        o->epoch = v->epoch;
+        o->gen = 0u; /* the rows of version 2 were all derived without a generation */
+        o->last_ctr = v->last_ctr;
+        o->revoked = v->revoked;
+        o->role = v->role;
+        memcpy(o->sms_to, v->sms_to, sizeof o->sms_to);
     }
 }

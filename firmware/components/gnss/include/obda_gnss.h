@@ -38,6 +38,19 @@ bool obda_nmea_checksum_ok(const char *sentence);
  */
 obda_err_t obda_nmea_parse_rmc(const char *sentence, obda_gnss_fix_t *fix);
 
+/*
+ * UTC time of an RMC sentence as unix seconds, for the command clock (docs/specs/command-protocol.md
+ * section 10). Only a real fix gives a time: correct checksum, status "A" and, when the NMEA 2.3+ mode
+ * field (field 12) is present, mode "A" (autonomous) or "D" (differential). Field 1 is hhmmss with an
+ * optional fraction (dropped), field 9 is ddmmyy (years 2000-2099).
+ *   OBDA_OK             *unix_s set;
+ *   OBDA_ERR_NOT_FOUND  well formed but no usable time: status "V", mode "E" (estimated / dead
+ *                       reckoning), "M", "S", "N" or any other, or an empty time or date field;
+ *   OBDA_ERR_PARSE      bad checksum, not RMC, or a malformed / out-of-range time or date.
+ * *unix_s is left untouched unless OBDA_OK. No policy here (minimum year, floor): obda_cmd_clock.h.
+ */
+obda_err_t obda_nmea_rmc_time(const char *sentence, uint32_t *unix_s);
+
 #ifdef __cplusplus
 }
 #endif

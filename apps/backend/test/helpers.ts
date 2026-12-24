@@ -73,6 +73,7 @@ export function createTestApp(
     | "stepUpStore"
     | "smsKeyDeriver"
     | "kidSyncStores"
+    | "smsKeyStateStore"
   > = {},
 ): TestApp {
   const config = testConfig(overrides);

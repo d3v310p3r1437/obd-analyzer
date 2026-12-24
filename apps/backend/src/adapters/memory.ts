@@ -309,6 +309,11 @@ export class MemoryRateLimiter implements RateLimiter {
     return { allowed: true, retryAfterMs: 0, hits: w.count };
   }
 
+  async refund(key: string): Promise<void> {
+    const w = this.windows.get(key);
+    if (w && this.clock.now() - w.start < w.windowMs && w.count > 0) w.count -= 1;
+  }
+
   /** Windows are kept with their own length: one that has ended is dropped. */
   async purgeExpired(): Promise<number> {
     const now = this.clock.now();

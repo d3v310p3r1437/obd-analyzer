@@ -17,6 +17,7 @@ import type {
 import type { DeviceBinding, DeviceRecord, DeviceRepository } from "../ports/devices.js";
 import type { MqttTransport } from "../ports/mqtt.js";
 import type { RateLimiter } from "../ports/repositories.js";
+import { type SmsKeyStateStore, keyGen } from "../ports/sms-key-state.js";
 import type { Clock } from "../shared/clock.js";
 import { type ServerKeys, randomUuid } from "../shared/crypto.js";
 import { ApiError, badRequest, conflict, notFound, tooManyRequests } from "../shared/errors.js";
@@ -93,6 +94,8 @@ export interface CommandServiceDeps {
   kidSync?: Pick<KidSyncHooks, "unknownKid">;
   /** Who may use a device besides its owner (shares). Without it only the owner may. */
   access?: Pick<AccessResolver, "resolve">;
+  /** Key generations (a lost phone's kid is replaced): generation 0 for everyone when absent. */
+  smsKeys?: Pick<SmsKeyStateStore, "get">;
 }
 
 const DEFAULT_PAGE = 20;
@@ -115,6 +118,20 @@ const RESULT_TO_STATUS: Record<ResultStatus, CommandStatus> = {
 };
 
 const FINAL: ReadonlySet<CommandStatus> = new Set(["succeeded", "rejected", "failed"]);
+
+/**
+ * What one non-owner (a share, a fleet member) may use of a device limit, in their own (device, user) bucket:
+ * a third of every limit of 2 or more (at least one slot) stays the owner's. A limit of 1 is a spacing rule
+ * (1 per second, per 2 s, per minute) and stays shared.
+ */
+export function nonOwnerLimit(limit: number): number {
+  return limit >= 2 ? limit - Math.max(1, Math.floor(limit / 3)) : limit;
+}
+
+/** What all non-owners together may use of a device limit: the owner always keeps at least one slot. */
+export function nonOwnersLimit(limit: number): number {
+  return limit >= 2 ? limit - 1 : limit;
+}
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -163,7 +180,12 @@ export class CommandService implements CommandReplyIngest {
     const signerKeyId = signer.keyId;
     if (signerKeyId === null) return denied(new ApiError(503, "signer_not_configured"));
     if (transport === null) return denied(new ApiError(503, "transport_not_configured"));
-    const retryAfterMs = await this.checkRateLimits(auth.userId, device.id, parsed.command);
+    const retryAfterMs = await this.checkRateLimits(
+      auth.userId,
+      device.id,
+      parsed.command,
+      binding.userId === auth.userId,
+    );
     if (retryAfterMs !== null) return denied(tooManyRequests(retryAfterMs / 1000));
 
     const now = clock.now();
@@ -177,7 +199,13 @@ export class CommandService implements CommandReplyIngest {
       device_id: device.id,
       expires_at: nowS + ttlS,
       issued_at: nowS,
-      kid: userKid(this.deps.keys, device.id, access.keySubject, device.keyEpoch),
+      kid: userKid(
+        this.deps.keys,
+        device.id,
+        access.keySubject,
+        device.keyEpoch,
+        await keyGen(this.deps.smsKeys, device.id, access.keySubject),
+      ),
       params: parsed.params,
       v: 1,
     };
@@ -428,31 +456,53 @@ export class CommandService implements CommandReplyIngest {
   }
 
   /**
-   * Fixed-window limits (src/ports/repositories.ts RateLimiter): per device for each command class and for
-   * all commands, per user over all devices. Returns the longest wait, or null when allowed. A command
-   * refused by a later limit has still used a slot of the earlier ones.
+   * Fixed-window limits (src/ports/repositories.ts RateLimiter), command-protocol §7.4: per device for each
+   * command class and for all commands (shared by everyone: they protect the car), per user over all devices.
+   * Someone other than the owner (a share, a fleet member) also has
+   * - their own per-(device, user) buckets at `nonOwnerLimit`: one shared user alone leaves the owner a third;
+   * - one bucket for all non-owners together at `nonOwnersLimit`: several of them still leave the owner a slot
+   *   of every device limit of 2 or more.
+   * A request that any limit refuses gives back the slots it took from the others: a refused request never
+   * uses up anyone's limit. Returns the longest wait, or null when allowed.
    */
   private async checkRateLimits(
     userId: string,
     deviceId: string,
     command: CommandCode,
+    owner: boolean,
   ): Promise<number | null> {
     const { limiter, policy } = this.deps;
     const cls = COMMAND_CLASS[command];
+    const deviceRules: [string, RateRule][] = [
+      ...policy.deviceClass[cls].map((r, i): [string, RateRule] => [`${cls}:${i}`, r]),
+      ...policy.deviceAny.map((r, i): [string, RateRule] => [`any:${i}`, r]),
+    ];
     const rules: [string, RateRule][] = [
-      ...policy.deviceClass[cls].map((r, i): [string, RateRule] => [`cmd:dev:${deviceId}:${cls}:${i}`, r]),
-      ...policy.deviceAny.map((r, i): [string, RateRule] => [`cmd:dev:${deviceId}:any:${i}`, r]),
+      ...(owner
+        ? []
+        : [
+            ...deviceRules.map(([k, r]): [string, RateRule] => [
+              `cmd:dev:${deviceId}:u:${userId}:${k}`,
+              { ...r, limit: nonOwnerLimit(r.limit) },
+            ]),
+            ...deviceRules.map(([k, r]): [string, RateRule] => [
+              `cmd:dev:${deviceId}:others:${k}`,
+              { ...r, limit: nonOwnersLimit(r.limit) },
+            ]),
+          ]),
+      ...deviceRules.map(([k, r]): [string, RateRule] => [`cmd:dev:${deviceId}:${k}`, r]),
       ...policy.user.map((r, i): [string, RateRule] => [`cmd:user:${userId}:${i}`, r]),
     ];
-    let wait: number | null = null;
+    const taken: string[] = [];
     for (const [key, rule] of rules) {
       const result = await limiter.hit(key, rule.limit, rule.windowMs);
       if (!result.allowed) {
-        wait = Math.max(wait ?? 0, result.retryAfterMs);
-        break;
+        for (const k of taken) await limiter.refund(k);
+        return result.retryAfterMs;
       }
+      taken.push(key);
     }
-    return wait;
+    return null;
   }
 
   /** Size, per-device rate and JSON checks shared by ack and result. */

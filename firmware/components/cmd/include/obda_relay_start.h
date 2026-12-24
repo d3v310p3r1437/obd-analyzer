@@ -18,11 +18,16 @@
  *      ACC on, outputs stay latched (RUNNING); otherwise rest rest_ms and try again;
  *   4. never running -> every output off (NOT_STARTED). No retry after that: the interlock
  *      closes the session (START_FAILED) and its start limits apply to any new command.
+ * Throughout (review 2026-12-24): the optional may_continue port is asked before every output
+ * goes on and every OBDA_RELAY_POLL_MS of every wait and crank; false releases every output
+ * (ABORTED). A start takes up to ~18-82 s, long enough for a door, the hood or the brake.
  * Stop: every output off (STOPPED). The engine stops with the ignition unless the key is on.
  *
  * Takeover: while the outputs are latched, the brake pressed at a confirmed standstill
  * releases every output (obda_relay_on_brake). With the key in ON the engine keeps running on
- * the key; without the key it stops (the usual remote-starter rule). Never while moving.
+ * the key; without the key it stops (the usual remote-starter rule). Never while moving. The
+ * standstill for this comes from obda_il_takeover_still: the first press after a start, before
+ * any motion, counts (an automatic cannot leave P without it).
  *
  * Pure C: outputs, readback, sleep and the engine/battery feedback are ports (GPIO and the
  * vehicle state on the device, fakes in the host tests).
@@ -59,6 +64,11 @@ typedef struct {
     obda_tristate_t (*engine)(void *user);
     /* Fresh battery voltage; false when unknown. */
     bool (*battery_mv)(void *user, uint32_t *mv);
+    /* Optional re-check of the vehicle while a start runs (obda_il_continue on the device: brake,
+     * doors, hood, motion, a condition turned unknown). Asked before the bypass and the ignition,
+     * every OBDA_RELAY_POLL_MS during every wait and every crank. false = stop now: every output
+     * off, ABORTED. NULL = none. */
+    bool (*may_continue)(void *user);
 } obda_relay_port_t;
 
 typedef enum {
@@ -69,6 +79,7 @@ typedef enum {
     OBDA_RELAY_RUN_FAULT,       /* readback says START stuck on: every output off */
     OBDA_RELAY_RUN_IO,          /* the port refused a level: every output off (best effort) */
     OBDA_RELAY_RUN_INVALID,     /* bad plan or port: nothing moved */
+    OBDA_RELAY_RUN_ABORTED,     /* may_continue said stop: every output off */
 } obda_relay_run_t;
 
 const char *obda_relay_run_name(obda_relay_run_t r);

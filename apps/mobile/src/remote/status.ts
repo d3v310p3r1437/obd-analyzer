@@ -77,6 +77,10 @@ export const KNOWN_REASONS = [
   "HANDBRAKE_OFF",
   "MT_NOT_RESERVED",
   "ENGINE_NOT_RUNNING",
+  "STANDSTILL_UNPROVABLE",
+  "BRAKE_UNKNOWN",
+  "BRAKE_PRESSED",
+  "RELAY_HW_LIMIT_MISSING",
   // SECURITY.md §2 generic name for an unreadable condition
   "PRECONDITION_UNKNOWN",
   // obda_mqtt_cmd.h / obda_sms.h verification results
@@ -90,6 +94,8 @@ export const KNOWN_REASONS = [
   "REVOKED",
   "BAD_MAC",
   "INTERNAL",
+  // obda_cmd_pipeline.h: UNLOCK / ENGINE_START without a trusted device clock (command-protocol.md §10.5)
+  "CLOCK_UNTRUSTED",
   // SMS reply statuses (command-protocol.md §3)
   "DENIED",
   "PRECOND",

@@ -212,6 +212,14 @@ export class PgCommandStore implements CommandStore {
     return z.object({ last_ctr: msSchema }).parse(rows[0]).last_ctr;
   }
 
+  async lastCounter(deviceId: string): Promise<number> {
+    const { rows } = await this.db.query(
+      "SELECT last_ctr FROM device_command_counters WHERE device_id = $1",
+      [deviceId],
+    );
+    return rows[0] === undefined ? 0 : z.object({ last_ctr: msSchema }).parse(rows[0]).last_ctr;
+  }
+
   async clearLocation(deviceId: string, bindingId: string): Promise<void> {
     await this.db.query(
       `UPDATE device_commands SET result = result - $3::text[]

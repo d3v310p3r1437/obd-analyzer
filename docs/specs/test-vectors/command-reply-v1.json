@@ -23,7 +23,7 @@
     {
       "name": "engine_start_ack",
       "topic": "ack",
-      "json": "{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"status\":\"RECEIVED\",\"ts\":0,\"v\":1}",
+      "json": "{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"status\":\"RECEIVED\",\"ts\":1727600060,\"v\":1}",
       "backend": {
         "outcome": "acked",
         "status": "acked"
@@ -32,7 +32,7 @@
     {
       "name": "engine_start_precond",
       "topic": "result",
-      "json": "{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"reason\":\"GARAGE_ACK_MISSING\",\"status\":\"PRECOND\",\"ts\":0,\"v\":1}",
+      "json": "{\"cmd\":\"ENGINE_START\",\"cmd_id\":\"9b2e7c1a-0d3f-4e5a-8b6c-7d8e9f0a1b2c\",\"ctr\":1025,\"reason\":\"GARAGE_ACK_MISSING\",\"status\":\"PRECOND\",\"ts\":1727600060,\"v\":1}",
       "backend": {
         "outcome": "completed",
         "status": "rejected",
@@ -42,7 +42,7 @@
     {
       "name": "status_ack",
       "topic": "ack",
-      "json": "{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"status\":\"RECEIVED\",\"ts\":1727600006,\"v\":1}",
+      "json": "{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"status\":\"RECEIVED\",\"ts\":1727600100,\"v\":1}",
       "backend": {
         "outcome": "acked",
         "status": "acked"
@@ -51,7 +51,7 @@
     {
       "name": "status_result",
       "topic": "result",
-      "json": "{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"data\":{\"engine\":false,\"locked\":true,\"vbat_mv\":12600},\"status\":\"OK\",\"ts\":1727600006,\"v\":1}",
+      "json": "{\"cmd\":\"STATUS\",\"cmd_id\":\"00000000-0000-4000-8000-000000000000\",\"ctr\":1026,\"data\":{\"engine\":false,\"locked\":true,\"vbat_mv\":12600},\"status\":\"OK\",\"ts\":1727600100,\"v\":1}",
       "backend": {
         "outcome": "completed",
         "status": "succeeded",

@@ -5,6 +5,7 @@ import {
   stepUpCommandPurpose,
   stepUpOrgInvitePurpose,
   stepUpSharePurpose,
+  stepUpSmsKeyRevokePurpose,
   stepUpUnbindPurpose,
 } from "@obda/protocol";
 import { z } from "zod";
@@ -50,7 +51,7 @@ import {
   stepUpChallengeRequestSchema,
   stepUpPublicKeySchema,
 } from "../auth/step-up-service.js";
-import type { SmsKeyGrantView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
+import type { SmsKeyGrantView, SmsKeyRevokeView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
 import type { AuthContext, SessionView, TokenPair } from "../auth/session-service.js";
 import { type DeviceView, claimDeviceSchema, updateDeviceSchema } from "../devices/device-service.js";
 import type { DataExport } from "../privacy/privacy-service.js";
@@ -407,6 +408,16 @@ export class Api {
   async issueSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyGrantView> {
     if (auth.clientKind === "web") throw webClientNotAllowed();
     return this.s.smsKeys.issue(auth, deviceId, stepUpProof);
+  }
+
+  /**
+   * "This phone was lost": the caller's SMS key (kid) on this device stops working on the car with the next
+   * kid table. Always needs `X-Obda-Step-Up` made for `smskey-revoke:<deviceId>` (from the phone or browser
+   * still in hand), like the other sensitive account routes.
+   */
+  async revokeSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyRevokeView> {
+    await this.s.stepUp.require(auth, stepUpProof, stepUpSmsKeyRevokePurpose(deviceId));
+    return this.s.smsKeys.revoke(auth, deviceId);
   }
 
   // --- sharing a device (docs/specs/access-control.md) ------------------------------------------------------

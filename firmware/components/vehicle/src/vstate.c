@@ -24,6 +24,7 @@ void obda_vs_config_default(obda_vs_config_t *cfg)
     cfg->source_max_age_ms = OBDA_VS_DEFAULT_SOURCE_MAX_AGE_MS;
     cfg->report_max_age_ms = OBDA_VS_DEFAULT_REPORT_MAX_AGE_MS;
     cfg->fix_max_age_ms = OBDA_VS_DEFAULT_FIX_MAX_AGE_MS;
+    cfg->can_reads = false;
 }
 
 static bool in_range(uint32_t v, uint32_t max)
@@ -81,7 +82,7 @@ static bool standard_obd(uint8_t sid)
 
 static bool signal_ok(const obda_profile_t *p, const obda_profile_signal_t *s)
 {
-    if ((unsigned)s->kind >= (unsigned)OBDA_SIGNAL_KIND_COUNT || s->ecu >= p->ecu_count || p->ecus == NULL ||
+    if (!s->verified || (unsigned)s->kind >= (unsigned)OBDA_SIGNAL_KIND_COUNT || s->ecu >= p->ecu_count || p->ecus == NULL ||
         !p->ecus[s->ecu].verified || !obda_vs_read_service_ok(s->request, s->request_len) || s->bit > 7u ||
         s->offset >= OBDA_VS_RESP_MAX) {
         return false;
@@ -200,6 +201,14 @@ obda_err_t obda_vs_on_wired(obda_vs_t *vs, obda_vs_wired_t input, obda_tristate_
         return OBDA_ERR_INVALID_ARG;
     }
     vs->wired[input] = (obda_vs_reading_t){value, value == OBDA_UNKNOWN ? 0u : at_ms};
+    if (value != OBDA_UNKNOWN) {
+        vs->wired_seen = (uint8_t)(vs->wired_seen | (1u << (unsigned)input));
+    }
+    if (input == OBDA_VS_WIRED_BRAKE && value == OBDA_YES &&
+        (!vs->brake_press_seen || at_ms > vs->brake_press_ms)) {
+        vs->brake_press_seen = true;
+        vs->brake_press_ms = at_ms;
+    }
     return OBDA_OK;
 }
 
@@ -355,6 +364,27 @@ void obda_vs_snapshot(const obda_vs_t *vs, uint64_t now_ms, obda_il_vehicle_t *o
     if (hb != OBDA_UNKNOWN) {
         out->handbrake_on = (obda_il_flag_t){hb, vs->wired[OBDA_VS_WIRED_HANDBRAKE].at_ms};
     }
+    obda_tristate_t brake = reading_value(&vs->wired[OBDA_VS_WIRED_BRAKE], age, now_ms);
+    if (brake != OBDA_UNKNOWN) {
+        out->brake_pressed = (obda_il_flag_t){brake, vs->wired[OBDA_VS_WIRED_BRAKE].at_ms};
+    }
+    out->brake_press_seen = vs->brake_press_seen;
+    out->brake_press_ms = vs->brake_press_ms;
+    obda_tristate_t mod = reading_value(&vs->wired[OBDA_VS_WIRED_MODULE_RUNNING], age, now_ms);
+    if (mod != OBDA_UNKNOWN) {
+        out->module_running = (obda_il_flag_t){mod, vs->wired[OBDA_VS_WIRED_MODULE_RUNNING].at_ms};
+    }
+    uint8_t sources = 0u;
+    if (vs->cfg.can_reads && find_signal(vs->entry, OBDA_SIGNAL_VEHICLE_SPEED) != NULL) {
+        sources |= OBDA_IL_SRC_CAR_SPEED;
+    }
+    if (vs->gnss_seen) {
+        sources |= OBDA_IL_SRC_GNSS;
+    }
+    if ((vs->wired_seen & (1u << (unsigned)OBDA_VS_WIRED_BRAKE)) != 0u) {
+        sources |= OBDA_IL_SRC_BRAKE;
+    }
+    out->sources = sources;
     if (vs->power_seen) {
         out->battery_valid = vs->power.battery_valid;
         out->battery_mv = vs->power.battery_valid ? vs->power.battery_mv : 0u;

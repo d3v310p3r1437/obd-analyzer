@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 #include "obda_gnss.h"
 #include "unity.h"
 
@@ -133,6 +135,85 @@ static void test_rmc_null_arguments(void)
                           obda_nmea_parse_rmc("$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A", NULL));
 }
 
+/* "$" body "*HH" with the right checksum, so the cases below differ only where they mean to. */
+static const char *nmea(const char *body)
+{
+    static char out[160];
+    unsigned sum = 0u;
+    for (const char *p = body; *p != '\0'; p++) {
+        sum ^= (unsigned char)*p;
+    }
+    snprintf(out, sizeof out, "$%s*%02X", body, sum);
+    return out;
+}
+
+static void expect_time(const char *sentence, uint32_t want)
+{
+    uint32_t t = 7u;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(OBDA_OK, obda_nmea_rmc_time(sentence, &t), sentence);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(want, t, sentence);
+}
+
+static void expect_time_err(const char *sentence, obda_err_t err)
+{
+    uint32_t t = 7u;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(err, obda_nmea_rmc_time(sentence, &t), sentence);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(7u, t, sentence); /* untouched */
+}
+
+static void test_rmc_time_of_a_real_fix(void)
+{
+    /* 2026-12-16 08:30:15 UTC, autonomous fix, fraction dropped */
+    expect_time("$GNRMC,083015.00,A,4755.10560,N,10655.06300,E,0.012,,161226,,,A*61", 1797409815u);
+    expect_time(nmea("GNRMC,083015,A,4755.10560,N,10655.06300,E,,,161226,,,D"), 1797409815u); /* differential */
+    expect_time(nmea("GPRMC,083015.123,A,4755.1056,N,10655.0630,E,,,161226,,"), 1797409815u); /* NMEA 2.2: no mode */
+    expect_time(nmea("GNRMC,000000,A,4755.1056,N,10655.0630,E,,,010100,,,A"), 946684800u);    /* 2000-01-01 */
+    expect_time(nmea("GNRMC,235959,A,4755.1056,N,10655.0630,E,,,311299,,,A"), 4102444799u);   /* 2099-12-31 */
+    expect_time(nmea("GNRMC,120000,A,4755.1056,N,10655.0630,E,,,290224,,,A"), 1709208000u);   /* leap day */
+    expect_time(nmea("GNRMC,000000,A,4755.1056,N,10655.0630,E,,,010125,,,A,V"), 1735689600u); /* NMEA 4.1 */
+}
+
+static void test_rmc_time_needs_a_real_fix(void)
+{
+    /* no fix, estimated (dead reckoning), manual, simulator, not valid: no time at all */
+    expect_time_err("$GNRMC,083015.00,V,,,,,,,161226,,,N*6C", OBDA_ERR_NOT_FOUND);
+    expect_time_err(nmea("GNRMC,083015.00,A,4755.10560,N,10655.06300,E,,,161226,,,E"), OBDA_ERR_NOT_FOUND);
+    expect_time_err(nmea("GNRMC,083015.00,A,4755.10560,N,10655.06300,E,,,161226,,,M"), OBDA_ERR_NOT_FOUND);
+    expect_time_err(nmea("GNRMC,083015.00,A,4755.10560,N,10655.06300,E,,,161226,,,S"), OBDA_ERR_NOT_FOUND);
+    expect_time_err(nmea("GNRMC,083015.00,A,4755.10560,N,10655.06300,E,,,161226,,,N"), OBDA_ERR_NOT_FOUND);
+    expect_time_err(nmea("GNRMC,083015.00,V,4755.10560,N,10655.06300,E,,,161226,,,A"), OBDA_ERR_NOT_FOUND);
+    /* the receiver had a fix but no time or no date yet */
+    expect_time_err(nmea("GNRMC,,A,4755.10560,N,10655.06300,E,,,161226,,,A"), OBDA_ERR_NOT_FOUND);
+    expect_time_err(nmea("GNRMC,083015.00,A,4755.10560,N,10655.06300,E,,,,,,A"), OBDA_ERR_NOT_FOUND);
+}
+
+static void test_rmc_time_rejects_bad_input(void)
+{
+    /* the real fix above with one checksum digit changed */
+    expect_time_err("$GNRMC,083015.00,A,4755.10560,N,10655.06300,E,0.012,,161226,,,A*62", OBDA_ERR_PARSE);
+    expect_time_err("$GNRMC,083015.00,A,4755.10560,N,10655.06300,E,0.012,,161226,,,A", OBDA_ERR_PARSE);
+    expect_time_err(nmea("GNGGA,083015.00,A,4755.10560,N,10655.06300,E,,,161226,,,A"), OBDA_ERR_PARSE);
+    expect_time_err(nmea("GNRMC,083015.00,X,4755.10560,N,10655.06300,E,,,161226,,,A"), OBDA_ERR_PARSE);
+    static const char *const bad_time[] = {"243015", "086015", "083060", "08301", "0830155", "083015.", "08a015",
+                                           "083015.0x", "-83015"};
+    for (size_t i = 0u; i < sizeof bad_time / sizeof bad_time[0]; i++) {
+        char body[128];
+        snprintf(body, sizeof body, "GNRMC,%s,A,4755.10560,N,10655.06300,E,,,161226,,,A", bad_time[i]);
+        expect_time_err(nmea(body), OBDA_ERR_PARSE);
+    }
+    static const char *const bad_date[] = {"001226", "321226", "160026", "161326", "300223", "290223", "16122",
+                                           "1612266", "16x226", "310426"};
+    for (size_t i = 0u; i < sizeof bad_date / sizeof bad_date[0]; i++) {
+        char body[128];
+        snprintf(body, sizeof body, "GNRMC,083015,A,4755.10560,N,10655.06300,E,,,%s,,,A", bad_date[i]);
+        expect_time_err(nmea(body), OBDA_ERR_PARSE);
+    }
+    uint32_t t = 0u;
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_nmea_rmc_time(NULL, &t));
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG,
+                          obda_nmea_rmc_time("$GNRMC,083015.00,V,,,,,,,161226,,,N*6C", NULL));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -146,5 +227,8 @@ int main(void)
     RUN_TEST(test_rmc_rejects_bad_input);
     RUN_TEST(test_rmc_speed_over_ground);
     RUN_TEST(test_rmc_null_arguments);
+    RUN_TEST(test_rmc_time_of_a_real_fix);
+    RUN_TEST(test_rmc_time_needs_a_real_fix);
+    RUN_TEST(test_rmc_time_rejects_bad_input);
     return UNITY_END();
 }

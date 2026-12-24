@@ -11,7 +11,8 @@
  *   SCHEMA        payload is not exactly the v1 command schema
  *   WRONG_DEVICE  payload.device_id is another device
  *   REPLAY        ctr <= last accepted server counter (QoS1 redelivery: look up cmd_id, resend)
- *   EXPIRED       trusted clock and now > expires_at
+ *   EXPIRED       clock_trusted and now > expires_at (now: a trusted time or a lower bound of it,
+ *                 command-protocol.md section 10.4)
  *
  * Device limits (the TS library has none; a signed command from our own server stays far below):
  * envelope <= OBDA_MQTT_MAX_LEN bytes and <= OBDA_MQTT_MAX_NODES JSON values, nesting depth <= 4
@@ -57,6 +58,8 @@ typedef struct {
     size_t server_pk_count;
     const char *device_id; /* NUL-terminated */
     uint32_t last_ctr;     /* last accepted server counter for this device */
+    /* True when now is known: a trusted time, or a lower bound of real time from the signed floor (an
+     * expiry check only rejects, so a lower bound is enough). */
     bool clock_trusted;
     uint32_t now; /* unix seconds */
 } obda_mqtt_verify_ctx_t;

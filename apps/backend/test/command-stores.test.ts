@@ -174,11 +174,14 @@ function storeContract(name: string, make: () => Promise<Stores>) {
 
     it("allocates strictly increasing counters per device, never below the floor", async () => {
       const d = s.device(1);
+      expect(await s.commands.lastCounter(d)).toBe(0);
       expect(await s.commands.nextCounter(d, 1000)).toBe(1000);
       expect(await s.commands.nextCounter(d, 1000)).toBe(1001);
       expect(await s.commands.nextCounter(d, 900)).toBe(1002);
       expect(await s.commands.nextCounter(d, 5000)).toBe(5000);
       expect(await s.commands.nextCounter(s.device(2), 7)).toBe(7);
+      expect(await s.commands.lastCounter(d)).toBe(5000); // the kid table's mqtt_ctr_floor
+      expect(await s.commands.lastCounter(s.device(2))).toBe(7);
     });
 
     it("clears locations per binding and deletes per binding and by age", async () => {

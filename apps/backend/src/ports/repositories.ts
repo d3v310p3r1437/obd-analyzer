@@ -157,6 +157,11 @@ export interface RateLimitResult {
 /** Fixed-window counter. Production needs a shared store (Redis, PLAN §4.1) when running >1 instance. */
 export interface RateLimiter {
   hit(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;
+  /**
+   * Gives back one allowed hit of the key's current window (a request that a later limit refused, so it
+   * never ran). Nothing when the window has ended or holds no hits.
+   */
+  refund(key: string): Promise<void>;
   /** Drops windows that have ended (retention job). Returns how many. */
   purgeExpired(): Promise<number>;
 }

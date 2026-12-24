@@ -70,6 +70,27 @@
       "user_id": "u_0001",
       "epoch": 1,
       "K_user_hex": "660d008ccae394e8941a90814ac07feadef46d8392d9ced409d311883779befd"
+    },
+    {
+      "user_id": "u_7f3a",
+      "epoch": 1,
+      "gen": 0,
+      "info": "sms|u_7f3a|1",
+      "K_user_hex": "5c179a568f4edc81b67a2329375fffd8f9dc0a096ea013ab3628078adb72876d"
+    },
+    {
+      "user_id": "u_7f3a",
+      "epoch": 1,
+      "gen": 1,
+      "info": "sms|u_7f3a|1|1",
+      "K_user_hex": "11ed6a61a4db40817cc2c20e5a20030d0e0ea986908b641b0351b2c081738d4c"
+    },
+    {
+      "user_id": "u_7f3a",
+      "epoch": 2,
+      "gen": 4294967295,
+      "info": "sms|u_7f3a|2|4294967295",
+      "K_user_hex": "0fde59a152b7823f5c441c1d72e4a7f2922323dbcd6109da6d8140dc86b3519a"
     }
   ],
   "reply_vectors": [
@@ -198,6 +219,17 @@
       "expect": "BAD_MAC"
     },
     {
+      "name": "key of another generation (lost phone, gen 1)",
+      "sms": "1.LCK.7f3a1.142.1727600000.Q2NQrG_m5a1TJXyNKb4VkQ",
+      "context": {
+        "last_ctr": 141,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "BAD_MAC"
+    },
+    {
       "name": "replay: ctr equal to last_ctr",
       "sms": "1.LCK.7f3a1.142.1727600000.8pzbS0LaU3lMGvKVZPf5Cg",
       "context": {
@@ -295,6 +327,28 @@
         "now": 1727600000
       },
       "expect": "OK"
+    },
+    {
+      "name": "high-risk ts=0 refused with trusted clock (UNL)",
+      "sms": "1.UNL.7f3a1.145.0.WjYKiEUk3mmNSTwVmWmcQg",
+      "context": {
+        "last_ctr": 144,
+        "revoked": false,
+        "clock_trusted": true,
+        "now": 1727600000
+      },
+      "expect": "EXPIRED"
+    },
+    {
+      "name": "high-risk ts=0 refused with untrusted clock (EST)",
+      "sms": "1.EST.7f3a1.148.0.LHcwtjm4mNBKGi16ayySxA",
+      "context": {
+        "last_ctr": 147,
+        "revoked": false,
+        "clock_trusted": false,
+        "now": 1727600000
+      },
+      "expect": "EXPIRED"
     },
     {
       "name": "format: wrong version",

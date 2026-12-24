@@ -36,11 +36,21 @@ function decodeMac(text: string): Uint8Array | undefined {
 
 // --- requests ----------------------------------------------------------------------------------
 
+/**
+ * High-risk commands (UNLOCK, ENGINE_START): their SMS must carry a real `ts` (spec §10.6). The device
+ * answers `ts = 0` with EXPIRED and runs them only with a trusted clock.
+ */
+export const HIGH_RISK_SMS_CODES: readonly SmsCode[] = ["UNL", "EST"];
+
+export function isHighRiskSmsCode(cmd: SmsCode): boolean {
+  return HIGH_RISK_SMS_CODES.includes(cmd);
+}
+
 export interface SmsFields {
   cmd: SmsCode;
   kid: string;
   ctr: number;
-  /** Unix seconds from the app clock; 0 = unknown. */
+  /** Unix seconds from the app clock; 0 = unknown (not allowed for UNL / EST). */
   ts: number;
 }
 
@@ -58,6 +68,9 @@ export function encodeSms(key: Uint8Array, deviceId: string, fields: SmsFields):
   assertKid(fields.kid);
   assertU32("ctr", fields.ctr);
   assertU32("ts", fields.ts);
+  if (fields.ts === 0 && isHighRiskSmsCode(fields.cmd)) {
+    throw new RangeError(`ts must be a real time for ${fields.cmd} (spec §10.6)`);
+  }
   const body = `${SMS_VERSION}.${fields.cmd}.${fields.kid}.${fields.ctr}.${fields.ts}`;
   return `${body}.${base64urlEncode(tag(REQUEST_DOMAIN, key, deviceId, body))}`;
 }
@@ -96,7 +109,8 @@ export type SmsVerifyResult = { ok: true; sms: ParsedSms } | { ok: false; reason
 
 /**
  * Verifies an incoming command SMS in the spec's device order:
- * format -> kid registered/not revoked -> MAC (constant time) -> ctr > lastCtr -> time window.
+ * format -> kid registered/not revoked -> MAC (constant time) -> ctr > lastCtr -> time (UNL / EST
+ * need ts != 0; the ±300 s window with a trusted clock and a known ts).
  *
  * Pure: on success the CALLER must persist `lastCtr = sms.ctr` (NVS commit) BEFORE executing,
  * then check role and interlocks. Devices drop FORMAT failures silently (no reply).
@@ -110,6 +124,7 @@ export function verifySms(text: string, ctx: SmsVerifyContext): SmsVerifyResult 
   const expected = tag(REQUEST_DOMAIN, rec.key, ctx.deviceId, sms.body);
   if (!constantTimeEqual(expected, decodeMac(sms.mac) as Uint8Array)) return { ok: false, reason: "BAD_MAC" };
   if (sms.ctr <= rec.lastCtr) return { ok: false, reason: "REPLAY" };
+  if (sms.ts === 0 && isHighRiskSmsCode(sms.cmd)) return { ok: false, reason: "EXPIRED" };
   if (ctx.clockTrusted && sms.ts !== 0 && Math.abs(ctx.now - sms.ts) > TS_WINDOW_S) {
     return { ok: false, reason: "EXPIRED" };
   }

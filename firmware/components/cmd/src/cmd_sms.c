@@ -89,8 +89,8 @@ static bool decode_mac(const char *text, size_t len, uint8_t mac[OBDA_SMS_MAC_LE
            out_len == OBDA_SMS_MAC_LEN;
 }
 
-obda_err_t obda_sms_derive_user_key(const uint8_t k_dev[OBDA_SMS_KEY_LEN], const char *user_id, uint32_t epoch,
-                                    uint8_t out[OBDA_SMS_KEY_LEN])
+obda_err_t obda_sms_derive_user_key_gen(const uint8_t k_dev[OBDA_SMS_KEY_LEN], const char *user_id, uint32_t epoch,
+                                        uint32_t gen, uint8_t out[OBDA_SMS_KEY_LEN])
 {
     if (out == NULL) {
         return OBDA_ERR_INVALID_ARG;
@@ -99,7 +99,8 @@ obda_err_t obda_sms_derive_user_key(const uint8_t k_dev[OBDA_SMS_KEY_LEN], const
     if (k_dev == NULL || user_id == NULL || !obda_v_is_id(user_id, strlen(user_id))) {
         return OBDA_ERR_INVALID_ARG;
     }
-    char info[4u + OBDA_SMS_ID_MAX + 1u + 10u];
+    /* "sms|" user_id "|" epoch, then "|" gen only when gen != 0 (gen 0 = the original derivation). */
+    char info[4u + OBDA_SMS_ID_MAX + 1u + 10u + 1u + 10u];
     char dec[11];
     size_t pos = 0u;
     size_t dec_len = u32_to_dec(epoch, dec);
@@ -107,8 +108,20 @@ obda_err_t obda_sms_derive_user_key(const uint8_t k_dev[OBDA_SMS_KEY_LEN], const
         !append(info, sizeof info, &pos, "|", 1u) || !append(info, sizeof info, &pos, dec, dec_len)) {
         return OBDA_ERR_INVALID_ARG;
     }
+    if (gen != 0u) {
+        dec_len = u32_to_dec(gen, dec);
+        if (!append(info, sizeof info, &pos, "|", 1u) || !append(info, sizeof info, &pos, dec, dec_len)) {
+            return OBDA_ERR_INVALID_ARG;
+        }
+    }
     return obda_crypto_hkdf_sha256(k_dev, OBDA_SMS_KEY_LEN, (const uint8_t *)k_salt, sizeof k_salt - 1u,
                                    (const uint8_t *)info, pos, out, OBDA_SMS_KEY_LEN);
+}
+
+obda_err_t obda_sms_derive_user_key(const uint8_t k_dev[OBDA_SMS_KEY_LEN], const char *user_id, uint32_t epoch,
+                                    uint8_t out[OBDA_SMS_KEY_LEN])
+{
+    return obda_sms_derive_user_key_gen(k_dev, user_id, epoch, 0u, out);
 }
 
 /* Splits text on '.' into at most max fields. Returns the field count, or max + 1 if there are more. */
@@ -177,7 +190,7 @@ obda_sms_result_t obda_sms_verify(const char *text, size_t len, const obda_sms_v
     uint8_t k_user[OBDA_SMS_KEY_LEN];
     uint8_t expected[OBDA_SMS_MAC_LEN];
     rec.user_id[OBDA_SMS_ID_MAX] = '\0';
-    obda_err_t err = obda_sms_derive_user_key(ctx->k_dev, rec.user_id, rec.epoch, k_user);
+    obda_err_t err = obda_sms_derive_user_key_gen(ctx->k_dev, rec.user_id, rec.epoch, rec.gen, k_user);
     if (err == OBDA_OK) {
         err = mac_tag(k_request_domain, k_user, ctx->device_id, text, body_len, expected);
     }
@@ -195,7 +208,12 @@ obda_sms_result_t obda_sms_verify(const char *text, size_t len, const obda_sms_v
     }
     out->commit_ctr = true;
 
-    /* 5. Time window, only with a trusted clock and a known ts. */
+    /* 5. Time (command-protocol.md section 10.6): a high-risk command (UNL, EST) must carry its ts;
+     * the window applies only with a trusted clock and a known ts. Without a trusted clock the
+     * pipeline refuses UNL / EST later (CLOCK_UNTRUSTED). */
+    if (cmd->risk == OBDA_CMD_RISK_HIGH && ts == 0u) {
+        return OBDA_SMS_EXPIRED;
+    }
     if (ctx->clock_trusted && ts != 0u) {
         uint32_t diff = ctx->now > ts ? ctx->now - ts : ts - ctx->now;
         if (diff > OBDA_SMS_TS_WINDOW_S) {

@@ -25,6 +25,8 @@ typedef struct {
     bool start_stuck;
     int fail_set_on; /* output index whose "on" fails, -1 none */
     int cranks;
+    uint64_t stop_at;  /* may_continue says stop from this time on; 0 = never */
+    int guard_calls;
 } board_t;
 
 static board_t B;
@@ -85,6 +87,13 @@ static bool b_batt(void *user, uint32_t *mv)
     return B.mv_known;
 }
 
+static bool b_continue(void *user)
+{
+    (void)user;
+    B.guard_calls++;
+    return B.stop_at == 0u || B.t < B.stop_at;
+}
+
 static obda_relay_t R;
 static obda_cmd_plan_t P;
 
@@ -95,7 +104,16 @@ static void board(void)
     B.mv = 12600u;
     B.mv_known = true;
     B.fail_set_on = -1;
-    const obda_relay_port_t port = {NULL, b_set, b_read, b_sleep, b_engine, b_batt};
+    const obda_relay_port_t port = {NULL, b_set, b_read, b_sleep, b_engine, b_batt, NULL};
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_relay_init(&R, &port));
+}
+
+/* The same board with the vehicle re-check port (obda_il_continue on the device). */
+static void guarded_board(uint64_t stop_at)
+{
+    board();
+    B.stop_at = stop_at;
+    const obda_relay_port_t port = {NULL, b_set, b_read, b_sleep, b_engine, b_batt, b_continue};
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_relay_init(&R, &port));
 }
 
@@ -265,6 +283,59 @@ static void test_a_second_start_while_latched_is_refused(void)
     TEST_ASSERT_EQUAL_INT(n, B.n);
 }
 
+/* ---- re-check while the sequence runs (finding C) ---- */
+
+static void test_guard_is_asked_throughout_and_a_full_start_still_works(void)
+{
+    guarded_board(0u);
+    B.runs_at = 2000u + 2000u + 600u;
+    TEST_ASSERT_EQUAL_INT(OBDA_RELAY_RUN_RUNNING, obda_relay_run(&R, &P));
+    /* before the bypass, then every 50 ms of the bypass and prime waits and of the crank */
+    TEST_ASSERT_TRUE(B.guard_calls >= 1 + (2000 + 2000) / (int)OBDA_RELAY_POLL_MS);
+}
+
+static void test_guard_stop_during_prime_releases_everything_before_any_crank(void)
+{
+    guarded_board(2000u + 1000u); /* e.g. the brake pressed 1 s into the prime */
+    TEST_ASSERT_EQUAL_INT(OBDA_RELAY_RUN_ABORTED, obda_relay_run(&R, &P));
+    TEST_ASSERT_EQUAL_INT(0, B.cranks);
+    TEST_ASSERT_TRUE(all_off());
+    TEST_ASSERT_FALSE(R.latched);
+    TEST_ASSERT_EQUAL_INT(OBDA_SMS_STATUS_PRECOND, obda_relay_run_status(OBDA_RELAY_RUN_ABORTED));
+    TEST_ASSERT_EQUAL_STRING("ABORTED", obda_relay_run_name(OBDA_RELAY_RUN_ABORTED));
+    /* within one poll interval */
+    TEST_ASSERT_TRUE(B.t <= 2000u + 1000u + OBDA_RELAY_POLL_MS);
+}
+
+static void test_guard_stop_during_a_crank_releases_the_starter_at_once(void)
+{
+    guarded_board(2000u + 2000u + 500u); /* a door opens half a second into the crank */
+    TEST_ASSERT_EQUAL_INT(OBDA_RELAY_RUN_ABORTED, obda_relay_run(&R, &P));
+    TEST_ASSERT_EQUAL_INT(1, B.cranks);
+    TEST_ASSERT_TRUE(all_off());
+    TEST_ASSERT_TRUE(B.t <= 2000u + 2000u + 500u + OBDA_RELAY_POLL_MS);
+    /* the starter went off first */
+    int st = find("START+");
+    TEST_ASSERT_TRUE(find_from("START-", st) > st);
+}
+
+static void test_guard_stop_during_the_rest_means_no_second_crank(void)
+{
+    guarded_board(2000u + 2000u + 2000u + 5000u); /* hood opened during the 10 s rest */
+    TEST_ASSERT_EQUAL_INT(OBDA_RELAY_RUN_ABORTED, obda_relay_run(&R, &P));
+    TEST_ASSERT_EQUAL_INT(1, B.cranks);
+    TEST_ASSERT_TRUE(all_off());
+}
+
+static void test_guard_refusing_at_once_moves_nothing_but_the_all_off(void)
+{
+    guarded_board(1u);
+    B.t = 1u;
+    TEST_ASSERT_EQUAL_INT(OBDA_RELAY_RUN_ABORTED, obda_relay_run(&R, &P));
+    TEST_ASSERT_EQUAL_INT(-1, find("BYPASS+"));
+    TEST_ASSERT_EQUAL_INT(-1, find("IGN1+"));
+}
+
 /* ---- stop, takeover, stall ---- */
 
 static void test_stop_turns_every_output_off(void)
@@ -326,7 +397,10 @@ static void test_spec_rules_for_direct_relay(void)
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sm_spec_default(OBDA_SM_DIRECT_RELAY, &s));
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sm_spec_check(&s));
     TEST_ASSERT_FALSE(s.same_input_toggles);
-    TEST_ASSERT_TRUE(s.supports_manual);
+    /* finding E: nothing holds IGN when the key comes out, so no manual car on the relay stage */
+    TEST_ASSERT_FALSE(s.supports_manual);
+    /* G6: the installer has to confirm the hardware runtime timer */
+    TEST_ASSERT_FALSE(s.hw_runtime_limit);
     obda_sm_spec_t b = s;
     b.has_brake_input = false;
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_sm_spec_check(&b));
@@ -346,6 +420,9 @@ static void test_spec_rules_for_direct_relay(void)
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sm_spec_default(OBDA_SM_DIRECTED, &b));
     b.has_bypass = true;
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_sm_spec_check(&b));
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sm_spec_default(OBDA_SM_DIRECTED, &b));
+    b.hw_runtime_limit = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_sm_spec_check(&b));
     TEST_ASSERT_EQUAL_STRING("DIRECT_RELAY", obda_sm_kind_name(OBDA_SM_DIRECT_RELAY));
 }
 
@@ -359,8 +436,11 @@ static void relay_car(obda_il_transmission_t t)
     cfg.remote_start_module_present = true;
     cfg.transmission = t;
     obda_sm_spec_default(OBDA_SM_DIRECT_RELAY, &cfg.start_module);
+    cfg.start_module.hw_runtime_limit = true; /* the installer confirmed the timer */
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_config_check(&cfg));
     memset(&veh, 0, sizeof veh);
+    veh.sources = OBDA_IL_SRC_GNSS | OBDA_IL_SRC_BRAKE; /* no OBD speed: GNSS + brake */
+    veh.brake_pressed = (obda_il_flag_t){OBDA_NO, now};
     veh.gnss_speed = (obda_il_speed_t){true, 0u, now};
     veh.ignition_on = (obda_il_flag_t){OBDA_NO, now};
     veh.engine_running = (obda_il_flag_t){OBDA_NO, now};
@@ -399,20 +479,118 @@ static void test_plan_builds_relay_sequence_with_the_same_rules(void)
     /* gearbox required */
     cfg.transmission = OBDA_IL_TRANS_UNKNOWN;
     EXPECT(OBDA_IL_TRANSMISSION_UNKNOWN, obda_cmd_plan_build(cmd("ENGINE_START"), NULL, &veh, &cfg, now, &plan));
+    /* G6: no confirmed hardware runtime timer, no start (the plan re-checks it too) */
+    cfg.transmission = OBDA_IL_TRANS_AUTOMATIC;
+    cfg.start_module.hw_runtime_limit = false;
+    EXPECT(OBDA_IL_RELAY_HW_LIMIT_MISSING, obda_cmd_plan_build(cmd("ENGINE_START"), NULL, &veh, &cfg, now, &plan));
+    EXPECT(OBDA_IL_ALLOW, obda_cmd_plan_build(cmd("ENGINE_STOP"), NULL, &veh, &cfg, now, &plan));
 }
 
-static void test_manual_car_on_relays_needs_reservation_and_handbrake(void)
+static void test_manual_car_is_never_started_on_relays(void)
 {
     relay_car(OBDA_IL_TRANS_MANUAL);
+    cfg.manual_start_opt_in = true; /* even with the install's opt-in */
     obda_il_history_t hist;
     obda_il_history_init(&hist, false, 0u);
     obda_il_request_t req = {cmd("ENGINE_START"), OBDA_YES, false};
     obda_il_input_t in = {&req, &veh, &cfg, NULL, &hist, now};
-    EXPECT(OBDA_IL_HANDBRAKE_UNKNOWN, obda_il_evaluate(&in));
     veh.handbrake_on = (obda_il_flag_t){OBDA_YES, now};
-    EXPECT(OBDA_IL_MT_NOT_RESERVED, obda_il_evaluate(&in));
     veh.mt_reserved = true;
+    EXPECT(OBDA_IL_MANUAL_UNSUPPORTED, obda_il_evaluate(&in));
+    obda_cmd_plan_t plan;
+    EXPECT(OBDA_IL_MANUAL_UNSUPPORTED, obda_cmd_plan_build(cmd("ENGINE_START"), NULL, &veh, &cfg, now, &plan));
+}
+
+static void test_relay_start_gate_needs_hw_timer_brake_and_a_standstill_source(void)
+{
+    relay_car(OBDA_IL_TRANS_AUTOMATIC);
+    obda_il_history_t hist;
+    obda_il_history_init(&hist, false, 0u);
+    obda_il_request_t req = {cmd("ENGINE_START"), OBDA_YES, false};
+    obda_il_input_t in = {&req, &veh, &cfg, NULL, &hist, now};
     EXPECT(OBDA_IL_ALLOW, obda_il_evaluate(&in));
+    cfg.start_module.hw_runtime_limit = false;
+    EXPECT(OBDA_IL_RELAY_HW_LIMIT_MISSING, obda_il_evaluate(&in));
+    cfg.start_module.hw_runtime_limit = true;
+    /* the brake input is required on the relay stage: unknown or pressed refuses */
+    veh.brake_pressed.value = OBDA_UNKNOWN;
+    EXPECT(OBDA_IL_BRAKE_UNKNOWN, obda_il_evaluate(&in));
+    veh.brake_pressed.value = OBDA_YES;
+    EXPECT(OBDA_IL_BRAKE_PRESSED, obda_il_evaluate(&in));
+    veh.brake_pressed.value = OBDA_NO;
+    /* GNSS without a brake input could never stop it again once the ignition is on */
+    veh.sources = OBDA_IL_SRC_GNSS;
+    EXPECT(OBDA_IL_STANDSTILL_UNPROVABLE, obda_il_evaluate(&in));
+    veh.sources = 0u;
+    EXPECT(OBDA_IL_STANDSTILL_UNPROVABLE, obda_il_evaluate(&in));
+    veh.sources = OBDA_IL_SRC_CAR_SPEED | OBDA_IL_SRC_BRAKE;
+    EXPECT(OBDA_IL_ALLOW, obda_il_evaluate(&in));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_CAT_UNSUPPORTED, obda_il_reason_category(OBDA_IL_STANDSTILL_UNPROVABLE));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_CAT_UNKNOWN, obda_il_reason_category(OBDA_IL_BRAKE_UNKNOWN));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_CAT_FAILED, obda_il_reason_category(OBDA_IL_BRAKE_PRESSED));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_CAT_UNSUPPORTED, obda_il_reason_category(OBDA_IL_RELAY_HW_LIMIT_MISSING));
+}
+
+/* Finding A on the relay stage: once the relays run the engine the ignition is on and there is
+ * no car speed. The session still stops (GNSS still + brake never touched), and the first brake
+ * press before any motion is the driver's takeover. */
+static void test_relay_session_with_ignition_on_and_no_car_speed(void)
+{
+    relay_car(OBDA_IL_TRANS_AUTOMATIC);
+    obda_il_history_t hist;
+    obda_il_history_init(&hist, false, 0u);
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_history_record(&hist, &cfg, cmd("ENGINE_START"), false, now));
+    uint64_t t = now + 20000u;
+    veh.ignition_on = (obda_il_flag_t){OBDA_YES, t};
+    veh.engine_running = (obda_il_flag_t){OBDA_YES, t};
+    veh.gnss_speed = (obda_il_speed_t){true, 0u, t};
+    veh.brake_pressed = (obda_il_flag_t){OBDA_NO, t};
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_RUNNING, obda_il_remote_tick(&hist, &veh, &cfg, t));
+    /* the strict rule alone would never confirm standstill here */
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_SPEED_STATE_UNKNOWN, obda_il_speed_state(&veh, &cfg, t));
+    /* remote stop works */
+    obda_il_request_t stop = {cmd("ENGINE_STOP"), OBDA_UNKNOWN, false};
+    obda_il_input_t in = {&stop, &veh, &cfg, NULL, &hist, t};
+    EXPECT(OBDA_IL_ALLOW, obda_il_evaluate(&in));
+    /* first brake press before any motion: takeover */
+    veh.brake_pressed = (obda_il_flag_t){OBDA_YES, t};
+    veh.brake_press_seen = true;
+    veh.brake_press_ms = t;
+    TEST_ASSERT_EQUAL_INT(OBDA_YES, obda_il_takeover_still(&hist, &veh, &cfg, t));
+    B.runs_at = 4100u;
+    obda_relay_run(&R, &P);
+    TEST_ASSERT_TRUE(obda_relay_on_brake(&R, OBDA_YES, obda_il_takeover_still(&hist, &veh, &cfg, t)));
+    TEST_ASSERT_TRUE(all_off());
+    /* moving: never a takeover */
+    veh.gnss_speed = (obda_il_speed_t){true, 150u, t};
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, obda_il_takeover_still(&hist, &veh, &cfg, t));
+    /* after the session ended (driven off on the relays): a stop on the brake with GNSS still */
+    hist.remote_active = false;
+    veh.gnss_speed = (obda_il_speed_t){true, 0u, t};
+    TEST_ASSERT_EQUAL_INT(OBDA_YES, obda_il_takeover_still(&hist, &veh, &cfg, t));
+    veh.gnss_speed = (obda_il_speed_t){false, 0u, 0u};
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, obda_il_takeover_still(&hist, &veh, &cfg, t));
+}
+
+static void test_relay_auto_stop_fires_with_ignition_on_and_no_car_speed(void)
+{
+    relay_car(OBDA_IL_TRANS_AUTOMATIC);
+    obda_il_history_t hist;
+    obda_il_history_init(&hist, false, 0u);
+    obda_il_history_record(&hist, &cfg, cmd("ENGINE_START"), false, now);
+    uint64_t t = now + cfg.max_runtime_ms;
+    veh.ignition_on = (obda_il_flag_t){OBDA_YES, t};
+    veh.engine_running = (obda_il_flag_t){OBDA_YES, t};
+    veh.gnss_speed = (obda_il_speed_t){true, 3u, t};
+    veh.brake_pressed = (obda_il_flag_t){OBDA_NO, t};
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, t));
+    /* a brake press during the session: someone is in the car, no auto-stop, alert instead */
+    veh.brake_press_seen = true;
+    veh.brake_press_ms = now + 1000u;
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_OVERDUE_UNSAFE, obda_il_remote_tick(&hist, &veh, &cfg, t));
+    /* a press from before the start does not count */
+    veh.brake_press_ms = now - 1u;
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, t));
 }
 
 int main(void)
@@ -428,12 +606,20 @@ int main(void)
     RUN_TEST(test_no_bypass_when_not_fitted);
     RUN_TEST(test_bad_plans_move_nothing);
     RUN_TEST(test_a_second_start_while_latched_is_refused);
+    RUN_TEST(test_guard_is_asked_throughout_and_a_full_start_still_works);
+    RUN_TEST(test_guard_stop_during_prime_releases_everything_before_any_crank);
+    RUN_TEST(test_guard_stop_during_a_crank_releases_the_starter_at_once);
+    RUN_TEST(test_guard_stop_during_the_rest_means_no_second_crank);
+    RUN_TEST(test_guard_refusing_at_once_moves_nothing_but_the_all_off);
     RUN_TEST(test_stop_turns_every_output_off);
     RUN_TEST(test_brake_takeover_only_at_standstill);
     RUN_TEST(test_stall_releases_after_the_limit);
     RUN_TEST(test_stall_timer_restarts_while_running_and_clock_back_releases);
     RUN_TEST(test_spec_rules_for_direct_relay);
     RUN_TEST(test_plan_builds_relay_sequence_with_the_same_rules);
-    RUN_TEST(test_manual_car_on_relays_needs_reservation_and_handbrake);
+    RUN_TEST(test_manual_car_is_never_started_on_relays);
+    RUN_TEST(test_relay_start_gate_needs_hw_timer_brake_and_a_standstill_source);
+    RUN_TEST(test_relay_session_with_ignition_on_and_no_car_speed);
+    RUN_TEST(test_relay_auto_stop_fires_with_ignition_on_and_no_car_speed);
     return UNITY_END();
 }

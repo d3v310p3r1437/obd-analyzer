@@ -30,13 +30,14 @@ const ID = "[A-Za-z0-9_-]{1,64}";
  * Every purpose the server accepts. Each names one action on one thing, so a proof for one cannot be used for
  * another (SECURITY-REVIEW):
  * - `cmd:<device>:<COMMAND>`, `smskey:<device>`: remote commands and the SMS key,
+ * - `smskey-revoke:<device>`: "this phone was lost", revoking the caller's SMS key,
  * - `share:<device>:invite|workshop`, `share:<device>:engine:<member>`, `share:<device>:org:<org>`: handing out
  *   the car (family invite, workshop code, a fleet member's engine right, putting the car in a fleet),
  * - `org:<org>:invite`: a fleet member invite,
  * - `account:delete|export|logout_all`, `device:unbind:<device>`: destructive account actions.
  */
 const PURPOSE_RE = new RegExp(
-  `^(cmd:${ID}:[A-Z_]{1,32}|smskey:${ID}|share:${ID}:(invite|workshop|engine:${ID}|org:${ID})|` +
+  `^(cmd:${ID}:[A-Z_]{1,32}|smskey:${ID}|smskey-revoke:${ID}|share:${ID}:(invite|workshop|engine:${ID}|org:${ID})|` +
     `org:${ID}:invite|account:(delete|export|logout_all)|device:unbind:${ID})$`,
 );
 
@@ -63,6 +64,14 @@ export type StepUpShareAction =
   | { kind: "workshop" }
   | { kind: "engine"; memberId: string }
   | { kind: "org"; orgId: string };
+
+/**
+ * Purpose of a step-up for "this phone was lost": revoking the caller's SMS key (K_user, kid) on one device
+ * (command-protocol §2 `gen`). A different purpose from the fetch, so a proof made for one is never the other.
+ */
+export function stepUpSmsKeyRevokePurpose(deviceId: string): string {
+  return `smskey-revoke:${deviceId}`;
+}
 
 /**
  * Purpose of a step-up for sharing one device (docs/specs/access-control.md): a stolen session alone must not

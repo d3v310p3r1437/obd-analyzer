@@ -18,8 +18,19 @@ export const KID_TABLE_MAX_ENVELOPE_BYTES = 1024;
 export const KID_ROLES = ["viewer", "driver", "owner"] as const;
 export type KidRole = (typeof KID_ROLES)[number];
 
+/** Optional u32 fields are absent when 0, so 0 has one encoding only (never written as 0). */
+const positiveU32 = u32.min(1);
+
 export const kidTableEntrySchema = z.strictObject({
+  /**
+   * Highest SMS counter the server knows was used or issued for this kid (§9.2): the device keeps
+   * last_ctr = max(its own, ctr_floor), so a table re-sent after its counters were lost (NVS erased) does
+   * not make old SMS valid again. Absent = 0 (no floor); the server leaves it out on revoked entries.
+   */
+  ctr_floor: positiveU32.optional(),
   epoch: u32,
+  /** Key generation of this user (§2): bumped when the phone is lost. Absent = 0. Part of the kid's identity. */
+  gen: positiveU32.optional(),
   kid: z.string().regex(/^[0-9a-z]{1,8}$/),
   revoked: z.boolean(),
   role: z.enum(KID_ROLES),
@@ -41,6 +52,11 @@ export const kidTablePayloadSchema = z
       .array(kidTableEntrySchema)
       .max(KID_TABLE_MAX_ENTRIES)
       .refine((kids) => new Set(kids.map((k) => k.kid)).size === kids.length, { message: "duplicate kid" }),
+    /**
+     * Highest MQTT command counter the server has issued for this device (§9.2): the device keeps
+     * mqtt_last_ctr = max(its own, mqtt_ctr_floor). Absent = 0.
+     */
+    mqtt_ctr_floor: positiveU32.optional(),
     table_ver: u32.min(1),
     type: z.literal("kid_table"),
     v: z.literal(1),

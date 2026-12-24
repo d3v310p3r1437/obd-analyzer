@@ -39,6 +39,7 @@ describe("SMS building against docs/specs/test-vectors/sms-v1.json", () => {
         keys: memoryKeyStore({ [DEVICE]: CREDENTIAL }),
         counters,
         now: () => nowMs,
+        timeCounterFloor: false, // the vectors' counters are below their timestamps
       });
       const result = await signer.sign(DEVICE, command, await smsProof(command, nowMs));
       if (!SMS_COMMANDS.includes(command)) {
@@ -94,6 +95,35 @@ describe("SMS signer gates", () => {
     });
   });
 
+  it("refuses UNLOCK without a phone clock (device: ts = 0 is EXPIRED) and spends no counter", async () => {
+    const counters = memoryCounterStore();
+    const noClock = Date.UTC(2023, 0, 1);
+    const signer = createSmsSigner({
+      keys: memoryKeyStore({ [DEVICE]: CREDENTIAL }),
+      counters,
+      now: () => noClock,
+    });
+    expect(await signer.sign(DEVICE, "UNLOCK", await smsProof("UNLOCK", noClock))).toEqual({
+      ok: false,
+      error: "clock_unknown",
+    });
+    expect(counters.values.size).toBe(0);
+    // A low-risk command still goes, with ts = 0 ("unknown").
+    const lock = await signer.sign(DEVICE, "LOCK", await smsProof("LOCK", noClock));
+    expect(lock).toMatchObject({ ok: true, ctr: 1 });
+    expect(lock.ok && lock.text.split(".")[4]).toBe("0");
+  });
+
+  it("always puts a real ts into an UNLOCK SMS", async () => {
+    const signer = createSmsSigner({
+      keys: memoryKeyStore({ [DEVICE]: CREDENTIAL }),
+      counters: memoryCounterStore(),
+      now: () => T,
+    });
+    const r = await signer.sign(DEVICE, "UNLOCK", await smsProof("UNLOCK", T));
+    expect(r.ok && r.text.split(".")[4]).toBe(String(T / 1000));
+  });
+
   it("gives two quick SMS different, increasing counters", async () => {
     const counters = memoryCounterStore({ [`${DEVICE}.${smsVectors.kid}`]: 10 });
     const signer = createSmsSigner({
@@ -105,8 +135,29 @@ describe("SMS signer gates", () => {
       signer.sign(DEVICE, "LOCK", await smsProof("LOCK", T)),
       signer.sign(DEVICE, "STATUS", await smsProof("STATUS", T)),
     ]);
-    expect(a).toMatchObject({ ok: true, ctr: 11 });
-    expect(b).toMatchObject({ ok: true, ctr: 12 });
+    // The counter is at least the phone's unix seconds (command-protocol §9.2), then counts on.
+    const t = Math.floor(T / 1000);
+    expect(a).toMatchObject({ ok: true, ctr: t });
+    expect(b).toMatchObject({ ok: true, ctr: t + 1 });
+  });
+
+  it("counts on from a stored counter above the time, and from last + 1 without a trusted clock", async () => {
+    const counters = memoryCounterStore({ [`${DEVICE}.${smsVectors.kid}`]: 4_000_000_000 });
+    const signer = createSmsSigner({
+      keys: memoryKeyStore({ [DEVICE]: CREDENTIAL }),
+      counters,
+      now: () => T,
+    });
+    expect(await signer.sign(DEVICE, "LOCK", await smsProof("LOCK", T))).toMatchObject({
+      ctr: 4_000_000_001,
+    });
+    const noClock = memoryCounterStore({ [`${DEVICE}.${smsVectors.kid}`]: 10 });
+    const early = createSmsSigner({
+      keys: memoryKeyStore({ [DEVICE]: CREDENTIAL }),
+      counters: noClock,
+      now: () => 0,
+    });
+    expect(await early.sign(DEVICE, "LOCK", await smsProof("LOCK", 0))).toMatchObject({ ctr: 11 });
   });
 });
 
@@ -116,6 +167,20 @@ describe("counter reservation", () => {
     expect(await reserveCounter(store, DEVICE, "k1")).toEqual({ ok: true, ctr: 1 });
     expect(await reserveCounter(store, DEVICE, "k1")).toEqual({ ok: true, ctr: 2 });
     expect(await reserveCounter(store, DEVICE, "k2")).toEqual({ ok: true, ctr: 1 });
+    // With the phone's clock as the floor the counter jumps to the time, then counts on from there.
+    expect(await reserveCounter(store, DEVICE, "k3", 1_766_000_000)).toEqual({
+      ok: true,
+      ctr: 1_766_000_000,
+    });
+    expect(await reserveCounter(store, DEVICE, "k3", 1_766_000_000)).toEqual({
+      ok: true,
+      ctr: 1_766_000_001,
+    });
+    expect(await reserveCounter(store, DEVICE, "k3", 1_765_000_000)).toEqual({
+      ok: true,
+      ctr: 1_766_000_002,
+    });
+    expect(await reserveCounter(store, DEVICE, "k3", 0)).toEqual({ ok: true, ctr: 1_766_000_003 });
   });
 
   it("stops at the u32 limit", async () => {

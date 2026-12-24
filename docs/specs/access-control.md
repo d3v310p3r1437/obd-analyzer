@@ -88,7 +88,7 @@ Firmware-д `not_after` нэмэх эсэх — эзэмшигчийн шийд�
 
 `access_invites`, `access_grants` (хүн ба эзэмшлийн үе тутам нэг нээлттэй хуваалцалт — partial unique
 index), `access_audit`; `step_up_challenges.purpose`-д `share:<device>` нэмэгдсэн. Migration
-`010_session_hardening`: зорилго үйлдэл тус бүрээр (`share:<device>:invite|workshop`,
+`011_session_hardening`: зорилго үйлдэл тус бүрээр (`share:<device>:invite|workshop`,
 `share:<device>:engine:<member>`, `share:<device>:org:<org>`, `org:<org>:invite`, `account:*`,
 `device:unbind:<device>`; `SECURITY.md §3 нэмэлт 2`).
 

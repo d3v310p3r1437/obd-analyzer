@@ -95,7 +95,7 @@ describe("generateProfilesC", () => {
     ).toContain('action "UNLOCK" is not verified');
 
     const stepOnUnverifiedEcu = gen([
-      withAction("LOCK", lockAction({ steps: [step("2F900003", "6F9000", "hybrid_battery")] })),
+      withAction("LOCK", lockAction({ steps: [step("2F900000", "6F9000", "hybrid_battery")] })),
     ]);
     expect(stepOnUnverifiedEcu.source).not.toContain("OBDA_CMD_LOCK");
     expect(stepOnUnverifiedEcu.omitted.find((o) => o.item === "action LOCK")?.reasons).toEqual([
@@ -114,16 +114,16 @@ describe("generateProfilesC", () => {
   it("refuses input that misses an interlock or an expect (validation runs first)", () => {
     expect(() => gen([withAction("LOCK", lockAction({ preconditions: [] }))])).toThrow(ProfileCGenError);
     const noExpect = lockAction({
-      steps: [{ ecu: "body", request: "2F900003", verified: true, evidence: [TRACE] }],
+      steps: [{ ecu: "body", request: "2F900000", verified: true, evidence: [TRACE] }],
     });
     expect(() => gen([withAction("LOCK", noExpect)])).toThrow(/missing_expect/);
   });
 
   it("refuses verified data the firmware would refuse (bounds and services of cmd_plan.c)", () => {
-    const nine = Array.from({ length: C_LIMITS.maxSteps + 1 }, () => step("2F900003", "6F9000"));
+    const nine = Array.from({ length: C_LIMITS.maxSteps + 1 }, () => step("2F900000", "6F9000"));
     expect(() => gen([withAction("LOCK", lockAction({ steps: nine }))])).toThrow(/9 steps/);
 
-    const programmingSession = lockAction({ steps: [step("1002", "5002"), step("2F900003", "6F9000")] });
+    const programmingSession = lockAction({ steps: [step("1002", "5002"), step("2F900000", "6F9000")] });
     expect(() => gen([withAction("LOCK", programmingSession)])).toThrow(/obda_action_request_allowed/);
 
     const longSession = lockAction({ steps: [step("100300", "5003")] });
@@ -147,7 +147,10 @@ describe("generateProfilesC", () => {
   it("matches obda_action_request_allowed", () => {
     expect(cActionRequestAllowed([0x2f, 0x90, 0x00, 0x03])).toBe(true);
     expect(cActionRequestAllowed([0x2f, 0x90, 0x00])).toBe(false);
-    expect(cActionRequestAllowed([0x31, 0x01, 0xff, 0x00])).toBe(true);
+    expect(cActionRequestAllowed([0x31, 0x01, 0x02, 0x03])).toBe(true);
+    expect(cActionRequestAllowed([0x31, 0x01, 0xff, 0x00])).toBe(false); // eraseMemory
+    expect(cActionRequestAllowed([0x31, 0x01, 0xff, 0x01])).toBe(false); // checkProgrammingDependencies
+    expect(cActionRequestAllowed([0x31, 0x01, 0xff, 0x02])).toBe(true);
     expect(cActionRequestAllowed([0x30, 0x10, 0x07])).toBe(true);
     expect(cActionRequestAllowed([0x3b, 0x10])).toBe(false);
     for (const s of [0x01, 0x03, 0x81, 0x83]) expect(cActionRequestAllowed([0x10, s])).toBe(true);

@@ -9,6 +9,7 @@ import {
   type SmsReplyStatus,
   commandToSmsCode,
   encodeSms,
+  isHighRiskSmsCode,
   smsCodeToCommand,
   verifySmsReply,
 } from "@obda/protocol";
@@ -126,14 +127,18 @@ export type ReserveResult =
   { ok: true; ctr: number } | { ok: false; error: "counter_exhausted" | "counter_store" };
 
 /**
- * Reserves the next counter: writes `last + 1` and reads it back BEFORE the SMS is built, so a crash,
- * a cancelled composer or a failed send can skip a counter but never reuse one (the device accepts only
- * ctr > last_ctr). A stored value that is not a u32 stops SMS until the key is provisioned again.
+ * Reserves the next counter: writes max(last + 1, floor) and reads it back BEFORE the SMS is built, so a
+ * crash, a cancelled composer or a failed send can skip a counter but never reuse one (the device accepts
+ * only ctr > last_ctr). `floor` is the phone's unix seconds (0 when its clock is unknown): the counter is
+ * then never below the time, which lets the server's kid table give the device a time-based counter floor
+ * (command-protocol §9.2) after the device lost its counters. A stored value that is not a u32 stops SMS
+ * until the key is provisioned again.
  */
 export async function reserveCounter(
   store: SmsCounterStore,
   deviceId: string,
   kid: string,
+  floor = 0,
 ): Promise<ReserveResult> {
   let last: number | null;
   try {
@@ -144,7 +149,7 @@ export async function reserveCounter(
   const base = last ?? 0;
   if (!Number.isSafeInteger(base) || base < 0 || base > U32_MAX) return { ok: false, error: "counter_store" };
   if (base >= U32_MAX) return { ok: false, error: "counter_exhausted" };
-  const next = base + 1;
+  const next = Math.min(Math.max(base + 1, Number.isSafeInteger(floor) ? floor : 0), U32_MAX);
   try {
     await store.save(deviceId, kid, next);
     if ((await store.load(deviceId, kid)) !== next) return { ok: false, error: "counter_store" };
@@ -154,7 +159,10 @@ export async function reserveCounter(
   return { ok: true, ctr: next };
 }
 
-/** Earliest clock the app trusts (2024-01-01); before it the SMS says ts = 0 ("unknown", spec §3). */
+/**
+ * Earliest clock the app trusts (2024-01-01); before it the SMS says ts = 0 ("unknown", spec §3), which
+ * only the low-risk commands may send (UNLOCK is refused with `clock_unknown`, spec §10.6).
+ */
 export const MIN_TRUSTED_CLOCK_MS = Date.UTC(2024, 0, 1);
 
 export function smsTimestamp(nowMs: number): number {
@@ -166,7 +174,13 @@ export function smsTimestamp(nowMs: number): number {
 // --- signing --------------------------------------------------------------------------------------------
 
 export type SmsSignError =
-  "not_allowed" | "step_up_required" | "not_configured" | "counter_exhausted" | "counter_store" | "failed";
+  | "not_allowed"
+  | "clock_unknown"
+  | "step_up_required"
+  | "not_configured"
+  | "counter_exhausted"
+  | "counter_store"
+  | "failed";
 
 export type SmsSignResult =
   { ok: true; text: string; ctr: number; kid: string } | { ok: false; error: SmsSignError };
@@ -175,6 +189,11 @@ export interface SmsSignerDeps {
   keys: SmsKeyStore;
   counters: SmsCounterStore;
   now?(): number;
+  /**
+   * Counter at least the phone's unix seconds (default true, reserveCounter's `floor`). False only replays
+   * golden vectors whose counters are small.
+   */
+  timeCounterFloor?: boolean;
 }
 
 export interface SmsSigner {
@@ -189,6 +208,11 @@ export function createSmsSigner(deps: SmsSignerDeps): SmsSigner {
 
   async function signOnce(deviceId: string, command: CommandCode, stepUp: StepUpProof | null) {
     if (!smsAllowed(command)) return { ok: false, error: "not_allowed" } as const;
+    // UNLOCK must carry a real time (command-protocol.md §10.6): the device answers ts = 0 with EXPIRED,
+    // so do not spend a counter or the confirmation on it.
+    if (isHighRiskSmsCode(commandToSmsCode(command)) && smsTimestamp(now()) === 0) {
+      return { ok: false, error: "clock_unknown" } as const;
+    }
     if (!consumeStepUp(stepUp, smsPurpose(deviceId, command), now())) {
       return { ok: false, error: "step_up_required" } as const;
     }
@@ -199,7 +223,8 @@ export function createSmsSigner(deps: SmsSignerDeps): SmsSigner {
       credential = null;
     }
     if (!credential) return { ok: false, error: "not_configured" } as const;
-    const reserved = await reserveCounter(deps.counters, deviceId, credential.kid);
+    const floor = deps.timeCounterFloor === false ? 0 : smsTimestamp(now());
+    const reserved = await reserveCounter(deps.counters, deviceId, credential.kid, floor);
     if (!reserved.ok) return reserved;
     try {
       const text = encodeSms(credential.key, deviceId, {

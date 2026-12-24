@@ -15,7 +15,7 @@ export interface SmsVectors {
   kid: string;
   K_user_hex: string;
   vectors: { cmd: string; ctr: number; ts: number; sms: string }[];
-  key_derivation: { user_id: string; epoch: number; K_user_hex: string }[];
+  key_derivation: { user_id: string; epoch: number; gen?: number; info?: string; K_user_hex: string }[];
   reply_vectors: { cmd: string; ctr: number; status: string; data: string; sms: string }[];
   negative_vectors: {
     name: string;

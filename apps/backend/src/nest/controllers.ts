@@ -37,7 +37,7 @@ import type { SessionView, TokenPair } from "../auth/session-service.js";
 import type { Api, LoginResult, MeView } from "../http/api.js";
 import { type HttpRequestLike, authOf, headerValue } from "../http/http-core.js";
 import { STEP_UP_HEADER, type StepUpChallengeView } from "../auth/step-up-service.js";
-import type { SmsKeyGrantView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
+import type { SmsKeyGrantView, SmsKeyRevokeView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
 import type { DataExport } from "../privacy/privacy-service.js";
 import type {
   ReportSummaryView,
@@ -350,6 +350,16 @@ export class DevicesController {
   @HttpCode(200)
   issueSmsKey(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<SmsKeyGrantView> {
     return this.api.issueSmsKey(authOf(req), id, stepUpProofOf(req));
+  }
+
+  /**
+   * "This phone was lost": revokes the caller's SMS key (kid) on the device through the kid table and gives a
+   * new kid; with step-up on, needs `X-Obda-Step-Up` made for `smskey-revoke:<id>`.
+   */
+  @Post(":id/sms-key/lost")
+  @HttpCode(200)
+  revokeSmsKey(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<SmsKeyRevokeView> {
+    return this.api.revokeSmsKey(authOf(req), id, stepUpProofOf(req));
   }
 
   /** Owner: who else may use the device (open shares and invites). */

@@ -6,7 +6,10 @@
  * What exists today, and what it means:
  *   - store: NVS + RTC (obda_cmd_store_nvs.h). No factory keys -> the service does not start.
  *   - clock: RTC microseconds (kept across deep sleep); wall time untrusted until
- *     obda_cmd_service_set_wall_time() is called with a GNSS/NITZ/server time.
+ *     obda_cmd_service_set_wall_time() is called with a trusted time. The vehicle-state service
+ *     feeds it from GNSS RMC (obda_nmea_rmc_time, 'A' fix only); NITZ is not wired (OWNER-ACTIONS).
+ *     obda_clock_set ignores a time that lags the signed floor or steps the clock back
+ *     (command-protocol.md section 10).
  *   - vehicle state: from the hooks of the vehicle-state service (obda_vehicle_service.h, set
  *     with obda_cmd_service_set_vehicle_hooks); without hooks all unknown until
  *     obda_cmd_service_set_vehicle() is fed, so every body/engine command is refused (fail-safe).
@@ -58,7 +61,14 @@ void obda_cmd_service_on_sms_sent(bool ok, int32_t cms_error);
 /* Latest vehicle snapshot (copied); NULL clears it to "all unknown". */
 void obda_cmd_service_set_vehicle(const obda_il_vehicle_t *vehicle);
 
-/* Wall time from a trusted source (GNSS, NITZ, server); trusted = false forgets it. */
+/* While a remote start is overdue and standstill is not confirmed (obda_il_remote_tick
+ * OVERDUE_UNSAFE) the watchdog publishes, at most every OBDA_CMD_OVERDUE_EVENT_MS, a device event
+ * on v1/dev/{device_id}/event: {"ts":<unix s>,"type":"remote_start_overdue","v":1} (only with a
+ * trusted wall time). The backend's event schema must accept this type (OWNER-ACTIONS). */
+#define OBDA_CMD_OVERDUE_EVENT_MS (5u * 60u * 1000u)
+
+/* Wall time from a trusted source (GNSS today); trusted = false forgets it. Checked by obda_clock_set
+ * against the pipeline's signed lower bound: a time that lags it or steps back is ignored. */
 void obda_cmd_service_set_wall_time(uint32_t unix_s, bool trusted);
 
 /*
@@ -73,6 +83,9 @@ typedef struct {
     void (*report)(const obda_pipe_exec_request_t *req, obda_pipe_exec_result_t *out);
     /* Once a second: the selected profile (NULL = none); may read the VIN/CALID first. */
     const obda_profile_t *(*poll)(void);
+    /* Vehicle snapshot without reading the car (wired inputs sampled, no bus): the re-checks
+     * while a plan or a relay start runs (obda_il_continue). NULL = none (sequences then stop). */
+    void (*peek)(obda_il_vehicle_t *out);
 } obda_cmd_vehicle_hooks_t;
 
 /* Installs (copied) or removes (NULL) the hooks. Call after obda_cmd_service_start. */
