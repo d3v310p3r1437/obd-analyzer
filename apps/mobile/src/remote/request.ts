@@ -90,6 +90,8 @@ export type CommandError =
   | "step_up_server_required"
   /** The server refused the step-up proof (expired or used); confirm again. */
   | "step_up_server_invalid"
+  /** A web session asked for UNLOCK / ENGINE_*: only the phone app may send them. */
+  | "web_client"
   | "failed";
 
 export function commandErrorOf(err: unknown): { error: CommandError; retryAfterSeconds?: number } {
@@ -116,6 +118,7 @@ export function commandErrorOf(err: unknown): { error: CommandError; retryAfterS
     case "forbidden":
       if (sc === "step_up_required") return { error: "step_up_server_required" };
       if (sc === "step_up_invalid") return { error: "step_up_server_invalid" };
+      if (sc === "web_client_not_allowed") return { error: "web_client" };
       return { error: "failed" };
     case "bad_request":
       if (sc === "confirm_required") return { error: "confirm_required" };

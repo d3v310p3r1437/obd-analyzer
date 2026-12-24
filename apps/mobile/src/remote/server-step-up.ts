@@ -33,7 +33,8 @@ export function createServerStepUp(deps: ServerStepUpDeps): ServerStepUp {
       try {
         key = await deps.key();
       } catch {
-        key = null;
+        // The phone's biometric prompt guarding the key was cancelled or failed: not a missing key.
+        return { ok: false, error: "failed" };
       }
       if (key === null) return { ok: false, error: "not_enrolled" };
       try {

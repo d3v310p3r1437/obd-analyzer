@@ -43,8 +43,8 @@ export class PgRateLimiter implements RateLimiter {
       [keyedHash(this.key, "rate-limit", key), now, now + windowMs, Math.max(0, Math.min(limit, 2 ** 30))],
     );
     const row = hitRow.parse(rows[0]);
-    if (row.hits <= limit) return { allowed: true, retryAfterMs: 0 };
-    return { allowed: false, retryAfterMs: Math.max(0, row.window_end - now) };
+    if (row.hits <= limit) return { allowed: true, retryAfterMs: 0, hits: row.hits };
+    return { allowed: false, retryAfterMs: Math.max(0, row.window_end - now), hits: row.hits };
   }
 
   async refund(key: string): Promise<void> {

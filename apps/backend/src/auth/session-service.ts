@@ -1,5 +1,10 @@
 import type { AuthPolicy } from "../config.js";
-import type { SessionRecord, SessionRepository, TokenKind } from "../ports/repositories.js";
+import type {
+  SessionClientKind,
+  SessionRecord,
+  SessionRepository,
+  TokenKind,
+} from "../ports/repositories.js";
 import type { Clock } from "../shared/clock.js";
 import { type ServerKeys, keyedHash, randomToken, randomUuid } from "../shared/crypto.js";
 import { ApiError } from "../shared/errors.js";
@@ -27,11 +32,14 @@ export interface TokenPair {
 export interface AuthContext {
   userId: string;
   sessionId: string;
+  /** Set by `authenticate`; absent only in tests that build a context by hand (treated as the phone app). */
+  clientKind?: SessionClientKind;
 }
 
 export interface SessionView {
   id: string;
   deviceName: string | null;
+  clientKind: SessionClientKind;
   createdAt: number;
   lastUsedAt: number;
   expiresAt: number;
@@ -46,12 +54,18 @@ export interface SessionView {
 export class SessionService {
   constructor(private readonly deps: SessionServiceDeps) {}
 
-  async issue(userId: string, deviceName: string | null): Promise<TokenPair> {
+  /** `clientKind` is fixed for the life of the session (a web session never becomes an app session). */
+  async issue(
+    userId: string,
+    deviceName: string | null,
+    clientKind: SessionClientKind = "app",
+  ): Promise<TokenPair> {
     const now = this.deps.clock.now();
     const session: SessionRecord = {
       id: randomUuid(),
       userId,
       deviceName,
+      clientKind,
       createdAt: now,
       lastUsedAt: now,
       expiresAt: now + this.deps.policy.sessionMaxAgeMs,
@@ -59,7 +73,7 @@ export class SessionService {
       revokeReason: null,
     };
     await this.deps.sessions.createSession(session);
-    this.deps.logger.info("session created", { sessionId: session.id, userId });
+    this.deps.logger.info("session created", { sessionId: session.id, userId, clientKind });
     return this.issueTokens(session, now);
   }
 
@@ -77,7 +91,7 @@ export class SessionService {
     ) {
       throw invalidToken();
     }
-    return { userId: session.userId, sessionId: session.id };
+    return { userId: session.userId, sessionId: session.id, clientKind: session.clientKind };
   }
 
   async refresh(refreshToken: string): Promise<TokenPair> {
@@ -122,11 +136,22 @@ export class SessionService {
     return sessions.map((s) => ({
       id: s.id,
       deviceName: s.deviceName,
+      clientKind: s.clientKind,
       createdAt: s.createdAt,
       lastUsedAt: s.lastUsedAt,
       expiresAt: s.expiresAt,
       revokedAt: s.revokedAt,
     }));
+  }
+
+  /**
+   * Retention: sessions revoked or ended more than `graceMs` ago go, with their tokens (used refresh tokens
+   * included: a token that old can no longer be presented anyway). Returns the deleted session ids.
+   */
+  async purgeEnded(graceMs: number): Promise<string[]> {
+    const ids = await this.deps.sessions.purgeEndedBefore(this.deps.clock.now() - graceMs);
+    if (ids.length > 0) this.deps.logger.info("session retention", { deleted: ids.length });
+    return ids;
   }
 
   private async revoke(sessionId: string, reason: string, at: number): Promise<void> {

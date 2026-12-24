@@ -1,5 +1,8 @@
+import { stepUpAccountPurpose } from "@obda/protocol";
 import { describe, expect, it } from "vitest";
-import { PHONE_A, PHONE_B, createTestApp, errorCode, login } from "./helpers.js";
+import { MemoryStepUpStore } from "../src/adapters/memory-step-up.js";
+import { ENDED_RECORD_RETENTION_MS, createBackground } from "../src/jobs/background.js";
+import { PHONE_A, PHONE_B, createTestApp, errorCode, login, stepUpProof } from "./helpers.js";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -11,7 +14,7 @@ describe("sessions and tokens", () => {
     expect(tokens.accessToken).toMatch(/^at_[A-Za-z0-9_-]{43}$/);
     expect(tokens.refreshToken).toMatch(/^rt_[A-Za-z0-9_-]{43}$/);
     const auth = await app.services.sessions.authenticate(tokens.accessToken);
-    expect(auth).toEqual({ userId, sessionId: tokens.sessionId });
+    expect(auth).toEqual({ userId, sessionId: tokens.sessionId, clientKind: "app" });
 
     const stored = JSON.stringify(app.repos.sessions.dumpTokens());
     expect(stored).not.toContain(tokens.accessToken);
@@ -115,5 +118,40 @@ describe("sessions and tokens", () => {
     expect(listed).toHaveLength(2);
     expect(listed.every((s) => s.revokedAt !== null)).toBe(true);
     expect(await app.services.sessions.list(b.userId)).toHaveLength(1);
+  });
+
+  it("the retention job deletes sessions revoked or ended over 30 days ago, with tokens and step-up keys", async () => {
+    const stepUpStore = new MemoryStepUpStore();
+    const app = createTestApp({ SESSION_MAX_AGE_SECONDS: String(40 * 24 * 3600) }, { stepUpStore });
+    const revoked = await login(app, PHONE_A, "old phone");
+    const ra = await app.services.sessions.authenticate(revoked.tokens.accessToken);
+    await stepUpProof(app, ra, stepUpAccountPurpose("export")); // enrolls a key for it
+    await app.services.sessions.logout(revoked.tokens.sessionId);
+    app.clock.advance(MINUTE);
+    const live = await login(app, PHONE_A, "phone");
+    const la = await app.services.sessions.authenticate(live.tokens.accessToken);
+    await stepUpProof(app, la, stepUpAccountPurpose("export"));
+    expect(stepUpStore.keyCount()).toBe(2);
+
+    app.clock.advance(29 * DAY);
+    const bg = createBackground(app.services);
+    const purge = bg.jobs.find((j) => j.name === "retention-purge");
+    await purge?.run();
+    expect(await app.services.sessions.list(revoked.userId)).toHaveLength(2);
+
+    app.clock.advance(2 * DAY); // revoked 31 days ago; the live one ends at 40 days
+    await purge?.run();
+    expect((await app.services.sessions.list(revoked.userId)).map((x) => x.id)).toEqual([
+      live.tokens.sessionId,
+    ]);
+    expect(app.repos.sessions.dumpTokens().some((t) => t.sessionId === revoked.tokens.sessionId)).toBe(false);
+    expect(stepUpStore.keyCount()).toBe(1);
+    expect(app.logger.entries.some((e) => e.message === "session retention")).toBe(true);
+
+    // Ended by age: kept 30 days past its end too.
+    app.clock.advance(9 * DAY + ENDED_RECORD_RETENTION_MS + MINUTE);
+    await purge?.run();
+    expect(await app.services.sessions.list(live.userId)).toEqual([]);
+    expect(stepUpStore.keyCount()).toBe(0);
   });
 });

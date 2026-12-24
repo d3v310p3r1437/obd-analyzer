@@ -10,7 +10,7 @@ import type {
   SmsKeyStatus,
   StepUpChallenge,
 } from "../src/api/schemas";
-import { createSessionStore } from "../src/auth/session-store";
+import { StepUpKeyLockedError, createSessionStore } from "../src/auth/session-store";
 import {
   type SessionStepUpKey,
   newStepUpKeyPair,
@@ -141,6 +141,39 @@ describe("session step-up key", () => {
       expect(await store.getState().stepUpKey()).toBeNull();
     }
   });
+
+  it("a cancelled prompt guarding the key is not a missing key", async () => {
+    const api: AuthApi = {
+      requestOtp: () => Promise.resolve({ retryAfterSeconds: 60, expiresInSeconds: 300 }),
+      verifyOtp: () =>
+        Promise.resolve({
+          sessionId: "s1",
+          accessToken: AT,
+          accessTokenExpiresAt: NOW + 900_000,
+          refreshToken: RT,
+          refreshTokenExpiresAt: NOW + 86_400_000,
+          userId: "u1",
+          isNewUser: false,
+          stepUpEnrolled: true,
+        }),
+      refresh: () => Promise.reject(new ApiError("network")),
+      logout: () => Promise.resolve(),
+    };
+    const keyStorage = createMemoryTokenStorage();
+    const store = createSessionStore({
+      api,
+      storage: createMemoryTokenStorage(),
+      now: () => NOW,
+      stepUpKeys: {
+        storage: { ...keyStorage, load: () => Promise.reject(new Error("User canceled")) },
+        random: seeded(3),
+      },
+    });
+    await store.getState().init();
+    await store.getState().requestCode("99112233");
+    await store.getState().verifyCode("123456");
+    await expect(store.getState().stepUpKey()).rejects.toBeInstanceOf(StepUpKeyLockedError);
+  });
 });
 
 describe("server step-up proofs", () => {
@@ -177,6 +210,12 @@ describe("server step-up proofs", () => {
       key: () => Promise.resolve(sessionKey()),
     });
     expect(await offline.proof("smskey:X")).toEqual({ ok: false, error: "network" });
+    // The phone's prompt guarding the key was cancelled: a failed confirmation, not a missing key.
+    const locked = createServerStepUp({
+      api: fakeStepUpApi(),
+      key: () => Promise.reject(new Error("cancel")),
+    });
+    expect(await locked.proof("smskey:X")).toEqual({ ok: false, error: "failed" });
   });
 
   it("maps the server's 403 step-up answers", () => {
@@ -277,14 +316,14 @@ describe("remote store: server step-up on commands", () => {
     expect(s.api.posts[1]?.proof).toMatch(/^[0-9a-f-]{36}\.[A-Za-z0-9_-]{86}$/);
   });
 
-  it("sends without a proof when the session has none (the server decides)", async () => {
+  it("asks to sign in again when the session has no key (the server requires a proof)", async () => {
     const s = setup({
       stepUpApi: fakeStepUpApi(new ApiError("conflict", { status: 409, serverCode: "step_up_not_enrolled" })),
     });
     await s.store.getState().open(DEVICE_ID);
     await s.store.getState().send("ENGINE_STOP", { prompt: PROMPT });
-    expect(s.api.posts).toHaveLength(1);
-    expect(s.api.posts[0]?.proof).toBeUndefined();
+    expect(s.api.posts).toHaveLength(0);
+    expect(s.store.getState().current?.error).toBe("server_step_up_not_enrolled");
   });
 
   it("a retry gets a fresh proof within 60 s of the confirmation, never after", async () => {

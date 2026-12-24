@@ -99,7 +99,7 @@ async function setup(env: Record<string, string> = {}): Promise<Setup> {
 async function fleet(s: Setup) {
   const org = await s.app.api.createOrg(s.boss, { kind: "fleet", name: "Hurdan Delivery" });
   const group = await s.app.api.createOrgGroup(s.boss, org.orgId, { name: "Darkhan" });
-  await s.app.api.addOrgDevice(s.boss, org.orgId, { deviceId: DEVICE, groupId: group.groupId });
+  await s.app.step.addOrgDevice(s.boss, org.orgId, { deviceId: DEVICE, groupId: group.groupId });
   return { orgId: org.orgId, groupId: group.groupId };
 }
 
@@ -113,7 +113,7 @@ async function join(
 ): Promise<{ auth: AuthContext; memberId: string }> {
   // Members get keys in the order they joined: a millisecond apart keeps that order stable.
   s.app.clock.advance(1);
-  const invite = await s.app.api.createOrgInvite(by, orgId, { role, groupIds });
+  const invite = await s.app.step.createOrgInvite(by, orgId, { role, groupIds });
   const auth = await s.user();
   const joined = await s.app.api.acceptOrgInvite(auth, { token: invite.token });
   return { auth, memberId: joined.memberId };
@@ -121,7 +121,7 @@ async function join(
 
 let n = 0;
 const command = (s: Setup, who: AuthContext, cmd: string) =>
-  s.app.api.createCommand(who, DEVICE, {
+  s.app.step.createCommand(who, DEVICE, {
     command: cmd,
     idempotencyKey: `org-command-${String(++n).padStart(8, "0")}`,
     ...(cmd === "ENGINE_START" ? { params: { garage_ack: true }, confirm: true } : {}),
@@ -224,10 +224,10 @@ describe("a fleet", () => {
     // Only the car's owner turns engine start on, for one member.
     expect(
       await errorCode(
-        s.app.api.setOrgEngine(manager.auth, orgId, DEVICE, { memberId: driver.memberId, allowed: true }),
+        s.app.step.setOrgEngine(manager.auth, orgId, DEVICE, { memberId: driver.memberId, allowed: true }),
       ),
     ).toBe("404 not_found");
-    const view = await s.app.api.setOrgEngine(s.boss, orgId, DEVICE, {
+    const view = await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, {
       memberId: driver.memberId,
       allowed: true,
     });
@@ -241,7 +241,7 @@ describe("a fleet", () => {
     expect((await command(s, supervisor.auth, "STATUS")).status).toBe("sent");
     expect(
       await errorCode(
-        s.app.api.setOrgEngine(s.boss, orgId, DEVICE, { memberId: supervisor.memberId, allowed: true }),
+        s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: supervisor.memberId, allowed: true }),
       ),
     ).toBe("400 engine_not_for_role");
   });
@@ -309,17 +309,17 @@ describe("a fleet", () => {
     const driver = await join(s, orgId, manager.auth, "driver", [groupId]);
     const forbidden = "403 role_not_allowed";
 
-    expect(await errorCode(s.app.api.createOrgInvite(admin.auth, orgId, { role: "admin" }))).toBe(forbidden);
-    expect(await errorCode(s.app.api.createOrgInvite(admin.auth, orgId, { role: "owner" }))).toBe(forbidden);
-    expect(await errorCode(s.app.api.createOrgInvite(manager.auth, orgId, { role: "supervisor" }))).toBe(
+    expect(await errorCode(s.app.step.createOrgInvite(admin.auth, orgId, { role: "admin" }))).toBe(forbidden);
+    expect(await errorCode(s.app.step.createOrgInvite(admin.auth, orgId, { role: "owner" }))).toBe(forbidden);
+    expect(await errorCode(s.app.step.createOrgInvite(manager.auth, orgId, { role: "supervisor" }))).toBe(
       forbidden,
     );
     expect(
       await errorCode(
-        s.app.api.createOrgInvite(manager.auth, orgId, { role: "driver", groupIds: [other.groupId] }),
+        s.app.step.createOrgInvite(manager.auth, orgId, { role: "driver", groupIds: [other.groupId] }),
       ),
     ).toBe(forbidden);
-    expect(await errorCode(s.app.api.createOrgInvite(driver.auth, orgId, { role: "viewer" }))).toBe(
+    expect(await errorCode(s.app.step.createOrgInvite(driver.auth, orgId, { role: "viewer" }))).toBe(
       forbidden,
     );
     expect(await errorCode(s.app.api.listOrgMembers(driver.auth, orgId))).toBe(forbidden);
@@ -340,14 +340,14 @@ describe("a fleet", () => {
     // Workshop roles stay out of fleets and the other way round; unknown groups are refused.
     expect(
       await errorCode(
-        s.app.api.createOrgInvite(s.boss, orgId, { role: "driver", groupIds: [crypto.randomUUID()] }),
+        s.app.step.createOrgInvite(s.boss, orgId, { role: "driver", groupIds: [crypto.randomUUID()] }),
       ),
     ).toBe("400 unknown_group");
     const shop = await s.app.api.createOrg(s.boss, { kind: "workshop", name: "Tsakhilgaan Service" });
-    expect(await errorCode(s.app.api.createOrgInvite(s.boss, shop.orgId, { role: "driver" }))).toBe(
+    expect(await errorCode(s.app.step.createOrgInvite(s.boss, shop.orgId, { role: "driver" }))).toBe(
       "400 role_not_in_org_kind",
     );
-    expect(await errorCode(s.app.api.addOrgDevice(s.boss, shop.orgId, { deviceId: DEVICE }))).toBe(
+    expect(await errorCode(s.app.step.addOrgDevice(s.boss, shop.orgId, { deviceId: DEVICE }))).toBe(
       "400 not_a_fleet",
     );
   });
@@ -376,7 +376,7 @@ describe("a fleet", () => {
     ).toBe(forbidden);
     expect(await errorCode(s.app.api.removeOrgMember(other.auth, orgId, loose.memberId))).toBe(forbidden);
     // Nor invites someone into no group, or takes a driver out of every group.
-    expect(await errorCode(s.app.api.createOrgInvite(manager.auth, orgId, { role: "driver" }))).toBe(
+    expect(await errorCode(s.app.step.createOrgInvite(manager.auth, orgId, { role: "driver" }))).toBe(
       forbidden,
     );
     expect(
@@ -384,7 +384,7 @@ describe("a fleet", () => {
     ).toBe(forbidden);
     // Inviting into their own group still works, and so does managing that driver.
     expect(
-      (await s.app.api.createOrgInvite(manager.auth, orgId, { role: "viewer", groupIds: [groupId] })).role,
+      (await s.app.step.createOrgInvite(manager.auth, orgId, { role: "viewer", groupIds: [groupId] })).role,
     ).toBe("viewer");
     expect(
       (await s.app.api.updateOrgMember(manager.auth, orgId, grouped.memberId, { role: "viewer" })).role,
@@ -406,7 +406,7 @@ describe("a fleet", () => {
     const { orgId, groupId } = await fleet(s);
     const driver = await join(s, orgId, s.boss, "driver", [groupId]);
     const viewer = await join(s, orgId, s.boss, "viewer", [groupId]);
-    await s.app.api.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
+    await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
 
     await s.app.api.removeOrgMember(s.boss, orgId, driver.memberId);
     expect(activeKids(s).map((k) => k.user_id)).not.toContain(memberSubject(driver.memberId));
@@ -431,7 +431,7 @@ describe("a fleet", () => {
     const s = await setup();
     const { orgId, groupId } = await fleet(s);
     const family = await s.user();
-    const invite = await s.app.api.createAccessInvite(s.boss, DEVICE, { role: "driver" });
+    const invite = await s.app.step.createAccessInvite(s.boss, DEVICE, { role: "driver" });
     await s.app.api.acceptAccessInvite(family, { token: invite.token });
     const drivers = [];
     for (let i = 0; i < MAX_KEY_SLOTS; i++) drivers.push(await join(s, orgId, s.boss, "driver", [groupId]));
@@ -446,7 +446,7 @@ describe("a fleet", () => {
       commands: [],
     });
     expect((await command(s, drivers[0]!.auth, "LOCK")).status).toBe("sent");
-    expect(await errorCode(s.app.api.createAccessInvite(s.boss, DEVICE, { role: "viewer" }))).toBe(
+    expect(await errorCode(s.app.step.createAccessInvite(s.boss, DEVICE, { role: "viewer" }))).toBe(
       "409 too_many_shares",
     );
     // A slot frees up: the next driver gets the key.
@@ -465,8 +465,8 @@ describe("a fleet", () => {
     expect(await errorCode(command(s, driver.auth, "LOCK"))).toBe("404 not_found");
     expect(activeKids(s)).toEqual([{ user_id: s.boss.userId, role: "owner" }]);
 
-    await s.app.api.addOrgDevice(s.boss, orgId, { deviceId: DEVICE, groupId });
-    expect(await errorCode(s.app.api.addOrgDevice(s.boss, orgId, { deviceId: DEVICE, groupId }))).toBe(
+    await s.app.step.addOrgDevice(s.boss, orgId, { deviceId: DEVICE, groupId });
+    expect(await errorCode(s.app.step.addOrgDevice(s.boss, orgId, { deviceId: DEVICE, groupId }))).toBe(
       "409 already_in_fleet",
     );
     s.app.clock.advance(10 * 60_000); // past the per-key command rate limit
@@ -481,13 +481,13 @@ describe("a fleet", () => {
     const s = await setup();
     const org = await s.app.api.createOrg(s.boss, { kind: "fleet", name: "Hurdan Delivery" });
     const admin = await join(s, org.orgId, s.boss, "admin");
-    expect(await errorCode(s.app.api.addOrgDevice(admin.auth, org.orgId, { deviceId: DEVICE }))).toBe(
+    expect(await errorCode(s.app.step.addOrgDevice(admin.auth, org.orgId, { deviceId: DEVICE }))).toBe(
       "404 not_found",
     );
-    const added = await s.app.api.addOrgDevice(s.boss, org.orgId, { deviceId: DEVICE });
+    const added = await s.app.step.addOrgDevice(s.boss, org.orgId, { deviceId: DEVICE });
     expect(added).toMatchObject({ groupId: null, commands: [] });
     const other = await s.app.api.createOrg(s.boss, { kind: "fleet", name: "Second" });
-    expect(await errorCode(s.app.api.addOrgDevice(s.boss, other.orgId, { deviceId: DEVICE }))).toBe(
+    expect(await errorCode(s.app.step.addOrgDevice(s.boss, other.orgId, { deviceId: DEVICE }))).toBe(
       "409 already_in_fleet",
     );
   });
@@ -496,11 +496,11 @@ describe("a fleet", () => {
     const s = await setup();
     const { orgId, groupId } = await fleet(s);
     const driver = await join(s, orgId, s.boss, "driver", [groupId]);
-    const exported = await s.app.api.exportData(driver.auth);
+    const exported = await s.app.step.exportData(driver.auth);
     expect(exported.organizations).toEqual([
       expect.objectContaining({ orgId, kind: "fleet", role: "driver" }),
     ]);
-    await s.app.api.deleteAccount(s.boss, { confirm: "DELETE" });
+    await s.app.step.deleteAccount(s.boss, { confirm: "DELETE" });
     expect(await s.app.api.listOrgs(driver.auth)).toEqual([]);
     expect(await errorCode(command(s, driver.auth, "LOCK"))).toBe("404 not_found");
   });
@@ -535,9 +535,9 @@ describe("a workshop", () => {
       coolantC: 20,
     });
 
-    const code = await s.app.api.createServiceToken(s.boss, DEVICE, { durationHours: 48 });
+    const code = await s.app.step.createServiceToken(s.boss, DEVICE, { durationHours: 48 });
     expect(code.durationHours).toBe(48);
-    expect(await errorCode(s.app.api.createServiceToken(s.boss, DEVICE, { durationHours: 24 * 8 }))).toBe(
+    expect(await errorCode(s.app.step.createServiceToken(s.boss, DEVICE, { durationHours: 24 * 8 }))).toBe(
       "400 duration_too_long",
     );
     expect(
@@ -567,13 +567,13 @@ describe("a workshop", () => {
     expect(await s.app.services.orgs.expireDue()).toBe(1);
 
     // The owner can end a look early, or cancel a code nobody used.
-    const again = await s.app.api.createServiceToken(s.boss, DEVICE, {});
+    const again = await s.app.step.createServiceToken(s.boss, DEVICE, {});
     expect(again.durationHours).toBe(24);
     await s.app.api.redeemServiceToken(mechanicOwner, shop.orgId, { token: again.token });
     const link = (await s.app.api.listServiceAccess(s.boss, DEVICE)).links[0];
     await s.app.api.endServiceAccess(s.boss, DEVICE, link?.linkId ?? "");
     expect(await s.app.api.listOrgDevices(mechanic.auth, shop.orgId)).toEqual([]);
-    const unused = await s.app.api.createServiceToken(s.boss, DEVICE, {});
+    const unused = await s.app.step.createServiceToken(s.boss, DEVICE, {});
     await s.app.api.endServiceAccess(s.boss, DEVICE, unused.tokenId);
     expect(
       await errorCode(s.app.api.redeemServiceToken(mechanic.auth, shop.orgId, { token: unused.token })),

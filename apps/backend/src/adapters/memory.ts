@@ -166,6 +166,19 @@ export class MemorySessionRepository implements SessionRepository {
     for (const [hash, t] of this.tokens) if (t.userId === userId) this.tokens.delete(hash);
   }
 
+  async purgeEndedBefore(cutoff: number): Promise<string[]> {
+    const ids: string[] = [];
+    for (const [id, s] of this.sessions) {
+      if ((s.revokedAt !== null && s.revokedAt < cutoff) || s.expiresAt < cutoff) {
+        this.sessions.delete(id);
+        ids.push(id);
+      }
+    }
+    const gone = new Set(ids);
+    for (const [hash, t] of this.tokens) if (gone.has(t.sessionId)) this.tokens.delete(hash);
+    return ids;
+  }
+
   /** Test helper. */
   dumpTokens(): TokenRecord[] {
     return [...this.tokens.values()].map(copy);
@@ -266,6 +279,17 @@ export class MemoryShareLinkRepository implements ShareLinkRepository {
   async deleteAllForUser(userId: string): Promise<void> {
     for (const [id, l] of this.links) if (l.userId === userId) this.links.delete(id);
   }
+
+  async deleteEndedBefore(cutoff: number): Promise<number> {
+    let n = 0;
+    for (const [id, l] of this.links) {
+      if (l.expiresAt < cutoff || (l.revokedAt !== null && l.revokedAt < cutoff)) {
+        this.links.delete(id);
+        n++;
+      }
+    }
+    return n;
+  }
 }
 
 export class MemoryRateLimiter implements RateLimiter {
@@ -280,9 +304,9 @@ export class MemoryRateLimiter implements RateLimiter {
       w = { start: now, count: 0, windowMs };
       this.windows.set(key, w);
     }
-    if (w.count >= limit) return { allowed: false, retryAfterMs: w.start + windowMs - now };
+    if (w.count >= limit) return { allowed: false, retryAfterMs: w.start + windowMs - now, hits: limit + 1 };
     w.count += 1;
-    return { allowed: true, retryAfterMs: 0 };
+    return { allowed: true, retryAfterMs: 0, hits: w.count };
   }
 
   async refund(key: string): Promise<void> {

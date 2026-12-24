@@ -68,6 +68,7 @@ export interface SessionState {
   /**
    * The step-up key enrolled for the current session at sign-in, or null (none enrolled: older server,
    * no CSPRNG, or signed in before this feature). Secret: use it to sign one challenge, never store it.
+   * Rejects with `StepUpKeyLockedError` when the phone's prompt guarding the key was cancelled or failed.
    */
   stepUpKey(): Promise<SessionStepUpKey | null>;
 }
@@ -82,6 +83,8 @@ export interface SessionDeps {
   refreshSkewMs?: number;
   /** Server-checked step-up: where the session key is kept and the CSPRNG to make it. Absent = no key. */
   stepUpKeys?: { storage: StepUpKeyStorage; random: SecureRandom };
+  /** Sent at sign-in: the web build says `web` (the server limits such sessions to view and LOCK). */
+  client?: "app" | "web";
 }
 
 const storedSessionSchema = z.object({
@@ -330,6 +333,7 @@ export function createSessionStore(deps: SessionDeps) {
               code: normalized,
               ...(deps.deviceName !== undefined ? { deviceName: deviceNameOf(deps.deviceName) } : {}),
               ...(keyPair !== null ? { stepUpPublicKey: keyPair.publicKey } : {}),
+              ...(deps.client !== undefined ? { client: deps.client } : {}),
             },
             { signal: ac.signal },
           );
@@ -410,7 +414,8 @@ export function createSessionStore(deps: SessionDeps) {
         try {
           raw = await deps.stepUpKeys.storage.load();
         } catch {
-          return null;
+          // The phone's own prompt guarding the key was cancelled or failed (the key may still be there).
+          throw new StepUpKeyLockedError();
         }
         const key = parseStepUpKey(raw);
         // Only the key of this very session: a leftover of an older session is useless (and dropped).
@@ -428,3 +433,11 @@ function deviceNameOf(name: string): string {
 }
 
 export type SessionStore = ReturnType<typeof createSessionStore>;
+
+/** The secure store refused to hand out the step-up key: its biometric prompt was cancelled or failed. */
+export class StepUpKeyLockedError extends Error {
+  constructor() {
+    super("step-up key locked");
+    this.name = "StepUpKeyLockedError";
+  }
+}

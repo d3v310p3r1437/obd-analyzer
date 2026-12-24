@@ -47,6 +47,45 @@ export function isMaskedVin(value: string): boolean {
   return visible * 2 <= value.length;
 }
 
+/**
+ * What a share view (a report link for a mechanic, a car shared with family or a fleet) shows of a VIN: the
+ * last 4 characters only (owner decision 2026-12, SECURITY.md §6). The owner's own screens show the stored
+ * mask (last 6); the full VIN stays on the owner's phone.
+ */
+export const SHARE_VIN_VISIBLE = 4;
+
+/** A stored mask (or any masked identifier) cut down to the share view's last 4 characters. */
+export function shareMaskVin(masked: string): string {
+  const visible = masked.replace(/^\*+/, "");
+  if (visible.length <= SHARE_VIN_VISIBLE) return masked;
+  return "*".repeat(masked.length - SHARE_VIN_VISIBLE) + masked.slice(-SHARE_VIN_VISIBLE);
+}
+
+/** Masked tokens (`****…ABC123`) inside a string: at least 4 stars, then up to 6 visible characters. */
+const MASKED_TOKEN = /\*{4,}[A-Z0-9-]{1,6}(?![A-Z0-9-])/g;
+
+/** Every masked VIN or chassis token anywhere in `value` (already scrubbed) cut down to the last 4. */
+export function shareMaskVins<T>(value: T): T {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return v.replace(MASKED_TOKEN, (token) => shareMaskVin(token));
+    if (Array.isArray(v)) return v.map(walk);
+    if (v !== null && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [key, child] of Object.entries(v)) {
+        Object.defineProperty(out, key, {
+          value: walk(child),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return out;
+    }
+    return v;
+  };
+  return walk(value) as T;
+}
+
 /** 17-character VIN-shaped token (ISO 3779 letters and digits), any case. */
 const VIN_TOKEN = /\b[A-HJ-NPR-Z0-9]{17}\b/gi;
 /** JDM chassis (frame) number such as "ZVW30-1234567": model code with letters and digits, then a serial. */

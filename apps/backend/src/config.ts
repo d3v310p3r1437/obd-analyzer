@@ -15,6 +15,12 @@ export interface AuthPolicy {
   otpMaxSendsPerPhonePerDay: number;
   otpMaxSendsPerIpPerHour: number;
   otpMaxVerifiesPerIpPerHour: number;
+  /**
+   * Login codes texted per hour and per day by the whole server (SMS cost cap, all numbers together). At 80 %
+   * an alert line is logged once per window; past the cap requests get 429 until the window ends.
+   */
+  otpMaxSendsGlobalPerHour: number;
+  otpMaxSendsGlobalPerDay: number;
   allowedCountryCodes: string[];
   accessTokenTtlMs: number;
   refreshTokenTtlMs: number;
@@ -26,7 +32,10 @@ export interface AuthPolicy {
  * app enrolls a session key at sign-in and signs a short-lived, single-use challenge after biometric/PIN.
  */
 export interface StepUpPolicy {
-  /** STEP_UP_REQUIRED=1: UNLOCK, ENGINE_START and ENGINE_STOP need a valid step-up proof. Default off. */
+  /**
+   * STEP_UP_REQUIRED=1 (default; production refuses 0): UNLOCK, ENGINE_START and ENGINE_STOP need a valid
+   * step-up proof. Sharing a car and the destructive account actions need one whatever this says.
+   */
   required: boolean;
   /** Lifetime of one challenge (≤ 60 s). */
   challengeTtlMs: number;
@@ -330,6 +339,8 @@ export const DEFAULT_AUTH_POLICY: AuthPolicy = {
   otpMaxSendsPerPhonePerDay: 10,
   otpMaxSendsPerIpPerHour: 20,
   otpMaxVerifiesPerIpPerHour: 60,
+  otpMaxSendsGlobalPerHour: 200,
+  otpMaxSendsGlobalPerDay: 1000,
   allowedCountryCodes: ["976"],
   accessTokenTtlMs: 15 * MINUTE,
   refreshTokenTtlMs: 30 * DAY,
@@ -462,6 +473,8 @@ const envSchema = z.object({
   OTP_MAX_SENDS_PER_PHONE_PER_DAY: count(d.otpMaxSendsPerPhonePerDay, 1, 50),
   OTP_MAX_SENDS_PER_IP_PER_HOUR: count(d.otpMaxSendsPerIpPerHour, 1, 10_000),
   OTP_MAX_VERIFIES_PER_IP_PER_HOUR: count(d.otpMaxVerifiesPerIpPerHour, 1, 10_000),
+  OTP_MAX_SENDS_GLOBAL_PER_HOUR: count(d.otpMaxSendsGlobalPerHour, 1, 100_000),
+  OTP_MAX_SENDS_GLOBAL_PER_DAY: count(d.otpMaxSendsGlobalPerDay, 1, 1_000_000),
   OTP_ALLOWED_COUNTRY_CODES: z
     .string()
     .regex(/^[1-9]\d{0,2}(,[1-9]\d{0,2})*$/, "comma-separated country calling codes, e.g. 976")
@@ -469,7 +482,7 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_SECONDS: seconds(d.accessTokenTtlMs, MINUTE, HOUR),
   REFRESH_TOKEN_TTL_SECONDS: seconds(d.refreshTokenTtlMs, HOUR, 180 * DAY),
   SESSION_MAX_AGE_SECONDS: seconds(d.sessionMaxAgeMs, DAY, 365 * DAY),
-  STEP_UP_REQUIRED: z.enum(["0", "1"], "must be 0 or 1").default("0"),
+  STEP_UP_REQUIRED: z.enum(["0", "1"], "must be 0 or 1").default("1"),
   STEP_UP_CHALLENGE_TTL_SECONDS: seconds(60 * SECOND, 10 * SECOND, 60 * SECOND),
   SMS_KEY_VAULT: z
     .enum(["none", "local-dev"], "must be none or local-dev (no KMS is integrated yet)")
@@ -644,6 +657,15 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
   if (e.ACCESS_GUEST_DEFAULT_TTL_SECONDS > e.ACCESS_GUEST_MAX_TTL_SECONDS) {
     problems.push("ACCESS_GUEST_DEFAULT_TTL_SECONDS: must not exceed ACCESS_GUEST_MAX_TTL_SECONDS");
   }
+  if (e.OTP_MAX_SENDS_GLOBAL_PER_HOUR > e.OTP_MAX_SENDS_GLOBAL_PER_DAY) {
+    problems.push("OTP_MAX_SENDS_GLOBAL_PER_HOUR: must not exceed OTP_MAX_SENDS_GLOBAL_PER_DAY");
+  }
+  // A stolen access token alone must not unlock or start a car (SECURITY.md §3).
+  if (production && e.STEP_UP_REQUIRED !== "1") {
+    problems.push(
+      "STEP_UP_REQUIRED: production needs 1 (UNLOCK, ENGINE_START and ENGINE_STOP with a server-checked proof)",
+    );
+  }
   if (e.ACCESS_TOKEN_TTL_SECONDS >= e.REFRESH_TOKEN_TTL_SECONDS) {
     problems.push("ACCESS_TOKEN_TTL_SECONDS: must be shorter than REFRESH_TOKEN_TTL_SECONDS");
   }
@@ -783,6 +805,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       pilot("needs SMS_PROVIDER=console: sign-in codes appear only in the host's logs, read by the owner");
     }
     if (e.COMMAND_SIGNER !== "none") pilot("remote commands stay off (COMMAND_SIGNER=none)");
+    if (e.STEP_UP_REQUIRED !== "1") pilot("needs STEP_UP_REQUIRED=1 (the pilot runs the production rules)");
     if (e.KID_SYNC !== "off") pilot("kid table sync stays off (KID_SYNC=off)");
     if (e.SMS_KEY_VAULT !== "none") pilot("SMS fallback keys stay off (SMS_KEY_VAULT=none)");
     if (e.MQTT_BRIDGE !== "none") {
@@ -836,6 +859,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
       otpMaxSendsPerPhonePerDay: e.OTP_MAX_SENDS_PER_PHONE_PER_DAY,
       otpMaxSendsPerIpPerHour: e.OTP_MAX_SENDS_PER_IP_PER_HOUR,
       otpMaxVerifiesPerIpPerHour: e.OTP_MAX_VERIFIES_PER_IP_PER_HOUR,
+      otpMaxSendsGlobalPerHour: e.OTP_MAX_SENDS_GLOBAL_PER_HOUR,
+      otpMaxSendsGlobalPerDay: e.OTP_MAX_SENDS_GLOBAL_PER_DAY,
       allowedCountryCodes: e.OTP_ALLOWED_COUNTRY_CODES.split(","),
       accessTokenTtlMs: e.ACCESS_TOKEN_TTL_SECONDS * SECOND,
       refreshTokenTtlMs: e.REFRESH_TOKEN_TTL_SECONDS * SECOND,

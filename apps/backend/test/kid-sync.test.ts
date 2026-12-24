@@ -257,7 +257,7 @@ describe("kid table on ownership changes", () => {
     const s = await setup();
     await claim(s, s.auth, s.carA);
     const table = lastTable(s);
-    await s.app.api.createCommand(s.auth, DEVICE, {
+    await s.app.step.createCommand(s.auth, DEVICE, {
       command: "STATUS",
       idempotencyKey: "kid-sync-idem-0001",
     });
@@ -272,7 +272,7 @@ describe("kid table on ownership changes", () => {
     await claim(s, s.auth, s.carA);
     const t1 = lastTable(s);
     s.app.clock.advance(SECOND);
-    await s.app.api.unbindDevice(s.auth, DEVICE);
+    await s.app.step.unbindDevice(s.auth, DEVICE);
     const t2 = lastTable(s);
     expect(t2.payload.table_ver).toBeGreaterThan(t1.payload.table_ver);
     expect(t2.payload.kids).toEqual([owner(s, s.auth.userId, 1, true)]);
@@ -297,7 +297,7 @@ describe("kid table on ownership changes", () => {
   it("account deletion revokes the owner's kid", async () => {
     const s = await setup();
     await claim(s, s.auth, s.carA);
-    await s.app.api.deleteAccount(s.auth, { confirm: "DELETE" });
+    await s.app.step.deleteAccount(s.auth, { confirm: "DELETE" });
     expect(lastTable(s).payload.kids).toEqual([owner(s, s.auth.userId, 1, true)]);
     expect((await audit(s)).at(-1)?.trigger).toBe("account_deleted");
   });
@@ -305,7 +305,7 @@ describe("kid table on ownership changes", () => {
   it("versions keep rising within one second", async () => {
     const s = await setup();
     await claim(s, s.auth, s.carA);
-    await s.app.api.unbindDevice(s.auth, DEVICE);
+    await s.app.step.unbindDevice(s.auth, DEVICE);
     await claim(s, s.authB, s.carB);
     const versions = tables(s).map((t) => t.payload.table_ver);
     expect(versions).toEqual([...versions].sort((x, y) => x - y));
@@ -316,7 +316,9 @@ describe("kid table on ownership changes", () => {
     const s = await setup();
     for (let i = 0; i < 10; i++) {
       await claim(s, s.auth, s.carA);
-      await s.app.api.unbindDevice(s.auth, DEVICE);
+      await s.app.step.unbindDevice(s.auth, DEVICE);
+      // Claim tries per user and device are limited per hour (the right code counts as a try too).
+      s.app.clock.advance(13 * 60_000);
     }
     await claim(s, s.authB, s.carB);
     const t = lastTable(s);
@@ -499,7 +501,7 @@ describe("device acks and resends", () => {
     const s = await setup();
     await claim(s, s.auth, s.carA);
     const v1 = lastTable(s).payload.table_ver;
-    await s.app.api.unbindDevice(s.auth, DEVICE);
+    await s.app.step.unbindDevice(s.auth, DEVICE);
     const v2 = lastTable(s).payload.table_ver;
     expect(await ack(s, "APPLIED", v1, v1)).toBe("kid_stale_ack");
     expect(await ack(s, "APPLIED", v2, v2)).toBe("kid_acked");
@@ -510,7 +512,7 @@ describe("device acks and resends", () => {
     await claim(s, s.auth, s.carA);
     const v = lastTable(s).payload.table_ver;
     await ack(s, "APPLIED", v, v);
-    await s.app.api.createCommand(s.auth, DEVICE, {
+    await s.app.step.createCommand(s.auth, DEVICE, {
       command: "STATUS",
       idempotencyKey: "kid-sync-idem-0002",
     });

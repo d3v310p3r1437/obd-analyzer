@@ -1,3 +1,4 @@
+import type { StepUpAuthenticator } from "../src/remote/step-up";
 import { describe, expect, it, vi } from "vitest";
 import type { TelematicsApi } from "../src/api/endpoints";
 import { ApiError } from "../src/api/http";
@@ -31,6 +32,12 @@ import {
 } from "../src/telematics/devices-store";
 import { ageOf } from "../src/telematics/time";
 import { DEVICE, NOW, TELEMETRY, VEHICLE, alert } from "./telematics-fixtures";
+
+const PROMPT = { message: "confirm", cancelLabel: "cancel" };
+const gateOk: StepUpAuthenticator = {
+  availability: async () => "ready",
+  authenticate: async () => ({ ok: true }),
+};
 
 describe("claim code", () => {
   it("normalizes like the backend (Crockford: O→0, I/L→1, no separators)", () => {
@@ -377,23 +384,52 @@ describe("devices store", () => {
     expect(store.getState().detail.latest?.location).toBeNull();
   });
 
-  it("unbinds and forgets the device", async () => {
+  it("unbinds after the phone's gate and a server proof for device:unbind:<id>, then forgets the device", async () => {
     const api = fakeApi();
-    const store = createDevicesStore({ api });
+    const proof = vi.fn(async () => ({ ok: true as const, proof: "c.sig" }));
+    const stepUp = { stepUp: gateOk, serverStepUp: { proof } };
+    const store = createDevicesStore({ api, stepUp });
     await store.getState().loadList();
     await store.getState().loadDetail(DEVICE.id);
-    expect(await store.getState().unbind(DEVICE.id)).toBe(true);
-    expect(api.unbindDevice).toHaveBeenCalledWith(DEVICE.id);
+    expect(await store.getState().unbind(DEVICE.id, PROMPT)).toBe(true);
+    expect(proof).toHaveBeenCalledWith(`device:unbind:${DEVICE.id}`);
+    expect(api.unbindDevice).toHaveBeenCalledWith(DEVICE.id, { stepUpProof: "c.sig" });
     expect(store.getState().list.devices).toEqual([]);
     expect(store.getState().detail.deviceId).toBeNull();
 
     const failing = createDevicesStore({
       api: fakeApi({ unbindDevice: () => Promise.reject(new ApiError("network")) }),
+      stepUp,
     });
     await failing.getState().loadList();
-    expect(await failing.getState().unbind(DEVICE.id)).toBe(false);
+    expect(await failing.getState().unbind(DEVICE.id, PROMPT)).toBe(false);
     expect(failing.getState().action.error).toBe("network");
     expect(failing.getState().list.devices).toHaveLength(1);
+  });
+
+  it("does not unbind without the phone's gate or a step-up key", async () => {
+    const api = fakeApi();
+    const cancelled = createDevicesStore({
+      api,
+      stepUp: {
+        stepUp: {
+          availability: async () => "ready",
+          authenticate: async () => ({ ok: false, reason: "cancelled" }),
+        },
+        serverStepUp: { proof: async () => ({ ok: true, proof: "c.sig" }) },
+      },
+    });
+    expect(await cancelled.getState().unbind(DEVICE.id, PROMPT)).toBe(false);
+    expect(cancelled.getState().action.error).toBe("step_up_cancelled");
+    const noKey = createDevicesStore({
+      api,
+      stepUp: { stepUp: gateOk, serverStepUp: { proof: async () => ({ ok: false, error: "not_enrolled" }) } },
+    });
+    expect(await noKey.getState().unbind(DEVICE.id, PROMPT)).toBe(false);
+    expect(noKey.getState().action.error).toBe("sign_in_again");
+    const none = createDevicesStore({ api });
+    expect(await none.getState().unbind(DEVICE.id, PROMPT)).toBe(false);
+    expect(api.unbindDevice).not.toHaveBeenCalled();
   });
 
   it("clears everything on sign-out", async () => {

@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!--
       Content-Security-Policy for the web/PWA build. Scripts only from this origin (no inline scripts);
-      styles inline because react-native-web injects them at runtime. connect-src: the backend
-      (EXPO_PUBLIC_API_URL, https) and the development simulator (ws://localhost). SECURITY-REVIEW.
+      styles inline because react-native-web injects them at runtime. The connect sources below are the wide
+      ones of `expo start --web`; `build:web` (scripts/web-csp.mjs) narrows it to this build's API origin
+      (EXPO_PUBLIC_API_URL) and the development simulator (ws://localhost). frame-ancestors and HSTS cannot
+      live in a <meta>: the host sends them as headers (vercel.json). SECURITY-REVIEW.
     -->
     <meta
       http-equiv="Content-Security-Policy"

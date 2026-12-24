@@ -1,10 +1,14 @@
 import { base64urlEncode, bytesToHex } from "@obda/core";
 import {
   signStepUp,
+  stepUpAccountPurpose,
   stepUpCommandPurpose,
+  stepUpOrgInvitePurpose,
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
+  stepUpSharePurpose,
   stepUpSmsKeyPurpose,
+  stepUpUnbindPurpose,
 } from "@obda/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
@@ -36,15 +40,26 @@ function sessionKey(n: number): { sk: Uint8Array; pk: string } {
   return { sk, pk: base64urlEncode(stepUpPublicKey(sk)) };
 }
 
-/** OTP sign-in through the API, optionally enrolling a step-up key. */
-async function signIn(app: TestApp, phone: string, publicKey?: string) {
+/** OTP sign-in through the API, optionally enrolling a step-up key; `web` signs in like the web build. */
+async function signIn(
+  app: TestApp,
+  phone: string,
+  publicKey?: string,
+  web: { client?: "web" | "app"; origin?: string } = {},
+) {
   const ip = freshIp();
   await app.services.otp.requestCode({ phone, ip });
   const code = app.sms.lastCodeFor(phone);
   if (code === undefined) throw new Error("no code sent");
   const login = await app.api.verifyOtp(
-    { phone, code, ...(publicKey !== undefined ? { stepUpPublicKey: publicKey } : {}) },
+    {
+      phone,
+      code,
+      ...(publicKey !== undefined ? { stepUpPublicKey: publicKey } : {}),
+      ...(web.client !== undefined ? { client: web.client } : {}),
+    },
     ip,
+    web.origin,
   );
   const auth = await app.api.authenticate(`Bearer ${login.accessToken}`);
   return { login, auth };
@@ -176,14 +191,14 @@ describe("step-up: the remote command hook (STEP_UP_REQUIRED)", () => {
     .privateKey.export({ type: "pkcs8", format: "pem" })
     .toString();
 
-  async function setup(env: Record<string, string>) {
+  async function setup(env: Record<string, string>, web: { client?: "web"; origin?: string } = {}) {
     const transport = new FakeMqttTransport();
     const app = createTestApp(
       { COMMAND_SIGNER: "local-dev", COMMAND_SIGNER_KEY_FILE: "/run/obda/dev.pem", ...env },
       { commandSigner: LocalDevCommandSigner.fromPem(keyPem), mqttTransport: transport },
     );
     const { sk, pk } = sessionKey(5);
-    const { auth } = await signIn(app, PHONE_A, pk);
+    const { auth } = await signIn(app, PHONE_A, pk, web);
     const car = await app.services.vehicles.create(auth.userId, { name: "Car" });
     await app.services.devices.register({
       deviceId: DEVICE,
@@ -207,10 +222,42 @@ describe("step-up: the remote command hook (STEP_UP_REQUIRED)", () => {
     ...extra,
   });
 
-  it("is off by default: confirm alone is trusted as before", async () => {
+  it("is on by default: confirm alone is no longer trusted", async () => {
     const { app, auth } = await setup({});
+    expect(await errorCode(app.api.createCommand(auth, DEVICE, body("UNLOCK", { confirm: true })))).toBe(
+      "403 step_up_required",
+    );
+  });
+
+  it("STEP_UP_REQUIRED=0 (development only) trusts confirm as before", async () => {
+    const { app, auth } = await setup({ STEP_UP_REQUIRED: "0" });
     const view = await app.api.createCommand(auth, DEVICE, body("UNLOCK", { confirm: true }));
     expect(view.status).toBe("sent");
+  });
+
+  it("a web session may not send UNLOCK, ENGINE_START or ENGINE_STOP, or get the SMS key", async () => {
+    for (const web of [{ client: "web" as const }, { origin: "https://obda-pilot.vercel.app" }]) {
+      const { app, auth, sk, transport } = await setup({ STEP_UP_REQUIRED: "0" }, web);
+      expect(auth.clientKind).toBe("web");
+      for (const command of ["UNLOCK", "ENGINE_START", "ENGINE_STOP"]) {
+        // Not even with a valid proof: the browser cannot show the server that a person confirmed it.
+        const proof = await proofFor(app, auth, sk, stepUpCommandPurpose(DEVICE, command));
+        expect(
+          await errorCode(app.api.createCommand(auth, DEVICE, body(command, { confirm: true }), proof)),
+        ).toBe("403 web_client_not_allowed");
+      }
+      expect(await errorCode(app.api.issueSmsKey(auth, DEVICE, "x"))).toBe("403 web_client_not_allowed");
+      expect(transport.published).toHaveLength(0);
+      // View and LOCK stay.
+      expect((await app.api.createCommand(auth, DEVICE, body("LOCK"))).status).toBe("sent");
+      const sessions = await app.api.listSessions(auth);
+      expect(sessions.map((x) => x.clientKind)).toEqual(["web"]);
+    }
+  });
+
+  it("a phone app session (no Origin header) stays an app session", async () => {
+    const { auth } = await setup({}, {});
+    expect(auth.clientKind).toBe("app");
   });
 
   it("with STEP_UP_REQUIRED=1 high-risk commands need a proof for exactly that device and command", async () => {
@@ -282,6 +329,44 @@ function storeContract(
       expect(await store.takeChallenge(old.id, a.sessionId)).toBeNull();
       expect(await store.takeChallenge(fresh.id, a.sessionId)).toEqual(fresh);
     });
+
+    it("keys and challenges of deleted sessions go; others stay", async () => {
+      const { store, session } = await make();
+      const a = await session();
+      const b = await session();
+      await store.putKey({ ...a, publicKey: sessionKey(6).pk, createdAt: T0 });
+      await store.putKey({ ...b, publicKey: sessionKey(7).pk, createdAt: T0 });
+      const ca = challenge(a.sessionId, T0 + 60_000, { userId: a.userId });
+      await store.putChallenge(ca);
+      await store.deleteForSessions([a.sessionId, "not-a-uuid"]);
+      expect(await store.getKey(a.sessionId)).toBeNull();
+      expect(await store.takeChallenge(ca.id, a.sessionId)).toBeNull();
+      expect((await store.getKey(b.sessionId))?.userId).toBe(b.userId);
+      await store.deleteForSessions([]);
+    });
+
+    it("accepts every purpose of @obda/protocol, and only those", async () => {
+      const { store, session } = await make();
+      const a = await session();
+      const purposes = [
+        stepUpCommandPurpose(DEVICE, "UNLOCK"),
+        stepUpSmsKeyPurpose(DEVICE),
+        stepUpSharePurpose(DEVICE, { kind: "invite" }),
+        stepUpSharePurpose(DEVICE, { kind: "workshop" }),
+        stepUpSharePurpose(DEVICE, { kind: "engine", memberId: a.sessionId }),
+        stepUpSharePurpose(DEVICE, { kind: "org", orgId: a.sessionId }),
+        stepUpOrgInvitePurpose(a.sessionId),
+        stepUpAccountPurpose("delete"),
+        stepUpAccountPurpose("export"),
+        stepUpAccountPurpose("logout_all"),
+        stepUpUnbindPurpose(DEVICE),
+      ];
+      for (const purpose of purposes) {
+        const c = challenge(a.sessionId, T0 + 60_000, { userId: a.userId, purpose });
+        await store.putChallenge(c);
+        expect(await store.takeChallenge(c.id, a.sessionId)).toEqual(c);
+      }
+    });
   });
 }
 
@@ -321,6 +406,7 @@ describe.skipIf(!timescaleUrl)("step-up store: PostgreSQL", () => {
       id: sessionId,
       userId: user.id,
       deviceName: null,
+      clientKind: "app",
       createdAt: T0,
       lastUsedAt: T0,
       expiresAt: T0 + 86_400_000,

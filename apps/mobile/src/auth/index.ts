@@ -7,6 +7,7 @@ import { setSessionTokenProvider } from "../ai";
 import { createAuthApi } from "../api/endpoints";
 import { createApiClient } from "../api/http";
 import { API_URL } from "../config";
+import { CLIENT_KIND } from "../platform/client-kind";
 import { secureStepUpKeyStorage, secureTokenStorage } from "./secure-token-storage";
 import { platformSecureRandom } from "./step-up-key";
 import { createSessionStore, type SessionState } from "./session-store";
@@ -34,6 +35,7 @@ export const sessionStore = createSessionStore({
   // Server-checked step-up: no CSPRNG on this runtime = no key (the server then refuses high-risk
   // commands when STEP_UP_REQUIRED=1, it never gets a weak key).
   stepUpKeys: { storage: secureStepUpKeyStorage, random: platformSecureRandom() },
+  client: CLIENT_KIND,
 });
 
 setSessionTokenProvider({ getAccessToken: () => sessionStore.getState().getAccessToken() });

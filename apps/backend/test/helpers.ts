@@ -1,8 +1,19 @@
+import { base64urlEncode } from "@obda/core";
+import {
+  signStepUp,
+  stepUpAccountPurpose,
+  stepUpCommandPurpose,
+  stepUpOrgInvitePurpose,
+  stepUpPublicKey,
+  stepUpSecretKeyFromSeed,
+  stepUpSharePurpose,
+  stepUpUnbindPurpose,
+} from "@obda/protocol";
 import { OutboxAlertNotifier } from "../src/adapters/alert-notifier.js";
 import { createMemoryRepositories, type MemoryRepositories } from "../src/adapters/memory.js";
 import { OutboxSmsSender } from "../src/adapters/sms.js";
 import { type AppServices, type CreateServicesOptions, createServices } from "../src/app.js";
-import type { TokenPair } from "../src/auth/session-service.js";
+import type { AuthContext, TokenPair } from "../src/auth/session-service.js";
 import { type AppConfig, loadConfig } from "../src/config.js";
 import { Api } from "../src/http/api.js";
 import { ManualClock } from "../src/shared/clock.js";
@@ -43,6 +54,8 @@ export interface TestApp {
   repos: MemoryRepositories;
   logger: RecordingLogger;
   notifier: OutboxAlertNotifier;
+  /** The Api methods that need a step-up proof, each with a fresh proof made for its purpose. */
+  step: SteppedApi;
 }
 
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
@@ -77,8 +90,101 @@ export function createTestApp(
     alertNotifier: notifier,
     ...options,
   });
-  return { services, api: new Api(services), config, clock, sms, repos, logger, notifier };
+  const app = { services, api: new Api(services), config, clock, sms, repos, logger, notifier } as TestApp;
+  app.step = steppedApi(app);
+  return app;
 }
+
+const sessionKeys = new WeakMap<AppServices, Map<string, Uint8Array>>();
+
+/**
+ * A server-checked step-up proof for `purpose`, as the phone app makes one. The first call for a session
+ * enrolls a test key for it (as the app does at sign-in), replacing any key the session had.
+ */
+export async function stepUpProof(app: TestApp, auth: AuthContext, purpose: string): Promise<string> {
+  let keys = sessionKeys.get(app.services);
+  if (!keys) {
+    keys = new Map();
+    sessionKeys.set(app.services, keys);
+  }
+  let sk = keys.get(auth.sessionId);
+  if (!sk) {
+    sk = stepUpSecretKeyFromSeed(crypto.getRandomValues(new Uint8Array(48)));
+    await app.services.stepUp.enroll(auth.userId, auth.sessionId, base64urlEncode(stepUpPublicKey(sk)));
+    keys.set(auth.sessionId, sk);
+  }
+  const c = await app.api.stepUpChallenge(auth, { purpose });
+  const sig = signStepUp(
+    { challengeId: c.challengeId, nonce: c.nonce, sessionId: auth.sessionId, purpose },
+    sk,
+  );
+  return `${c.challengeId}.${sig}`;
+}
+
+const STEP_UP_COMMANDS: readonly string[] = ["UNLOCK", "ENGINE_START", "ENGINE_STOP"];
+
+function steppedApi(app: TestApp) {
+  const proof = (auth: AuthContext, purpose: string) => stepUpProof(app, auth, purpose);
+  const api = () => app.api;
+  return {
+    createAccessInvite: async (auth: AuthContext, deviceId: string, body: unknown) =>
+      api().createAccessInvite(
+        auth,
+        deviceId,
+        body,
+        await proof(auth, stepUpSharePurpose(deviceId, { kind: "invite" })),
+      ),
+    createOrgInvite: async (auth: AuthContext, orgId: string, body: unknown) =>
+      api().createOrgInvite(auth, orgId, body, await proof(auth, stepUpOrgInvitePurpose(orgId))),
+    addOrgDevice: async (auth: AuthContext, orgId: string, body: { deviceId: string; groupId?: string }) =>
+      api().addOrgDevice(
+        auth,
+        orgId,
+        body,
+        await proof(auth, stepUpSharePurpose(body.deviceId, { kind: "org", orgId })),
+      ),
+    setOrgEngine: async (
+      auth: AuthContext,
+      orgId: string,
+      deviceId: string,
+      body: { memberId: string; allowed: boolean },
+    ) =>
+      api().setOrgEngine(
+        auth,
+        orgId,
+        deviceId,
+        body,
+        await proof(auth, stepUpSharePurpose(deviceId, { kind: "engine", memberId: body.memberId })),
+      ),
+    createServiceToken: async (auth: AuthContext, deviceId: string, body: unknown) =>
+      api().createServiceToken(
+        auth,
+        deviceId,
+        body,
+        await proof(auth, stepUpSharePurpose(deviceId, { kind: "workshop" })),
+      ),
+    unbindDevice: async (auth: AuthContext, deviceId: string) =>
+      api().unbindDevice(auth, deviceId, await proof(auth, stepUpUnbindPurpose(deviceId))),
+    exportData: async (auth: AuthContext) =>
+      api().exportData(auth, await proof(auth, stepUpAccountPurpose("export"))),
+    deleteAccount: async (auth: AuthContext, body: unknown) =>
+      api().deleteAccount(auth, body, await proof(auth, stepUpAccountPurpose("delete"))),
+    logoutAll: async (auth: AuthContext) =>
+      api().logoutAll(auth, await proof(auth, stepUpAccountPurpose("logout_all"))),
+    /** With a proof only for UNLOCK, ENGINE_START and ENGINE_STOP (as the app does). */
+    createCommand: async (auth: AuthContext, deviceId: string, body: unknown) => {
+      const raw =
+        body !== null && typeof body === "object" ? (body as { command?: unknown }).command : undefined;
+      const command = typeof raw === "string" ? raw : "";
+      const p = STEP_UP_COMMANDS.includes(command)
+        ? await proof(auth, stepUpCommandPurpose(deviceId, command))
+        : undefined;
+      return api().createCommand(auth, deviceId, body, p);
+    },
+  };
+}
+
+export type SteppedApi = ReturnType<typeof steppedApi>;
 
 export const PHONE_A = "+97699112233";
 /** A Mongolian mobile number no other test uses (tests on a shared database must not share accounts). */

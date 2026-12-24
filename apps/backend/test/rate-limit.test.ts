@@ -24,11 +24,11 @@ function limiterContract(name: string, make: (clock: ManualClock) => RateLimiter
       const l = make(clock);
       const k = key("otp-send:ip:203.0.113.9");
       for (let i = 0; i < 3; i++)
-        expect(await l.hit(k, 3, MINUTE)).toEqual({ allowed: true, retryAfterMs: 0 });
+        expect(await l.hit(k, 3, MINUTE)).toEqual({ allowed: true, retryAfterMs: 0, hits: i + 1 });
       clock.advance(20_000);
-      expect(await l.hit(k, 3, MINUTE)).toEqual({ allowed: false, retryAfterMs: 40_000 });
-      // Refused hits do not move the window.
-      expect(await l.hit(k, 3, MINUTE)).toEqual({ allowed: false, retryAfterMs: 40_000 });
+      expect(await l.hit(k, 3, MINUTE)).toEqual({ allowed: false, retryAfterMs: 40_000, hits: 4 });
+      // Refused hits do not move the window (and the count stays at limit + 1).
+      expect(await l.hit(k, 3, MINUTE)).toEqual({ allowed: false, retryAfterMs: 40_000, hits: 4 });
       clock.advance(40_000);
       expect((await l.hit(k, 3, MINUTE)).allowed).toBe(true);
     });

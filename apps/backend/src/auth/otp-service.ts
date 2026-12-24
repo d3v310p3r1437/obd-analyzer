@@ -40,7 +40,8 @@ export interface OtpVerifyResult {
  *
  * - Codes: 6 digits from a CSPRNG; only HMAC(server OTP key, phone key, challenge id, code) is stored.
  * - A code expires after `otpTtlMs`, allows `otpMaxAttempts` guesses, and works once.
- * - Requesting a new code replaces the old one; requests are limited by cooldown, per phone and per IP.
+ * - Requesting a new code replaces the old one; requests are limited by cooldown, per phone, per IP and by
+ *   a server-wide hourly and daily SMS budget (alert line at 80 %).
  * - No user enumeration or state leak: requesting a code never looks at users, and every verification
  *   failure (wrong code, expired, attempts used up, no pending code, unknown number) is the same
  *   `401 invalid_code`. Only the per-IP verify limit answers differently (429); it says nothing about
@@ -65,6 +66,9 @@ export class OtpService {
     }
     await this.limit(`otp-send:phone:h:${phoneKey}`, policy.otpMaxSendsPerPhonePerHour, HOUR);
     await this.limit(`otp-send:phone:d:${phoneKey}`, policy.otpMaxSendsPerPhonePerDay, DAY);
+    // SMS cost cap for the whole server, counted last so refused requests above use none of it.
+    await this.globalLimit("hour", policy.otpMaxSendsGlobalPerHour, HOUR);
+    await this.globalLimit("day", policy.otpMaxSendsGlobalPerDay, DAY);
 
     const code = randomDigits(OTP_DIGITS);
     const challengeId = randomUuid();
@@ -158,6 +162,31 @@ export class OtpService {
 
   private codeHash(phoneKey: string, challengeId: string, code: string): string {
     return keyedHash(this.deps.keys.otp, "otp", phoneKey, challengeId, code);
+  }
+
+  /**
+   * Server-wide SMS budget (all numbers together, shared by every instance with DATA_STORE=postgres). Logs an
+   * alert line once when the window reaches 80 % (the operator's cue to look for abuse or raise the cap)
+   * and an error line when a request is refused because the cap is used up.
+   */
+  private async globalLimit(window: "hour" | "day", limit: number, windowMs: number): Promise<void> {
+    const result = await this.deps.limiter.hit(`otp-send:global:${window}`, limit, windowMs);
+    const warnAt = Math.max(1, Math.ceil(limit * 0.8));
+    if (result.allowed && result.hits === warnAt) {
+      this.deps.logger.warn("ALERT otp sms budget 80% used", { window, limit, used: warnAt });
+    }
+    if (!result.allowed) {
+      // Once per window (also across instances), not once per refused request.
+      const first = await this.deps.limiter.hit(
+        `otp-send:global:${window}:alerted`,
+        1,
+        Math.max(1000, result.retryAfterMs),
+      );
+      if (first.allowed) {
+        this.deps.logger.error("ALERT otp sms budget used up; login codes refused", { window, limit });
+      }
+      throw tooManyRequests(result.retryAfterMs / 1000);
+    }
   }
 
   private async limit(key: string, limit: number, windowMs: number): Promise<void> {

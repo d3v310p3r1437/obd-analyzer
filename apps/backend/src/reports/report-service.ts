@@ -9,7 +9,7 @@ import { ApiError, badRequest, conflict, notFound } from "../shared/errors.js";
 import { REPORT_CONTENT_LIMITS, checkJson } from "../shared/json.js";
 import type { Logger } from "../shared/logger.js";
 import { timestampSchema, uuidSchema } from "../shared/schemas.js";
-import { MASKED_VIN, isMaskedVin, scrubText, scrubVins } from "../shared/vin.js";
+import { MASKED_VIN, isMaskedVin, scrubText, scrubVins, shareMaskVin, shareMaskVins } from "../shared/vin.js";
 import type { RecordStore } from "../sync/record-store.js";
 
 /** Largest stored report body (UTF-8 JSON). */
@@ -231,15 +231,23 @@ export class ReportService {
     return {
       expiresAt: link.expiresAt,
       vehicle,
-      // Masked again on the way out (defence in depth, also covers data stored before a scrub rule existed).
+      // Masked again on the way out (defence in depth, also covers data stored before a scrub rule existed),
+      // then cut to the last 4 characters: a share view shows less of the VIN than the owner's own screens.
       report: {
         generatedAt: d.generatedAt,
-        title: scrubText(d.title),
-        vinMasked: d.vinMasked !== null && isMaskedVin(d.vinMasked) ? d.vinMasked : null,
+        title: shareMaskVins(scrubText(d.title)),
+        vinMasked: d.vinMasked !== null && isMaskedVin(d.vinMasked) ? shareMaskVin(d.vinMasked) : null,
         summary: d.summary,
-        content: scrubVins(d.content).value,
+        content: shareMaskVins(scrubVins(d.content).value),
       },
     };
+  }
+
+  /** Retention job: links that expired or were revoked more than `graceMs` ago are deleted. */
+  async purgeEndedLinks(graceMs: number): Promise<number> {
+    const deleted = await this.deps.shareLinks.deleteEndedBefore(this.deps.clock.now() - graceMs);
+    if (deleted > 0) this.deps.logger.info("share link retention", { deleted });
+    return deleted;
   }
 
   /** A report may reference only a live vehicle of the same user. */

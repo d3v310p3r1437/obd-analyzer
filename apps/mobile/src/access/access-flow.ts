@@ -1,18 +1,19 @@
 // Sharing a device with family members (docs/specs/access-control.md): the rules behind the share screens,
 // kept free of React so they can be tested. The owner confirms an invite with the phone's biometric/PIN
-// gate and, when the session has a step-up key, a server proof for `share:<device>`; the invite code is
+// gate and a server proof for `share:<device>:invite` (the server always asks for one); the invite code is
 // shown once and never stored by the app.
 // SECURITY-REVIEW: an invite hands someone a key to the car.
 
+import { stepUpSharePurpose } from "@obda/protocol";
 import type { AccessApi } from "../api/endpoints";
 import { ApiError } from "../api/http";
 import type { CreatedInvite, ShareRole } from "../api/schemas";
 import type { ServerStepUp } from "../remote/server-step-up";
 import type { StepUpAuthenticator } from "../remote/step-up";
 
-/** Step-up purpose of an invite (`share:<device>`, as @obda/protocol `stepUpSharePurpose`). */
+/** Step-up purpose of an invite (`share:<device>:invite`, @obda/protocol `stepUpSharePurpose`). */
 export function sharePurpose(deviceId: string): string {
-  return `share:${deviceId}`;
+  return stepUpSharePurpose(deviceId, { kind: "invite" });
 }
 
 export type AccessErrorKey =
@@ -27,6 +28,8 @@ export type AccessErrorKey =
   | "device_inactive"
   | "step_up"
   | "step_up_cancelled"
+  /** This sign-in has no step-up key (signed in before the feature or without a CSPRNG): sign in again. */
+  | "sign_in_again"
   | "no_session"
   | "failed";
 
@@ -39,6 +42,7 @@ const SERVER_CODES: Partial<Record<string, AccessErrorKey>> = {
   device_inactive: "device_inactive",
   step_up_required: "step_up",
   step_up_invalid: "step_up",
+  step_up_not_enrolled: "sign_in_again",
 };
 
 /** The i18n key part (`access.error.<key>`) for any failure of the share API. */
@@ -116,8 +120,8 @@ export type CreateInviteResult = { ok: true; invite: CreatedInvite } | { ok: fal
 
 /**
  * Creates an invite after the phone's own gate. A phone without biometrics or a PIN cannot share the car,
- * like it cannot unlock it. The server proof is added when this session has a step-up key; a session without
- * one sends none and the server decides (it refuses when step-up is required).
+ * like it cannot unlock it. The server always needs a proof made with this session's step-up key; a session
+ * without one is asked to sign in again (which enrolls a key) instead of sending a request that must fail.
  */
 export async function createInvite(
   deps: CreateInviteDeps,
@@ -134,7 +138,8 @@ export async function createInvite(
     else if (proof.error === "network") return { ok: false, error: "network" };
     else if (proof.error === "rate_limited") return { ok: false, error: "rate_limited" };
     else if (proof.error === "no_session") return { ok: false, error: "no_session" };
-    else if (proof.error !== "not_enrolled") return { ok: false, error: "step_up" };
+    else if (proof.error === "not_enrolled") return { ok: false, error: "sign_in_again" };
+    else return { ok: false, error: "step_up" };
   }
   try {
     const invite = await deps.api.createInvite(

@@ -3,6 +3,7 @@
 import { useStore } from "zustand";
 import { createCommandsApi, createSmsKeyApi, createStepUpApi } from "../api/endpoints";
 import { apiClient, sessionStore } from "../auth";
+import { CLIENT_KIND } from "../platform/client-kind";
 import { createRemoteStore, type RemoteState } from "./remote-store";
 import { createServerStepUp } from "./server-step-up";
 import { createSmsSigner } from "./sms";
@@ -33,6 +34,7 @@ export const remoteStore = createRemoteStore({
   }),
   smsKeys: createSmsKeyApi(apiClient),
   counters: smsStores.counters,
+  webClient: CLIENT_KIND === "web",
 });
 
 // Another user's commands must never stay on screen after a sign-out.

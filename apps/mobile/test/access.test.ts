@@ -86,22 +86,25 @@ describe("creating an invite", () => {
     expect(none.calls).toEqual([]);
   });
 
-  it("adds a server proof for share:<device> when the session has a step-up key", async () => {
+  it("adds a server proof for share:<device>:invite", async () => {
     const proof = vi.fn(async () => ({ ok: true as const, proof: "c.sig" }));
     const d = deps({ serverStepUp: { proof } });
     const r = await createInvite(d, "OBDA1", draft, PROMPT);
     expect(r.ok).toBe(true);
     expect(proof).toHaveBeenCalledWith(sharePurpose("OBDA1"));
-    expect(sharePurpose("OBDA1")).toBe("share:OBDA1");
+    expect(sharePurpose("OBDA1")).toBe("share:OBDA1:invite");
     expect(d.calls).toEqual([
       { deviceId: "OBDA1", body: { role: "driver", label: "Bat" }, o: { stepUpProof: "c.sig" } },
     ]);
   });
 
-  it("sends no proof without a step-up key, and stops on other proof failures", async () => {
+  it("asks to sign in again without a step-up key, and stops on other proof failures", async () => {
     const noKey = deps({ serverStepUp: { proof: async () => ({ ok: false, error: "not_enrolled" }) } });
-    expect((await createInvite(noKey, "OBDA1", draft, PROMPT)).ok).toBe(true);
-    expect(noKey.calls).toEqual([{ deviceId: "OBDA1", body: { role: "driver", label: "Bat" }, o: {} }]);
+    expect(await createInvite(noKey, "OBDA1", draft, PROMPT)).toEqual({ ok: false, error: "sign_in_again" });
+    expect(noKey.calls).toEqual([]);
+    expect(accessErrorOf(new ApiError("conflict", { status: 409, serverCode: "step_up_not_enrolled" }))).toBe(
+      "sign_in_again",
+    );
     const offline = deps({ serverStepUp: { proof: async () => ({ ok: false, error: "network" }) } });
     expect(await createInvite(offline, "OBDA1", draft, PROMPT)).toEqual({ ok: false, error: "network" });
     expect(offline.calls).toEqual([]);

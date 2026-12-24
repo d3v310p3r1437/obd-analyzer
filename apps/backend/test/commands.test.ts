@@ -158,7 +158,7 @@ describe("command signer", () => {
     expect(signer.keyId).toBeNull();
     expect(signer.productionReady).toBe(true);
     const s = await setup({ signer });
-    expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
+    expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
       "503 signer_not_configured",
     );
     expect(s.transport.published).toEqual([]);
@@ -239,7 +239,7 @@ describe("creating a command", () => {
   it("signs a fresh payload that @obda/protocol verifies, publishes it to the device topic with QoS 1", async () => {
     const s = await setup();
     const t0 = s.app.clock.now();
-    const view = await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    const view = await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     expect(view).toEqual({
       commandId: view.commandId,
       command: "LOCK",
@@ -303,7 +303,7 @@ describe("creating a command", () => {
     let last = 0;
     for (const cmd of ["STATUS", "LOCK", "LOCATE", "MIRROR_FOLD"]) {
       s.app.clock.advance(3 * SECOND);
-      await s.app.api.createCommand(s.auth, DEVICE, body(cmd));
+      await s.app.step.createCommand(s.auth, DEVICE, body(cmd));
       const env = lastEnvelope(s.transport);
       ids.add(env.payload.cmd_id);
       expect(env.payload.ctr).toBeGreaterThan(last);
@@ -324,7 +324,7 @@ describe("creating a command", () => {
 
   it("validates the command and its parameters against the whitelist", async () => {
     const s = await setup();
-    const bad = async (b: unknown) => errorCode(s.app.api.createCommand(s.auth, DEVICE, b));
+    const bad = async (b: unknown) => errorCode(s.app.step.createCommand(s.auth, DEVICE, b));
     expect(await bad(body("RAW_CAN"))).toBe("400 invalid_command");
     expect(await bad(body("status"))).toBe("400 invalid_command");
     expect(await bad(body("LOCK", { params: { x: 1 } }))).toBe("400 invalid_command");
@@ -341,7 +341,7 @@ describe("creating a command", () => {
     expect(await bad(body("LOCK", { confirm: false }))).toBe("400 invalid_request");
     expect(s.transport.published).toEqual([]);
 
-    await s.app.api.createCommand(
+    await s.app.step.createCommand(
       s.auth,
       DEVICE,
       body("ENGINE_START", { confirm: true, params: { garage_ack: true } }),
@@ -357,31 +357,31 @@ describe("creating a command", () => {
       ["ENGINE_STOP", undefined],
     ] as const) {
       const b = params === undefined ? body(cmd) : body(cmd, { params });
-      expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, b))).toBe("400 confirm_required");
+      expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, b))).toBe("400 confirm_required");
     }
     expect(s.transport.published).toEqual([]);
-    expect((await s.app.api.createCommand(s.auth, DEVICE, body("UNLOCK", { confirm: true }))).status).toBe(
+    expect((await s.app.step.createCommand(s.auth, DEVICE, body("UNLOCK", { confirm: true }))).status).toBe(
       "sent",
     );
     // Low-risk commands take confirm too (the app may always send it).
     s.app.clock.advance(3 * SECOND);
-    expect((await s.app.api.createCommand(s.auth, DEVICE, body("LOCK", { confirm: true }))).status).toBe(
+    expect((await s.app.step.createCommand(s.auth, DEVICE, body("LOCK", { confirm: true }))).status).toBe(
       "sent",
     );
   });
 
   it("answers 404 for a device the caller does not own, and 409 for an inactive one", async () => {
     const s = await setup();
-    expect(await errorCode(s.app.api.createCommand(s.authB, DEVICE, body("STATUS")))).toBe("404 not_found");
-    expect(await errorCode(s.app.api.createCommand(s.auth, OTHER, body("STATUS")))).toBe("404 not_found");
-    expect(await errorCode(s.app.api.createCommand(s.auth, "OBDA9999999999", body("STATUS")))).toBe(
+    expect(await errorCode(s.app.step.createCommand(s.authB, DEVICE, body("STATUS")))).toBe("404 not_found");
+    expect(await errorCode(s.app.step.createCommand(s.auth, OTHER, body("STATUS")))).toBe("404 not_found");
+    expect(await errorCode(s.app.step.createCommand(s.auth, "OBDA9999999999", body("STATUS")))).toBe(
       "404 not_found",
     );
-    expect(await errorCode(s.app.api.createCommand(s.auth, "bad id!", body("STATUS")))).toBe(
+    expect(await errorCode(s.app.step.createCommand(s.auth, "bad id!", body("STATUS")))).toBe(
       "400 invalid_id",
     );
     await s.app.services.devices.setStatus(DEVICE, "suspended");
-    expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
+    expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
       "409 device_inactive",
     );
     expect(s.transport.published).toEqual([]);
@@ -389,7 +389,7 @@ describe("creating a command", () => {
 
   it("answers 503 transport_not_configured without a broker connection", async () => {
     const s = await setup({ transport: null });
-    expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
+    expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
       "503 transport_not_configured",
     );
     expect(s.app.repos.commands.dump()).toEqual([]);
@@ -405,7 +405,7 @@ describe("creating a command", () => {
       },
     };
     const s = await setup({ signer: failing });
-    expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
+    expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
       "503 signer_unavailable",
     );
     expect(s.transport.published).toEqual([]);
@@ -415,7 +415,7 @@ describe("creating a command", () => {
   it("marks a command failed (PUBLISH_FAILED) when the broker does not take it", async () => {
     const s = await setup();
     s.transport.failPublish = new Error("not connected");
-    const view = await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    const view = await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     expect(view.status).toBe("failed");
     expect(view.reason).toBe("PUBLISH_FAILED");
     const events = s.app.repos.commandAudit.dump().map((e) => e.event);
@@ -427,9 +427,9 @@ describe("idempotency", () => {
   it("a retried request returns the same command and sends nothing new", async () => {
     const s = await setup();
     const b = body("LOCK");
-    const first = await s.app.api.createCommand(s.auth, DEVICE, b);
+    const first = await s.app.step.createCommand(s.auth, DEVICE, b);
     s.app.clock.advance(10 * SECOND); // also past the 2 s body gap: a retry is not rate limited
-    const again = await s.app.api.createCommand(s.auth, DEVICE, b);
+    const again = await s.app.step.createCommand(s.auth, DEVICE, b);
     expect(again).toEqual(first);
     expect(s.transport.published).toHaveLength(1);
     expect(s.app.repos.commands.dump()).toHaveLength(1);
@@ -438,20 +438,22 @@ describe("idempotency", () => {
   it("the same key with another command is a conflict; another user's key is their own", async () => {
     const s = await setup();
     const b = body("LOCK");
-    await s.app.api.createCommand(s.auth, DEVICE, b);
+    await s.app.step.createCommand(s.auth, DEVICE, b);
     expect(
-      await errorCode(s.app.api.createCommand(s.auth, DEVICE, { ...b, command: "UNLOCK", confirm: true })),
+      await errorCode(s.app.step.createCommand(s.auth, DEVICE, { ...b, command: "UNLOCK", confirm: true })),
     ).toBe("409 idempotency_conflict");
     // B does not own the device: the key does not leak A's command.
-    expect(await errorCode(s.app.api.createCommand(s.authB, DEVICE, b))).toBe("404 not_found");
+    expect(await errorCode(s.app.step.createCommand(s.authB, DEVICE, b))).toBe("404 not_found");
   });
 
   it("a retry is answered even while rate limited", async () => {
     const s = await setup();
     const b = body("STATUS");
-    const first = await s.app.api.createCommand(s.auth, DEVICE, b);
-    expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("STATUS")))).toBe("429 rate_limited");
-    expect(await s.app.api.createCommand(s.auth, DEVICE, b)).toEqual(first);
+    const first = await s.app.step.createCommand(s.auth, DEVICE, b);
+    expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("STATUS")))).toBe(
+      "429 rate_limited",
+    );
+    expect(await s.app.step.createCommand(s.auth, DEVICE, b)).toEqual(first);
   });
 });
 
@@ -467,45 +469,45 @@ describe("rate limits", () => {
 
   it("keep the firmware's gap per class and answer 429 with Retry-After", async () => {
     const s = await setup();
-    await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
-    expect(await retryAfter(s.app.api.createCommand(s.auth, DEVICE, body("MIRROR_FOLD")))).toBe(2);
+    await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
+    expect(await retryAfter(s.app.step.createCommand(s.auth, DEVICE, body("MIRROR_FOLD")))).toBe(2);
     // Another class is not held up by the body gap.
-    expect((await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"))).status).toBe("sent");
+    expect((await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"))).status).toBe("sent");
     s.app.clock.advance(2 * SECOND);
-    expect((await s.app.api.createCommand(s.auth, DEVICE, body("MIRROR_FOLD"))).status).toBe("sent");
+    expect((await s.app.step.createCommand(s.auth, DEVICE, body("MIRROR_FOLD"))).status).toBe("sent");
   });
 
   it("at most 6 commands per device per minute (SECURITY.md §3)", async () => {
     const s = await setup();
     for (let i = 0; i < 6; i++) {
-      await s.app.api.createCommand(s.auth, DEVICE, body(i % 2 ? "STATUS" : "LOCATE"));
+      await s.app.step.createCommand(s.auth, DEVICE, body(i % 2 ? "STATUS" : "LOCATE"));
       s.app.clock.advance(1100);
     }
-    expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("LOCK")))).toBe("429 rate_limited");
+    expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("LOCK")))).toBe("429 rate_limited");
     s.app.clock.advance(MINUTE);
-    expect((await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"))).status).toBe("sent");
+    expect((await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"))).status).toBe("sent");
   });
 
   it("ENGINE_START: 60 s gap, two in 30 minutes", async () => {
     const s = await setup();
     const start = () => body("ENGINE_START", { confirm: true, params: { garage_ack: true } });
-    await s.app.api.createCommand(s.auth, DEVICE, start());
-    expect(await retryAfter(s.app.api.createCommand(s.auth, DEVICE, start()))).toBe(60);
+    await s.app.step.createCommand(s.auth, DEVICE, start());
+    expect(await retryAfter(s.app.step.createCommand(s.auth, DEVICE, start()))).toBe(60);
     s.app.clock.advance(MINUTE);
-    await s.app.api.createCommand(s.auth, DEVICE, start());
+    await s.app.step.createCommand(s.auth, DEVICE, start());
     s.app.clock.advance(MINUTE);
-    expect(await errorCode(s.app.api.createCommand(s.auth, DEVICE, start()))).toBe("429 rate_limited");
+    expect(await errorCode(s.app.step.createCommand(s.auth, DEVICE, start()))).toBe("429 rate_limited");
     // Stopping is never held up by the start limits.
     expect(
-      (await s.app.api.createCommand(s.auth, DEVICE, body("ENGINE_STOP", { confirm: true }))).status,
+      (await s.app.step.createCommand(s.auth, DEVICE, body("ENGINE_STOP", { confirm: true }))).status,
     ).toBe("sent");
   });
 
   it("refusals are audited, without a command being stored or signed", async () => {
     const s = await setup();
-    await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
-    await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("STATUS")));
-    await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("UNLOCK")));
+    await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
+    await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("STATUS")));
+    await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("UNLOCK")));
     const denied = s.app.repos.commandAudit.dump().filter((e) => e.event === "denied");
     expect(denied.map((e) => [e.command, e.reason, e.commandId, e.ctr])).toEqual([
       ["STATUS", "rate_limited", null, null],
@@ -518,7 +520,7 @@ describe("rate limits", () => {
 describe("device replies", () => {
   it("ack then result move the command to succeeded, with STATUS data", async () => {
     const s = await setup();
-    const view = await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    const view = await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
     const env = lastEnvelope(s.transport);
     s.app.clock.advance(800);
     expect(await reply(s.bridge, DEVICE, "ack", ackOf(env))).toBe("cmd_acked");
@@ -540,7 +542,7 @@ describe("device replies", () => {
 
   it("an interlock refusal is rejected with the device's reason; ERROR is failed", async () => {
     const s = await setup();
-    const a = await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    const a = await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     const envA = lastEnvelope(s.transport);
     await reply(s.bridge, DEVICE, "result", resultOf(envA, { status: "PRECOND", reason: "SPEED_NOT_ZERO" }));
     expect(await s.app.api.getCommand(s.auth, DEVICE, a.commandId)).toMatchObject({
@@ -548,7 +550,7 @@ describe("device replies", () => {
       reason: "SPEED_NOT_ZERO",
     });
     s.app.clock.advance(3 * SECOND);
-    const b = await s.app.api.createCommand(s.auth, DEVICE, body("MIRROR_FOLD"));
+    const b = await s.app.step.createCommand(s.auth, DEVICE, body("MIRROR_FOLD"));
     await reply(s.bridge, DEVICE, "result", resultOf(lastEnvelope(s.transport), { status: "ERROR" }));
     expect(await s.app.api.getCommand(s.auth, DEVICE, b.commandId)).toMatchObject({
       status: "failed",
@@ -558,7 +560,7 @@ describe("device replies", () => {
 
   it("LOCATE keeps the position only with location consent", async () => {
     const withConsent = await setup();
-    const a = await withConsent.app.api.createCommand(withConsent.auth, DEVICE, body("LOCATE"));
+    const a = await withConsent.app.step.createCommand(withConsent.auth, DEVICE, body("LOCATE"));
     await reply(
       withConsent.bridge,
       DEVICE,
@@ -578,7 +580,7 @@ describe("device replies", () => {
     expect(JSON.stringify(withConsent.app.repos.commands.dump())).not.toContain("479184000");
 
     const without = await setup({ consent: false });
-    const b = await without.app.api.createCommand(without.auth, DEVICE, body("LOCATE"));
+    const b = await without.app.step.createCommand(without.auth, DEVICE, body("LOCATE"));
     await reply(
       without.bridge,
       DEVICE,
@@ -593,7 +595,7 @@ describe("device replies", () => {
 
   it("a device only reaches its own commands, and only with the signed counter and command", async () => {
     const s = await setup();
-    const view = await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    const view = await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     const env = lastEnvelope(s.transport);
     expect(await reply(s.bridge, OTHER, "ack", ackOf(env))).toBe("cmd_unknown_command");
     expect(await reply(s.bridge, OTHER, "result", resultOf(env))).toBe("cmd_unknown_command");
@@ -639,7 +641,7 @@ describe("device replies", () => {
 
   it("replies are rate limited per device", async () => {
     const s = await setup();
-    await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     const env = lastEnvelope(s.transport);
     const outcomes: string[] = [];
     for (let i = 0; i < 61; i++) outcomes.push(await reply(s.bridge, DEVICE, "ack", ackOf(env)));
@@ -664,9 +666,9 @@ describe("device replies", () => {
 describe("expiry", () => {
   it("a command without ack expires (NO_ACK); an acked one without result later (NO_RESULT)", async () => {
     const s = await setup();
-    const a = await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    const a = await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     s.app.clock.advance(SECOND);
-    const b = await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    const b = await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
     await reply(s.bridge, DEVICE, "ack", ackOf(lastEnvelope(s.transport)));
 
     s.app.clock.advance(29 * SECOND);
@@ -690,7 +692,7 @@ describe("expiry", () => {
 
   it("a late ack is not taken, but a late result is: the device did it", async () => {
     const s = await setup();
-    const a = await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    const a = await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     const env = lastEnvelope(s.transport);
     s.app.clock.advance(MINUTE);
     await s.app.services.commands.expireStale();
@@ -701,7 +703,7 @@ describe("expiry", () => {
 
   it("runs as a scheduled job", async () => {
     const s = await setup();
-    await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     s.app.clock.advance(MINUTE);
     const bg = createBackground(s.app.services, { transport: null });
     const job = bg.jobs.find((j) => j.name === "command-expiry");
@@ -716,7 +718,7 @@ describe("reading commands", () => {
     const s = await setup();
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) {
-      ids.push((await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"))).commandId);
+      ids.push((await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"))).commandId);
       s.app.clock.advance(11 * SECOND);
     }
     const first = await s.app.api.listCommands(s.auth, DEVICE, { limit: "2" });
@@ -739,7 +741,7 @@ describe("reading commands", () => {
 
   it("another user, another device or an unknown id is 404", async () => {
     const s = await setup();
-    const view = await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    const view = await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
     expect(await s.app.api.getCommand(s.auth, DEVICE, view.commandId)).toEqual(view);
     expect(await errorCode(s.app.api.getCommand(s.authB, DEVICE, view.commandId))).toBe("404 not_found");
     expect(await errorCode(s.app.api.getCommand(s.auth, OTHER, view.commandId))).toBe("404 not_found");
@@ -751,9 +753,9 @@ describe("reading commands", () => {
 
   it("unbinding deletes the commands of that ownership; the next owner sees none and gets a new kid", async () => {
     const s = await setup();
-    const view = await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    const view = await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
     const kidBefore = lastEnvelope(s.transport).payload.kid;
-    await s.app.api.unbindDevice(s.auth, DEVICE);
+    await s.app.step.unbindDevice(s.auth, DEVICE);
     expect(s.app.repos.commands.dump()).toEqual([]);
     const car = await s.app.services.vehicles.create(s.authB.userId, { name: "B car" });
     await s.app.api.claimDevice(s.authB, {
@@ -765,7 +767,7 @@ describe("reading commands", () => {
     expect(await errorCode(s.app.api.getCommand(s.authB, DEVICE, view.commandId))).toBe("404 not_found");
     expect((await s.app.api.listCommands(s.authB, DEVICE, {})).items).toEqual([]);
     s.app.clock.advance(2 * SECOND); // the device's 1 s gap for reads holds across owners
-    await s.app.api.createCommand(s.authB, DEVICE, body("STATUS"));
+    await s.app.step.createCommand(s.authB, DEVICE, body("STATUS"));
     const env = lastEnvelope(s.transport);
     expect(env.payload.kid).not.toBe(kidBefore);
     // The server counter keeps rising across owners: the device remembers every counter it has seen.
@@ -774,7 +776,7 @@ describe("reading commands", () => {
 
   it("retention deletes old command records but keeps the audit log", async () => {
     const s = await setup();
-    await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
     const audited = s.app.repos.commandAudit.dump().length;
     s.app.clock.advance(91 * 24 * 60 * MINUTE);
     expect(await s.app.services.commands.purgeExpired()).toBe(1);
@@ -786,7 +788,7 @@ describe("reading commands", () => {
 describe("audit log", () => {
   it("records who, what, when and the outcome of every step", async () => {
     const s = await setup();
-    const view = await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    const view = await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
     const env = lastEnvelope(s.transport);
     await reply(s.bridge, DEVICE, "ack", ackOf(env));
     await reply(
@@ -816,7 +818,7 @@ describe("audit log", () => {
     const s = await setup();
     const vin = "1M8GDM9AXKP042788";
     await s.app.services.vehicles.create(s.auth.userId, { name: "Second car", vin });
-    await s.app.api.createCommand(s.auth, DEVICE, body("LOCATE"));
+    await s.app.step.createCommand(s.auth, DEVICE, body("LOCATE"));
     const env = lastEnvelope(s.transport);
     await reply(s.bridge, DEVICE, "ack", ackOf(env));
     await reply(
@@ -826,7 +828,7 @@ describe("audit log", () => {
       resultOf(env, { data: { lat_e7: 479_184_000, lon_e7: 1_069_177_000 } }),
     );
     s.app.clock.advance(SECOND);
-    await errorCode(s.app.api.createCommand(s.auth, DEVICE, body("UNLOCK")));
+    await errorCode(s.app.step.createCommand(s.auth, DEVICE, body("UNLOCK")));
     const audit = JSON.stringify(s.app.repos.commandAudit.dump());
     const logs = s.app.logger.text();
     for (const text of [audit, logs]) {
@@ -917,7 +919,7 @@ describe("firmware reply golden file (docs/specs/test-vectors/command-reply-v1.j
     expect(golden.device_id).toBe(DEVICE);
     const s = await setup({ consent: true });
     // A command the API created, as the template of the stored records (owner, binding, deadlines).
-    await s.app.api.createCommand(s.auth, DEVICE, body("STATUS"));
+    await s.app.step.createCommand(s.auth, DEVICE, body("STATUS"));
     const template = s.app.repos.commands.dump()[0];
     if (template === undefined) throw new Error("no command stored");
     const created = new Set<string>();
@@ -951,7 +953,7 @@ describe("firmware reply golden file (docs/specs/test-vectors/command-reply-v1.j
   it("refuses the golden replies for a command signed with another counter", async () => {
     const golden = await loadGolden();
     const s = await setup();
-    await s.app.api.createCommand(s.auth, DEVICE, body("LOCK"));
+    await s.app.step.createCommand(s.auth, DEVICE, body("LOCK"));
     const template = s.app.repos.commands.dump()[0];
     if (template === undefined) throw new Error("no command stored");
     const lockAck = golden.replies.find((r) => r.name === "lock_ack");

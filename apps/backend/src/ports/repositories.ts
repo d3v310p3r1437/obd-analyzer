@@ -51,11 +51,18 @@ export interface OtpChallengeRepository {
   deleteCreatedBefore(cutoff: number): Promise<number>;
 }
 
+/**
+ * What kind of client signed in: the phone app, or the web/PWA build (a browser keeps its tokens and step-up
+ * key in sessionStorage and has no server-checked user presence yet). Set once at sign-in.
+ */
+export type SessionClientKind = "app" | "web";
+
 export interface SessionRecord {
   /** Also the refresh-token family id. */
   id: string;
   userId: string;
   deviceName: string | null;
+  clientKind: SessionClientKind;
   createdAt: number;
   lastUsedAt: number;
   /** Absolute end of the session; refresh cannot extend past it. */
@@ -92,6 +99,11 @@ export interface SessionRepository {
   deleteTokens(sessionId: string, kind?: TokenKind): Promise<void>;
   /** Removes every session and token of the user. */
   deleteAllForUser(userId: string): Promise<void>;
+  /**
+   * Retention: deletes sessions that were revoked, or ended, before `cutoff` (epoch ms), with their tokens.
+   * Returns the ids of the deleted sessions (their step-up keys go too).
+   */
+  purgeEndedBefore(cutoff: number): Promise<string[]>;
 }
 
 export interface RecordRepository {
@@ -130,10 +142,14 @@ export interface ShareLinkRepository {
   revoke(userId: string, id: string, at: number): Promise<boolean>;
   revokeAllForReport(userId: string, reportId: string, at: number): Promise<void>;
   deleteAllForUser(userId: string): Promise<void>;
+  /** Retention: deletes links that expired or were revoked before `cutoff` (epoch ms); returns how many. */
+  deleteEndedBefore(cutoff: number): Promise<number>;
 }
 
 export interface RateLimitResult {
   allowed: boolean;
+  /** Hits counted in the current window, this one included (capped at limit + 1). */
+  hits?: number;
   /** When not allowed: how long until the window resets. */
   retryAfterMs: number;
 }

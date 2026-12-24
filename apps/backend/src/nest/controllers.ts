@@ -56,6 +56,9 @@ import { API, Public } from "./auth.guard.js";
  * purpose: nothing here trusts a TypeScript type for client data.
  */
 
+/** The step-up proof header (`<challengeId>.<signature>`), if the request has one. */
+const stepUpProofOf = (req: HttpRequestLike) => headerValue(req.headers[STEP_UP_HEADER]);
+
 @Controller("v1/auth")
 export class AuthController {
   constructor(@Inject(API) private readonly api: Api) {}
@@ -71,7 +74,7 @@ export class AuthController {
   @Post("otp/verify")
   @HttpCode(200)
   verifyOtp(@Body() body: unknown, @Req() req: HttpRequestLike): Promise<LoginResult> {
-    return this.api.verifyOtp(body, this.api.clientIp(req));
+    return this.api.verifyOtp(body, this.api.clientIp(req), headerValue(req.headers.origin));
   }
 
   @Public()
@@ -90,7 +93,7 @@ export class AuthController {
   @Post("logout-all")
   @HttpCode(204)
   async logoutAll(@Req() req: HttpRequestLike): Promise<void> {
-    await this.api.logoutAll(authOf(req));
+    await this.api.logoutAll(authOf(req), stepUpProofOf(req));
   }
 
   @Get("sessions")
@@ -106,9 +109,6 @@ export class AuthController {
   }
 }
 
-/** The step-up proof header (`<challengeId>.<signature>`), if the request has one. */
-const stepUpProofOf = (req: HttpRequestLike) => headerValue(req.headers[STEP_UP_HEADER]);
-
 @Controller("v1/me")
 export class MeController {
   constructor(@Inject(API) private readonly api: Api) {}
@@ -120,14 +120,14 @@ export class MeController {
 
   @Get("export")
   exportData(@Req() req: HttpRequestLike): Promise<DataExport> {
-    return this.api.exportData(authOf(req));
+    return this.api.exportData(authOf(req), stepUpProofOf(req));
   }
 
   /** Body `{ "confirm": "DELETE" }`. Deletes the account and all of its data. */
   @Delete()
   @HttpCode(204)
   async deleteAccount(@Req() req: HttpRequestLike, @Body() body: unknown): Promise<void> {
-    await this.api.deleteAccount(authOf(req), body);
+    await this.api.deleteAccount(authOf(req), body, stepUpProofOf(req));
   }
 }
 
@@ -302,7 +302,7 @@ export class DevicesController {
   @Delete(":id")
   @HttpCode(204)
   async unbind(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<void> {
-    await this.api.unbindDevice(authOf(req), id);
+    await this.api.unbindDevice(authOf(req), id, stepUpProofOf(req));
   }
 
   @Get(":id/telemetry/latest")

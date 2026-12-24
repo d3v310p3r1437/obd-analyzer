@@ -33,6 +33,7 @@ import {
   orgsApi,
   parseCode,
   setEngine,
+  showsFleetLocationNotice,
 } from "../../orgs";
 import { confirmAction } from "../../platform/confirm";
 import { devicesStore, summarizeDevice, useDevices } from "../../telematics";
@@ -249,6 +250,12 @@ export default function OrgScreen() {
       back="back"
     >
       {error !== null && <ErrorCard>{t(`orgs.error.${error}`)}</ErrorCard>}
+
+      {showsFleetLocationNotice(org.kind, org.role) && (
+        <Notice tone="info" title={t("orgs.locationNotice.title")}>
+          {t("orgs.locationNotice.text")}
+        </Notice>
+      )}
 
       {code !== null && (
         <Notice

@@ -1,6 +1,8 @@
 // State of the "Төхөөрөмж (T2)" screens: device list, claim, detail (status, last telemetry, alerts),
 // location consent and unbind. Logic only; the screens subscribe.
 
+import { stepUpUnbindPurpose } from "@obda/protocol";
+import { type ActionStepUpDeps, type ActionStepUpError, actionStepUp } from "../auth/action-step-up";
 import { createStore } from "zustand";
 import type { TelematicsApi } from "../api/endpoints";
 import { ApiError } from "../api/http";
@@ -24,7 +26,7 @@ export type ClaimError =
   | "rate_limited"
   | LoadError;
 
-export type ActionError = "invalid_name" | "rate_limited" | LoadError;
+export type ActionError = "invalid_name" | "rate_limited" | ActionStepUpError | LoadError;
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
@@ -65,13 +67,16 @@ export interface DevicesState {
   /** Adds a vehicle on the server (name only, no VIN) for the claim; returns its id. */
   createVehicle(name: string): Promise<string | null>;
   setLocationConsent(deviceId: string, consent: boolean): Promise<boolean>;
-  unbind(deviceId: string): Promise<boolean>;
+  /** After the phone's gate and a server proof for `device:unbind:<deviceId>`. */
+  unbind(deviceId: string, prompt: { message: string; cancelLabel: string }): Promise<boolean>;
   /** Forget everything (sign-out). */
   clear(): void;
 }
 
 export interface DevicesDeps {
   api: TelematicsApi;
+  /** Step-up for unbinding (the server always asks for a proof). Absent: unbinding is refused here. */
+  stepUp?: ActionStepUpDeps;
   now?(): number;
 }
 
@@ -289,9 +294,18 @@ export function createDevicesStore(deps: DevicesDeps) {
         return true;
       },
 
-      async unbind(deviceId) {
+      async unbind(deviceId, prompt) {
+        if (!deps.stepUp) {
+          set({ action: { busy: false, error: "step_up" } });
+          return false;
+        }
+        const gate = await actionStepUp(deps.stepUp, stepUpUnbindPurpose(deviceId), prompt);
+        if (!gate.ok) {
+          set({ action: { busy: false, error: gate.error } });
+          return false;
+        }
         const done = await act(async () => {
-          await deps.api.unbindDevice(deviceId);
+          await deps.api.unbindDevice(deviceId, { stepUpProof: gate.proof });
           return true;
         });
         if (!done) return false;

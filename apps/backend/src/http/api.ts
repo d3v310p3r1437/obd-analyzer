@@ -1,6 +1,13 @@
 import type { DtcLookup } from "@obda/dtc-kb";
 import { type Diagnosis, diagnosisRequestSchema } from "@obda/diag-ai";
-import { stepUpCommandPurpose, stepUpSharePurpose, stepUpSmsKeyRevokePurpose } from "@obda/protocol";
+import {
+  stepUpAccountPurpose,
+  stepUpCommandPurpose,
+  stepUpOrgInvitePurpose,
+  stepUpSharePurpose,
+  stepUpSmsKeyRevokePurpose,
+  stepUpUnbindPurpose,
+} from "@obda/protocol";
 import { z } from "zod";
 import {
   type DeviceAccessView,
@@ -62,7 +69,8 @@ import {
   createShareLinkSchema,
 } from "../reports/report-service.js";
 import { resolveClientIp } from "../shared/client-ip.js";
-import { badRequest, notFound } from "../shared/errors.js";
+import { ApiError, badRequest, notFound } from "../shared/errors.js";
+import type { SessionClientKind } from "../ports/repositories.js";
 import { uuidSchema } from "../shared/schemas.js";
 import {
   type PullResult,
@@ -85,7 +93,15 @@ export const otpVerifySchema = z.strictObject({
   deviceName: z.string().trim().min(1).max(80).optional(),
   /** P-256 public key the app made for this session (server-checked step-up; device-provisioning §9). */
   stepUpPublicKey: stepUpPublicKeySchema.optional(),
+  /** `web` for the web/PWA build. A request with an `Origin` header (any browser) is a web session anyway. */
+  client: z.enum(["app", "web"]).optional(),
 });
+
+/**
+ * A web session (browser) may not send these: its tokens and step-up key sit in sessionStorage and its
+ * WebAuthn check runs only in the browser, so the server cannot tell that a person confirmed them.
+ */
+export const webClientNotAllowed = () => new ApiError(403, "web_client_not_allowed");
 export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(128) });
 export const deleteAccountSchema = z.strictObject({ confirm: z.literal("DELETE") });
 export const reportListQuerySchema = z.strictObject({ vehicleId: uuidSchema.optional() });
@@ -123,10 +139,13 @@ export class Api {
     return this.s.otp.requestCode({ phone: input.phone, ip });
   }
 
-  async verifyOtp(body: unknown, ip: string): Promise<LoginResult> {
+  /** `origin` = the request's `Origin` header: only browsers send one, so its presence marks a web session. */
+  async verifyOtp(body: unknown, ip: string, origin?: string): Promise<LoginResult> {
     const input = parseInput(otpVerifySchema, body);
     const user = await this.s.otp.verifyCode({ phone: input.phone, code: input.code, ip });
-    const tokens = await this.s.sessions.issue(user.userId, input.deviceName ?? null);
+    const clientKind: SessionClientKind =
+      input.client === "web" || (origin !== undefined && origin.length > 0) ? "web" : "app";
+    const tokens = await this.s.sessions.issue(user.userId, input.deviceName ?? null, clientKind);
     // Enrolled only here, together with the OTP that was just texted: a stolen token cannot enroll a key.
     if (input.stepUpPublicKey !== undefined) {
       await this.s.stepUp.enroll(user.userId, tokens.sessionId, input.stepUpPublicKey);
@@ -165,7 +184,9 @@ export class Api {
     await this.s.sessions.logout(auth.sessionId);
   }
 
-  async logoutAll(auth: AuthContext): Promise<void> {
+  /** Signs out every device: needs `X-Obda-Step-Up` made for `account:logout_all`. */
+  async logoutAll(auth: AuthContext, stepUpProof?: string): Promise<void> {
+    await this.s.stepUp.require(auth, stepUpProof, stepUpAccountPurpose("logout_all"));
     await this.s.sessions.logoutAll(auth.userId);
   }
 
@@ -187,12 +208,16 @@ export class Api {
     return { id: user.id, phoneMasked: user.phoneMasked, createdAt: user.createdAt };
   }
 
-  async exportData(auth: AuthContext): Promise<DataExport> {
+  /** Everything the account holds: needs `X-Obda-Step-Up` made for `account:export`. */
+  async exportData(auth: AuthContext, stepUpProof?: string): Promise<DataExport> {
+    await this.s.stepUp.require(auth, stepUpProof, stepUpAccountPurpose("export"));
     return this.s.privacy.exportData(auth.userId);
   }
 
-  async deleteAccount(auth: AuthContext, body: unknown): Promise<void> {
+  /** Irreversible: needs `{ confirm: "DELETE" }` and `X-Obda-Step-Up` made for `account:delete`. */
+  async deleteAccount(auth: AuthContext, body: unknown, stepUpProof?: string): Promise<void> {
     parseInput(deleteAccountSchema, body);
+    await this.s.stepUp.require(auth, stepUpProof, stepUpAccountPurpose("delete"));
     await this.s.privacy.deleteAccount(auth.userId);
   }
 
@@ -311,8 +336,12 @@ export class Api {
     return this.s.devices.update(auth.userId, deviceId, parseInput(updateDeviceSchema, body));
   }
 
-  /** Unbinds the device; its telemetry and alerts of this ownership are deleted. */
-  async unbindDevice(auth: AuthContext, deviceId: string): Promise<void> {
+  /**
+   * Unbinds the device; its telemetry and alerts of this ownership are deleted. Needs `X-Obda-Step-Up` made
+   * for `device:unbind:<deviceId>`.
+   */
+  async unbindDevice(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<void> {
+    await this.s.stepUp.require(auth, stepUpProof, stepUpUnbindPurpose(deviceId));
     await this.s.devices.unbind(auth.userId, deviceId);
   }
 
@@ -349,9 +378,10 @@ export class Api {
   }
 
   /**
-   * The one step-up hook of the command route, kept outside the command service: with STEP_UP_REQUIRED=1
-   * the commands that need `confirm: true` (UNLOCK, ENGINE_START, ENGINE_STOP) also need a server-checked
-   * proof made for exactly this device and command. Default (0): the app's `confirm` is trusted as before.
+   * The one step-up hook of the command route, kept outside the command service. The commands that need
+   * `confirm: true` (UNLOCK, ENGINE_START, ENGINE_STOP) are refused from a web session, and with
+   * STEP_UP_REQUIRED=1 (the default; production refuses 0) need a server-checked proof made for exactly
+   * this device and command.
    */
   private async requireCommandStepUp(
     auth: AuthContext,
@@ -359,8 +389,9 @@ export class Api {
     command: string,
     stepUpProof: string | undefined,
   ): Promise<void> {
-    if (!this.s.stepUp.requiredForCommands) return;
     if (!isCommandCode(command) || !CONFIRM_REQUIRED.has(command)) return;
+    if (auth.clientKind === "web") throw webClientNotAllowed();
+    if (!this.s.stepUp.requiredForCommands) return;
     await this.s.stepUp.require(auth, stepUpProof, stepUpCommandPurpose(deviceId, command));
   }
 
@@ -370,28 +401,30 @@ export class Api {
     return this.s.smsKeys.status(auth.userId, deviceId);
   }
 
-  /** K_user for the caller on this device; needs `X-Obda-Step-Up` made for `smskey:<deviceId>`. */
+  /**
+   * K_user for the caller on this device; needs `X-Obda-Step-Up` made for `smskey:<deviceId>`. Never to a web
+   * session: the key signs UNLOCK and ENGINE_* by SMS.
+   */
   async issueSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyGrantView> {
+    if (auth.clientKind === "web") throw webClientNotAllowed();
     return this.s.smsKeys.issue(auth, deviceId, stepUpProof);
   }
 
   /**
    * "This phone was lost": the caller's SMS key (kid) on this device stops working on the car with the next
-   * kid table. With STEP_UP_REQUIRED=1 it needs `X-Obda-Step-Up` made for `smskey-revoke:<deviceId>` (from
-   * the phone or browser still in hand), like the other sensitive routes.
+   * kid table. Always needs `X-Obda-Step-Up` made for `smskey-revoke:<deviceId>` (from the phone or browser
+   * still in hand), like the other sensitive account routes.
    */
   async revokeSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyRevokeView> {
-    if (this.s.stepUp.requiredForCommands) {
-      await this.s.stepUp.require(auth, stepUpProof, stepUpSmsKeyRevokePurpose(deviceId));
-    }
+    await this.s.stepUp.require(auth, stepUpProof, stepUpSmsKeyRevokePurpose(deviceId));
     return this.s.smsKeys.revoke(auth, deviceId);
   }
 
   // --- sharing a device (docs/specs/access-control.md) ------------------------------------------------------
 
   /**
-   * Owner: a single-use invite for one role. With STEP_UP_REQUIRED=1 it needs `X-Obda-Step-Up` made for
-   * `share:<deviceId>`: a stolen session alone cannot hand out the car.
+   * Owner: a single-use invite for one role. Always needs `X-Obda-Step-Up` made for `share:<deviceId>:invite`:
+   * a stolen session alone cannot hand out the car.
    */
   async createAccessInvite(
     auth: AuthContext,
@@ -400,9 +433,7 @@ export class Api {
     stepUpProof?: string,
   ): Promise<InviteView & { token: string }> {
     const input = parseInput(createInviteSchema, body);
-    if (this.s.stepUp.requiredForCommands) {
-      await this.s.stepUp.require(auth, stepUpProof, stepUpSharePurpose(deviceId));
-    }
+    await this.s.stepUp.require(auth, stepUpProof, stepUpSharePurpose(deviceId, { kind: "invite" }));
     return this.s.access.createInvite(auth, deviceId, input);
   }
 
@@ -434,13 +465,6 @@ export class Api {
 
   // --- fleets and workshops (docs/specs/access-control.md §6) ------------------------------------------------
 
-  /** With step-up on, these need `X-Obda-Step-Up` made for `share:<id>` (the car's or the organization's). */
-  private async shareStepUp(auth: AuthContext, id: string, stepUpProof: string | undefined): Promise<void> {
-    if (this.s.stepUp.requiredForCommands) {
-      await this.s.stepUp.require(auth, stepUpProof, stepUpSharePurpose(id));
-    }
-  }
-
   async createOrg(auth: AuthContext, body: unknown): Promise<OrgDetailView> {
     return this.s.orgs.create(auth, parseInput(createOrgSchema, body));
   }
@@ -465,7 +489,7 @@ export class Api {
     return this.s.orgs.listMembers(auth.userId, orgId);
   }
 
-  /** A single-use invite for one role and groups; step-up for `share:<orgId>` when required. */
+  /** A single-use invite for one role and groups; always step-up for `org:<orgId>:invite`. */
   async createOrgInvite(
     auth: AuthContext,
     orgId: string,
@@ -473,7 +497,7 @@ export class Api {
     stepUpProof?: string,
   ): Promise<OrgInviteView & { token: string }> {
     const input = parseInput(createOrgInviteSchema, body);
-    await this.shareStepUp(auth, orgId, stepUpProof);
+    await this.s.stepUp.require(auth, stepUpProof, stepUpOrgInvitePurpose(orgId));
     return this.s.orgs.createInvite(auth, orgId, input);
   }
 
@@ -514,7 +538,7 @@ export class Api {
     await this.s.orgs.deleteGroup(auth, orgId, groupId);
   }
 
-  /** The car's owner puts their car in the fleet; step-up for `share:<deviceId>` when required. */
+  /** The car's owner puts their car in the fleet; always step-up for `share:<deviceId>:org:<orgId>`. */
   async addOrgDevice(
     auth: AuthContext,
     orgId: string,
@@ -522,7 +546,11 @@ export class Api {
     stepUpProof?: string,
   ): Promise<OrgDeviceView> {
     const input = parseInput(addOrgDeviceSchema, body);
-    await this.shareStepUp(auth, input.deviceId, stepUpProof);
+    await this.s.stepUp.require(
+      auth,
+      stepUpProof,
+      stepUpSharePurpose(input.deviceId, { kind: "org", orgId }),
+    );
     return this.s.orgs.addDevice(auth, orgId, input);
   }
 
@@ -547,7 +575,10 @@ export class Api {
     await this.s.orgs.removeDevice(auth, orgId, deviceId);
   }
 
-  /** The car's owner turns engine start on or off for one member; step-up for `share:<deviceId>`. */
+  /**
+   * The car's owner turns engine start on or off for one member; always step-up for
+   * `share:<deviceId>:engine:<memberId>`.
+   */
   async setOrgEngine(
     auth: AuthContext,
     orgId: string,
@@ -556,7 +587,11 @@ export class Api {
     stepUpProof?: string,
   ): Promise<OrgDeviceView> {
     const input = parseInput(setEngineSchema, body);
-    await this.shareStepUp(auth, deviceId, stepUpProof);
+    await this.s.stepUp.require(
+      auth,
+      stepUpProof,
+      stepUpSharePurpose(deviceId, { kind: "engine", memberId: input.memberId }),
+    );
     return this.s.orgs.setEngine(auth, orgId, deviceId, input);
   }
 
@@ -564,7 +599,7 @@ export class Api {
     return this.s.orgs.redeemServiceToken(auth, orgId, parseInput(orgTokenSchema, body));
   }
 
-  /** The car's owner: a single-use code for one workshop; step-up for `share:<deviceId>`. */
+  /** The car's owner: a single-use code for one workshop; always step-up for `share:<deviceId>:workshop`. */
   async createServiceToken(
     auth: AuthContext,
     deviceId: string,
@@ -572,7 +607,7 @@ export class Api {
     stepUpProof?: string,
   ): Promise<{ tokenId: string; token: string; durationHours: number; expiresAt: number }> {
     const input = parseInput(createServiceTokenSchema, body ?? {});
-    await this.shareStepUp(auth, deviceId, stepUpProof);
+    await this.s.stepUp.require(auth, stepUpProof, stepUpSharePurpose(deviceId, { kind: "workshop" }));
     return this.s.orgs.createServiceToken(auth, deviceId, input);
   }
 

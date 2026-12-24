@@ -314,9 +314,8 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   - [ ] **SECURITY-REVIEW** (CLAUDE.md дүрэм 8) — `packages/protocol/src/step-up.ts`, `apps/backend/src/auth/step-up-service.ts`,
     `src/smskeys/`, `src/adapters/sms-key-vault.ts`, `sql/005_step_up.sql`; апп `src/auth/step-up-key.ts`,
     `src/remote/server-step-up.ts`, `src/remote/sms-key.ts`. Санал: `docs/specs/device-provisioning.md §9`.
-  - [ ] **`STEP_UP_REQUIRED`** — анхдагч `0` (апп-ын `confirm`-д итгэнэ). `1` болгох үед түлхүүргүй нэвтэрсэн апп-ууд
-    UNLOCK/ENGINE_*-д `step_up_not_enrolled` авч дахин нэвтрэх шаардлагатай. Challenge-ийн хугацаа 60 сек
-    (`STEP_UP_CHALLENGE_TTL_SECONDS`).
+  - [x] **`STEP_UP_REQUIRED`** — 2026-12-ны хяналтаар анхдагч `1` болсон; production ба `PILOT_MODE` `0`-ийг
+    татгалзана. Түлхүүргүй нэвтэрсэн апп-ууд `step_up_not_enrolled` авч дахин нэвтэрнэ. Challenge 60 сек.
   - [ ] **K_dev vault** — анхдагч `SMS_KEY_VAULT=none` (SMS түлхүүр олгохгүй, `503`). `local-dev` (JSON файл) зөвхөн хөгжүүлэлтэд,
     production татгалзана. Production-д KMS/HSM сонгох (AWS KMS, GCP KMS, Vault Transit г.м.; HKDF-ийг хаана хийх),
     үйлдвэрийн provisioning-той (§3) уялдуулах. Олгох хязгаар цагт 5 (`SMS_KEY_MAX_ISSUES_PER_HOUR`).
@@ -538,6 +537,33 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
 
 ## 6а. Үнэгүй cloud pilot (`docs/deploy/pilot-free-cloud.md`)
 
+- [ ] **2026-12 аюулгүй байдлын засвар (PR `fix/auth-web-hardening`)-ийг хянах** — SECURITY-REVIEW: `packages/protocol`
+  step-up зорилго, `apps/backend` step-up/вэб session/OTP SMS дээд хэмжээ/claim lockout/retention, migration
+  `010_session_hardening` (Render deploy хийхэд өөрөө явна; owner-оор ажиллуулж байгаа бол `db:migrate`), апп-ын
+  `requireAuthentication` түлхүүр, вэбийн CSP/header, `deploy/postgres/separate-roles.sql`. Утас, хөтөч, бодит DB дээр
+  туршаагүй.
+- [ ] **Биометргүй (зөвхөн PIN) утас** — Keychain/Keystore-ийн `requireAuthentication` биометр шаарддаг тул ийм утсанд
+  step-up түлхүүр хуучин шигээ (апп-ын PIN шалгалттай) хадгалагдана (`SECURITY.md §3 нэмэлт 3`). Сонголт: (а) энэ
+  хэвээр (санал), (б) биометргүй утсанд UNLOCK/ENGINE_*/хуваалцахыг хаах. Мөн утсан дээр биометр хоёр удаа асуугдаж
+  болно (апп-ын шалгалт + түлхүүрийн хамгаалалт) — нэг болгох нь дараагийн UX ажил.
+- [ ] **Хөтчийн refresh token → httpOnly cookie** — чиглэл батлагдсан, хэрэгжүүлээгүй: pilot-д вэб (Vercel) ба API
+  (Render) өөр домэйн тул `SameSite`/CORS credentials, CSRF хамгаалалт, refresh endpoint-ийн өөрчлөлт хэрэгтэй.
+  Нэг домэйн (жишээ нь `app.` ба `api.` нэг эцэг домэйн доор, эсвэл вэбийг API-тай нэг origin-оос) болсон үед
+  хийнэ. Хүртэл вэб = харах ба LOCK (`SECURITY.md §3 нэмэлт 4`).
+- [ ] **Сервер WebAuthn шалгах** — вэбээс UNLOCK/ENGINE_* зөвшөөрөх цорын ганц зам; хийх эсэх, хэзээ.
+- [ ] **Аудитын хадгалах хугацаа (шийдсэн: 12 сар, бүртгэл устгасны дараа үйл явдал + hash хийсэн id)** —
+  хэрэгжүүлээгүй: аудитын 4 хүснэгт append-only trigger-тэй тул (1) 12 сараас хуучин мөрийг зөвхөн тусгай
+  SECURITY DEFINER функцээр устгах migration, (2) шинэ мөрөнд `user_id`-ийн оронд/хажууд keyed hash бичих, эсвэл
+  бүртгэл устгахад hash болгох функц хэрэгтэй. Дараагийн PR.
+- [ ] **Бүртгэл устгахад SMS мэдэгдэл** — хийгээгүй: сервер утасны дугаарыг хадгалдаггүй (зөвхөн HMAC), SMS
+  илгээгч зөвхөн OTP илгээнэ. Сонголт: устгах үед шинэ OTP шаардаж тэр дугаар руу мэдэгдэл илгээх (бодит SMS
+  үйлчилгээ сонгосны дараа).
+- [ ] **OTP SMS-ийн серверийн дээд хэмжээ** — анхдагч цагт 200, өдөрт 1000 (`OTP_MAX_SENDS_GLOBAL_PER_HOUR/_DAY`).
+  Бодит SMS үнэтэй болоход тохируулах; 80%-ийн `ALERT` логийг мэдэгдэл (имэйл/Telegram) рүү холбох.
+- [ ] **Сонголтоор: DB role салгах** — `deploy/postgres/separate-roles.sql` (`pilot-free-cloud.md §7`).
+- [ ] **Вэб host солиход header** — `vercel.json`-ийн CSP `frame-ancestors`, HSTS г.м.-ийг шинэ host-д
+  (`pilot-free-cloud.md §8`).
+
 - [ ] **Pilot бүртгэл ба нууц утга** — Supabase (Singapore, Data API унтраах, SSL CA), Render Blueprint
   (`render.yaml`, `DATABASE_URL`, Secret File `supabase-ca.crt`), Vercel (`apps/mobile`, `EXPO_PUBLIC_API_URL`),
   `CORS_ALLOWED_ORIGINS`, сонголтоор GitHub variable `PILOT_API_URL` (keep-alive). Алхмууд §3.
@@ -618,6 +644,10 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   баталгаа, апп-ын анхааруулга, хуульч/даатгал, реле шатанд үгүй); P уншдаггүй автоматад стартерийг аюулгүйн
   унтраалганы өмнөөс холбож D/R-д шалгах; реле шатны hardware таймер заавал (Kconfig-оор баталгаажуулна); SMS-ээр
   ENGINE_START татгалзсан хэвээр.
+- [x] 2026-12-23 — Аюулгүй байдлын хяналтын шийдвэрүүд (санал болгосноор): аудит 12 сар, бүртгэл устгасны дараа үйл
+  явдал + hash хийсэн id; утсаар гарахад гараж үлдэнэ + "энэ утаснаас бас устгах"; хуваалцсан харагдацад VIN-ийн
+  сүүлийн 4; телеметр v1-д тогтмол 90 хоног; флотын жолоочид байршил харагдахыг мэдэгдэх; OTP SMS-ийн серверийн
+  дээд хэмжээ; хөтчийн refresh token-ийг httpOnly cookie болгох чиглэл.
 
 - [x] 2026-12-17 — MQTT командын гарын үсэг Ed25519 → ECDSA P-256 (mbedTLS 3.6-д Ed25519 байхгүй; нэмэлт сан
   шаардахгүй, CLAUDE.md дүрэм 5 хэвээр). Сонголтыг эзэмшигч Claude-д даатгасан.

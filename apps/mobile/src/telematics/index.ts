@@ -2,7 +2,9 @@
 
 import { useStore } from "zustand";
 import { apiClient, sessionStore } from "../auth";
-import { createTelematicsApi } from "../api/endpoints";
+import { createStepUpApi, createTelematicsApi } from "../api/endpoints";
+import { createServerStepUp } from "../remote/server-step-up";
+import { expoStepUp } from "../remote/step-up-expo";
 import { createDevicesStore, type DevicesState } from "./devices-store";
 import { createHistoryStore, type HistoryState } from "./history";
 
@@ -22,7 +24,16 @@ export {
 } from "./history";
 
 const telematicsApi = createTelematicsApi(apiClient);
-export const devicesStore = createDevicesStore({ api: telematicsApi });
+export const devicesStore = createDevicesStore({
+  api: telematicsApi,
+  stepUp: {
+    stepUp: expoStepUp,
+    serverStepUp: createServerStepUp({
+      api: createStepUpApi(apiClient),
+      key: () => sessionStore.getState().stepUpKey(),
+    }),
+  },
+});
 /** Voltage history and trips of the device whose history screen is open. */
 export const historyStore = createHistoryStore({ api: telematicsApi });
 

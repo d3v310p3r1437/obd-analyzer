@@ -13,7 +13,7 @@
     "test": "vitest run",
     "bundle:check": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform android --output-dir .expo-export --clear",
     "web": "pnpm --filter @obda/dtc-kb build:kb && expo start --web",
-    "build:web": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform web --output-dir dist-web --clear"
+    "build:web": "pnpm --filter @obda/dtc-kb build:kb && expo export --platform web --output-dir dist-web --clear && node scripts/web-csp.mjs dist-web"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",

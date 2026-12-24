@@ -67,6 +67,7 @@ export class PrivacyService {
     const sessions = (await repos.sessions.listSessions(userId)).map((s) => ({
       id: s.id,
       deviceName: s.deviceName,
+      clientKind: s.clientKind,
       createdAt: s.createdAt,
       lastUsedAt: s.lastUsedAt,
       expiresAt: s.expiresAt,

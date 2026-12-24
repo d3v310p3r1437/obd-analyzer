@@ -1,9 +1,11 @@
 // Fleets and workshops (docs/specs/access-control.md §6): the rules behind the organization screens, kept
 // free of React so they can be tested. Inviting staff, putting a car in a fleet and giving a workshop a code
-// first pass the phone's biometric/PIN gate and, when the session has a step-up key, a server proof for
-// `share:<org or device>`. Codes are shown once and never stored by the app.
+// first pass the phone's biometric/PIN gate and a server proof made for exactly that action
+// (`org:<org>:invite`, `share:<device>:org:<org>`, `share:<device>:workshop`, `share:<device>:engine:<member>`).
+// Codes are shown once and never stored by the app.
 // SECURITY-REVIEW: an invite or a car added to a fleet hands people keys to cars.
 
+import { stepUpOrgInvitePurpose, stepUpSharePurpose } from "@obda/protocol";
 import type { OrgsApi } from "../api/endpoints";
 import { ApiError } from "../api/http";
 import type { CreatedOrgInvite, CreatedServiceToken, OrgDevice, OrgKind, OrgRole } from "../api/schemas";
@@ -27,6 +29,7 @@ export type OrgErrorKey =
   | "invalid_code"
   | "step_up"
   | "step_up_cancelled"
+  | "sign_in_again"
   | "no_session"
   | "failed";
 
@@ -47,6 +50,7 @@ const SERVER_CODES: Partial<Record<string, OrgErrorKey>> = {
   not_a_workshop: "not_a_workshop",
   step_up_required: "step_up",
   step_up_invalid: "step_up",
+  step_up_not_enrolled: "sign_in_again",
 };
 
 /** The i18n key part (`orgs.error.<key>`) for any failure of the organization API. */
@@ -178,21 +182,24 @@ export interface GateDeps {
 
 type Gate = { ok: true; stepUpProof?: string } | { ok: false; error: OrgErrorKey };
 
-/** The phone's own gate, then the server proof for `share:<id>` when this session has a step-up key. */
+/**
+ * The phone's own gate, then the server proof for `purpose` (the server always asks for one when a car is
+ * shared). A session without a step-up key is asked to sign in again.
+ */
 async function gate(
   deps: GateDeps,
-  id: string,
+  purpose: string,
   prompt: { message: string; cancelLabel: string },
 ): Promise<Gate> {
   const local = await deps.stepUp.authenticate(prompt);
   if (!local.ok) return { ok: false, error: local.reason === "cancelled" ? "step_up_cancelled" : "step_up" };
   if (!deps.serverStepUp) return { ok: true };
-  const proof = await deps.serverStepUp.proof(`share:${id}`);
+  const proof = await deps.serverStepUp.proof(purpose);
   if (proof.ok) return { ok: true, stepUpProof: proof.proof };
   if (proof.error === "network") return { ok: false, error: "network" };
   if (proof.error === "rate_limited") return { ok: false, error: "rate_limited" };
   if (proof.error === "no_session") return { ok: false, error: "no_session" };
-  if (proof.error === "not_enrolled") return { ok: true };
+  if (proof.error === "not_enrolled") return { ok: false, error: "sign_in_again" };
   return { ok: false, error: "step_up" };
 }
 
@@ -200,11 +207,11 @@ type Result<T> = { ok: true; value: T } | { ok: false; error: OrgErrorKey };
 
 async function guarded<T>(
   deps: GateDeps,
-  id: string,
+  purpose: string,
   prompt: { message: string; cancelLabel: string },
   call: (o: { stepUpProof?: string }) => Promise<T>,
 ): Promise<Result<T>> {
-  const g = await gate(deps, id, prompt);
+  const g = await gate(deps, purpose, prompt);
   if (!g.ok) return g;
   try {
     return { ok: true, value: await call(g.stepUpProof === undefined ? {} : { stepUpProof: g.stepUpProof }) };
@@ -217,7 +224,7 @@ export type OrgFlowDeps = GateDeps & {
   api: Pick<OrgsApi, "createInvite" | "addDevice" | "createServiceToken" | "setEngine">;
 };
 
-/** Invites a member after the phone's gate (step-up `share:<orgId>`). */
+/** Invites a member after the phone's gate (step-up `org:<orgId>:invite`). */
 export function inviteMember(
   deps: OrgFlowDeps,
   orgId: string,
@@ -230,10 +237,10 @@ export function inviteMember(
     ...(draft.groupIds.length > 0 ? { groupIds: [...new Set(draft.groupIds)] } : {}),
     ...(label.length > 0 ? { label } : {}),
   };
-  return guarded(deps, orgId, prompt, (o) => deps.api.createInvite(orgId, body, o));
+  return guarded(deps, stepUpOrgInvitePurpose(orgId), prompt, (o) => deps.api.createInvite(orgId, body, o));
 }
 
-/** Puts the caller's own car in a fleet after the phone's gate (step-up `share:<deviceId>`). */
+/** Puts the caller's own car in a fleet after the phone's gate (step-up `share:<deviceId>:org:<orgId>`). */
 export function addCar(
   deps: OrgFlowDeps,
   orgId: string,
@@ -242,24 +249,27 @@ export function addCar(
   prompt: { message: string; cancelLabel: string },
 ): Promise<Result<OrgDevice>> {
   const body = { deviceId, ...(groupId !== null ? { groupId } : {}) };
-  return guarded(deps, deviceId, prompt, (o) => deps.api.addDevice(orgId, body, o));
+  return guarded(deps, stepUpSharePurpose(deviceId, { kind: "org", orgId }), prompt, (o) =>
+    deps.api.addDevice(orgId, body, o),
+  );
 }
 
-/** The car owner's single-use workshop code after the phone's gate (step-up `share:<deviceId>`). */
+/** The car owner's single-use workshop code after the phone's gate (step-up `share:<deviceId>:workshop`). */
 export function makeServiceCode(
   deps: OrgFlowDeps,
   deviceId: string,
   hours: (typeof SERVICE_DURATIONS)[number],
   prompt: { message: string; cancelLabel: string },
 ): Promise<Result<CreatedServiceToken>> {
-  return guarded(deps, deviceId, prompt, (o) =>
+  return guarded(deps, stepUpSharePurpose(deviceId, { kind: "workshop" }), prompt, (o) =>
     deps.api.createServiceToken(deviceId, { durationHours: hours }, o),
   );
 }
 
 /**
  * The car's owner turns remote engine start on or off for one member on one car, after the phone's gate
- * (step-up `share:<deviceId>`). Turning it off needs the gate too: it is a change to who controls the car.
+ * (step-up `share:<deviceId>:engine:<memberId>`). Turning it off needs the gate too: it is a change to who
+ * controls the car.
  */
 export function setEngine(
   deps: OrgFlowDeps,
@@ -269,7 +279,17 @@ export function setEngine(
   allowed: boolean,
   prompt: { message: string; cancelLabel: string },
 ): Promise<Result<OrgDevice>> {
-  return guarded(deps, deviceId, prompt, (o) =>
+  return guarded(deps, stepUpSharePurpose(deviceId, { kind: "engine", memberId }), prompt, (o) =>
     deps.api.setEngine(orgId, deviceId, { memberId, allowed }, o),
   );
+}
+
+/**
+ * Whether the organization screen tells this member that the fleet sees where their car is (owner decision
+ * 2026-12): drivers of a fleet, whose car's position the fleet's owners and admins, and the managers,
+ * supervisors and viewers of their group, can see while the car's owner has location consent on. Workshops
+ * never see a position.
+ */
+export function showsFleetLocationNotice(kind: OrgKind, role: OrgRole): boolean {
+  return kind === "fleet" && role === "driver";
 }

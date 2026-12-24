@@ -128,7 +128,7 @@ Spec-д тодорхойгүй байсан, TS хэрэгжүүлэлт бол�
 | POST | `/v1/devices/:deviceId/commands` | `202` → `CommandView` |
 | GET | `/v1/devices/:deviceId/commands/:commandId` | `CommandView` |
 | GET | `/v1/devices/:deviceId/commands?limit=1..50&cursor=` | `{ "items": CommandView[], "nextCursor": string \| null }` (шинэ нь эхэнд; анхдагч limit 20) |
-| POST | `/v1/devices/:deviceId/sms-key/lost` | `200` → `{ deviceId, revokedKid, kid, epoch, gen }` — "энэ утас алдагдсан" (§2 `gen`): зөвхөн эзэмшигч өөрийн түлхүүрт; `STEP_UP_REQUIRED=1` үед `smskey-revoke:<deviceId>` step-up; `KID_SYNC` унтраалттай бол `503 kid_sync_not_configured`; цагт ≤ `SMS_KEY_MAX_ISSUES_PER_HOUR` |
+| POST | `/v1/devices/:deviceId/sms-key/lost` | `200` → `{ deviceId, revokedKid, kid, epoch, gen }` — "энэ утас алдагдсан" (§2 `gen`): зөвхөн эзэмшигч өөрийн түлхүүрт; үргэлж `smskey-revoke:<deviceId>` step-up; `KID_SYNC` унтраалттай бол `503 kid_sync_not_configured`; цагт ≤ `SMS_KEY_MAX_ISSUES_PER_HOUR` |
 
 POST-ийн бие (илүү талбар → `400 invalid_request`):
 ```json

@@ -32,6 +32,7 @@ function session(userId: string, over: Partial<SessionRecord> = {}): SessionReco
     id: id(),
     userId,
     deviceName: "Pixel 9",
+    clientKind: "app",
     createdAt: T0,
     lastUsedAt: T0,
     expiresAt: T0 + 90 * 24 * HOUR,
@@ -396,6 +397,51 @@ function dataStoreContract(name: string, make: () => Promise<DataStores>) {
       await s.shareLinks.deleteAllForUser(u.id);
       expect(await s.shareLinks.listForUser(u.id)).toEqual([]);
       expect(await s.shareLinks.listForUser(other.id)).toEqual([theirs]);
+    });
+
+    // Long ago (year 2000), so a purge on a database shared with other tests touches only these rows.
+    const OLD = Date.UTC(2000, 0, 1);
+    const DAY = 24 * HOUR;
+
+    it("sessions: the client kind is kept; retention deletes ended sessions with their tokens", async () => {
+      const u = await newUser();
+      const web = session(u.id, {
+        clientKind: "web",
+        createdAt: OLD,
+        lastUsedAt: OLD,
+        expiresAt: OLD + 90 * DAY,
+      });
+      const revoked = session(u.id, {
+        createdAt: OLD,
+        lastUsedAt: OLD,
+        expiresAt: OLD + 90 * DAY,
+        revokedAt: OLD + DAY,
+        revokeReason: "logout",
+      });
+      const ended = session(u.id, { createdAt: OLD, lastUsedAt: OLD, expiresAt: OLD + 2 * DAY });
+      for (const x of [web, revoked, ended]) await s.sessions.createSession(x);
+      expect((await s.sessions.getSession(web.id))?.clientKind).toBe("web");
+      expect((await s.sessions.getSession(ended.id))?.clientKind).toBe("app");
+      const t = token(revoked, "refresh", { createdAt: OLD, expiresAt: OLD + DAY });
+      await s.sessions.putToken(t);
+
+      expect((await s.sessions.purgeEndedBefore(OLD + 3 * DAY)).sort()).toEqual(
+        [revoked.id, ended.id].sort(),
+      );
+      expect(await s.sessions.getToken(t.hash)).toBeNull();
+      expect((await s.sessions.listSessions(u.id)).map((x) => x.id)).toEqual([web.id]);
+      expect(await s.sessions.purgeEndedBefore(OLD + 3 * DAY)).toEqual([]);
+    });
+
+    it("share links: retention deletes links expired or revoked before the cutoff", async () => {
+      const u = await newUser();
+      const report = id();
+      const expired = { ...link(u.id, report, OLD), expiresAt: OLD + DAY };
+      const revoked = { ...link(u.id, report, OLD), expiresAt: OLD + 30 * DAY, revokedAt: OLD + DAY };
+      const live = { ...link(u.id, report, OLD), expiresAt: OLD + 30 * DAY };
+      for (const l of [expired, revoked, live]) await s.shareLinks.put(l);
+      expect(await s.shareLinks.deleteEndedBefore(OLD + 2 * DAY)).toBe(2);
+      expect((await s.shareLinks.listForUser(u.id)).map((l) => l.id)).toEqual([live.id]);
     });
   });
 }

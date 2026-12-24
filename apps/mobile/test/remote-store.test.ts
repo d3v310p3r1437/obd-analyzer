@@ -65,6 +65,7 @@ function setup(
     stepUp?: StepUpAuthenticator & { prompts: number };
     withKey?: boolean;
     phone?: string;
+    webClient?: boolean;
   } = {},
 ) {
   const clock = fakeClock();
@@ -84,11 +85,23 @@ function setup(
     now: clock.now,
     sleep: clock.sleep,
     random: (n) => new Uint8Array(n).fill(7),
+    ...(overrides.webClient !== undefined ? { webClient: overrides.webClient } : {}),
   });
   return { store, api, stepUp, clock, counters, sms };
 }
 
 describe("remote store: sending commands", () => {
+  it("the web build sends no UNLOCK or engine command and asks for no confirmation", async () => {
+    const s = setup({ webClient: true });
+    await s.store.getState().open(DEVICE_ID);
+    for (const command of ["UNLOCK", "ENGINE_START", "ENGINE_STOP"] as const) {
+      await s.store.getState().send(command, { prompt: PROMPT });
+      expect(s.store.getState().current?.error).toBe("web_client");
+    }
+    expect(s.api.posts).toEqual([]);
+    expect(s.stepUp.prompts).toBe(0);
+  });
+
   it("sends a low-risk command without a step-up and tracks it to the end", async () => {
     const { store, api, stepUp } = setup({
       api: fakeApi({ polls: [{ status: "acked" }, { status: "succeeded" }] }),

@@ -114,7 +114,8 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 |---|---|---|
 | `NODE_ENV` | *заавал* | `development`, `test`, `production`-ийн аль нэг. Тохируулаагүй бол сервер эхлэхгүй; `production` бол доорх dev хэсгүүдийг татгалзана |
 | `HOST` / `PORT` | `127.0.0.1` / `3000` | |
-| `TRUST_PROXY_HOPS` | `0` | Урд талын итгэмжлэгдсэн proxy-ийн тоо; 0 бол `X-Forwarded-For`-ийг үл тооно |
+| `TRUST_PROXY_HOPS` | `0` | Урд талын итгэмжлэгдсэн proxy-ийн тоо; 0 бол `X-Forwarded-For`-ийг үл тооно. Host бүрийн утга: `docs/deploy/pilot-free-cloud.md §6` (Render = 1) |
+| `STEP_UP_REQUIRED` | `1` | UNLOCK/ENGINE_START/ENGINE_STOP-д серверийн шалгасан step-up баталгаа. `0`-ийг production ба `PILOT_MODE` татгалзана (зөвхөн хөгжүүлэлтэд). Машин хуваалцах, экспорт, бүртгэл устгах, бүх төхөөрөмжөөс гарах, төхөөрөмж салгахад энэ утгаас үл хамааран заавал |
 | `SERVER_SECRET` | dev-д санамсаргүй | ≥32 байт; бүх HMAC түлхүүр HKDF-ээр үүнээс гарна. Production-д заавал |
 | `SMS_PROVIDER` | `console` (тест: `outbox`) | Зөвхөн dev илгээгч байгаа; production-д татгалзана. `HOST` loopback биш бол (`0.0.0.0` г.м.) татгалзана |
 | `ALLOW_DEV_SMS` | `0` | `1` бол dev илгээгчийг loopback биш `HOST` дээр зөвшөөрнө (зөвхөн хаалттай тест сүлжээнд). Production-д нөлөөгүй |
@@ -127,6 +128,7 @@ JSON). Алдааны хариу `{ "error": { "code", "message"? } }`; stack tr
 | `OTP_MAX_SENDS_PER_PHONE_PER_HOUR` / `_PER_DAY` | `5` / `10` | *эзэмшигчийн шийдвэр* |
 | `OTP_MAX_SENDS_PER_IP_PER_HOUR` | `20` | *эзэмшигчийн шийдвэр* |
 | `OTP_MAX_VERIFIES_PER_IP_PER_HOUR` | `60` | *эзэмшигчийн шийдвэр* |
+| `OTP_MAX_SENDS_GLOBAL_PER_HOUR` / `_PER_DAY` | `200` / `1000` | Серверийн нийт нэвтрэх SMS-ийн дээд хэмжээ (SMS зардал). 80%-д хүрэхэд `ALERT otp sms budget 80% used` warn лог, хэтэрвэл 429 + `ALERT ... used up` error лог (цонх тутам нэг удаа). `DATA_STORE=postgres` үед бүх instance-д хуваалцана |
 | `OTP_ALLOWED_COUNTRY_CODES` | `976` | SMS pumping-аас сэргийлж гадаад дугаарыг хаана |
 | `ACCESS_TOKEN_TTL_SECONDS` | `900` | *эзэмшигчийн шийдвэр* |
 | `REFRESH_TOKEN_TTL_SECONDS` | `2592000` (30 хоног) | *эзэмшигчийн шийдвэр* |

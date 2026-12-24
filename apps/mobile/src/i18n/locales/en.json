@@ -55,7 +55,7 @@
       "name": "Name",
       "save": "Save name",
       "shareVin": "Store the VIN on the server",
-      "shareVinHint": "Off by default. When on, the VIN is sent to the server, which keeps only a protected (hashed) and masked copy, so your other phones can match this car.",
+      "shareVinHint": "Off by default. The full VIN stays on your phone; the server keeps only a hash and the last characters. Turning it on lets your other phones recognise this car; a shared report shows only the last 4 characters of the VIN.",
       "shareVinNoVin": "This phone has no VIN for this vehicle.",
       "clearServerVin": "Remove the VIN from the server",
       "localOnly": "only on this phone",
@@ -682,7 +682,11 @@
       "not_configured": "The server is not configured.",
       "network": "Could not reach the server. Check the internet connection and try again.",
       "failed": "Something went wrong. Please try again later."
-    }
+    },
+    "signOutRemoveLocal": "Also remove from this phone",
+    "signOutRemoveLocalHint": "Removes the saved garage, reports (which may hold full VINs) and service notes from this phone. What is saved in your account comes back when you sign in again.",
+    "signOutTextRemove": "This phone's sign-in ends, and the saved garage, reports and service history are removed from it. What is saved in your account comes back when you sign in again.",
+    "stepUpKeyPrompt": "Confirm it's you"
   },
   "devices": {
     "title": "SIM devices",
@@ -789,7 +793,10 @@
       "not_found": "Device not found.",
       "failed": "Something went wrong. Please try again later.",
       "invalid_name": "The vehicle name must be 1–80 characters.",
-      "rate_limited": "Too many attempts. Please wait and try again."
+      "rate_limited": "Too many attempts. Please wait and try again.",
+      "step_up": "Confirm with biometrics or your phone's PIN.",
+      "step_up_cancelled": "Confirmation cancelled.",
+      "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again."
     },
     "claim": {
       "title": "Link a device",
@@ -837,7 +844,8 @@
       "text": "Setting the device up over Bluetooth from nearby (network/APN, GNSS and signal checks) is added once the SIM device prototype exists. The protocol proposal is under review.",
       "now": "For now, link the device with the ID and code on its label.",
       "back": "Back"
-    }
+    },
+    "unbindStepUp": "Confirm unbinding the device"
   },
   "history": {
     "open": "History and trips",
@@ -895,7 +903,8 @@
       "no_remote_start_module": "No remote-start module is fitted to this device.",
       "step_up_not_enrolled": "Your phone has no biometrics or screen PIN/passcode set, so this command is not available. Set one up in the phone's settings.",
       "step_up_unavailable": "The phone's biometric/PIN check is not available.",
-      "step_up_checking": "Checking the phone's confirmation…"
+      "step_up_checking": "Checking the phone's confirmation…",
+      "web_client": "Unlocking and starting or stopping the engine work only from the phone app, not from the web."
     },
     "warning": {
       "garage": "Never start the engine in a closed garage or building: exhaust gas (CO) can kill.",
@@ -1029,7 +1038,8 @@
       "server_step_up_network": "Could not reach the server to confirm.",
       "server_step_up_rate_limited": "Too many confirmations: wait a moment.",
       "server_step_up_no_session": "Please sign in again.",
-      "server_step_up_failed": "The server did not accept the confirmation."
+      "server_step_up_failed": "The server did not accept the confirmation.",
+      "web_client": "Only the phone app can send this command."
     },
     "retry": "Send again",
     "retryAfter": "Try again in {{seconds}} seconds.",
@@ -1202,7 +1212,8 @@
       "step_up": "Confirm with biometrics or your phone's PIN.",
       "step_up_cancelled": "Confirmation cancelled.",
       "no_session": "Sign in again.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again."
     }
   },
   "orgs": {
@@ -1361,7 +1372,8 @@
       "step_up": "Confirmation failed.",
       "step_up_cancelled": "Confirmation cancelled.",
       "no_session": "Please sign in again.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again."
     },
     "engine": {
       "title": "Engine start (only you, the car's owner)",
@@ -1370,6 +1382,10 @@
       "count": "{{count}} people can start the engine",
       "confirmOn": "Confirm giving engine start",
       "confirmOff": "Confirm taking engine start away"
+    },
+    "locationNotice": {
+      "title": "Your car's location is visible to the fleet",
+      "text": "The fleet's owners and admins, and the managers, supervisors and viewers of your group, can see where the car you drive is (while the car's owner has location sharing on). Workshops never see a location."
     }
   },
   "serviceNotes": {

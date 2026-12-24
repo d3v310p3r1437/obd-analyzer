@@ -8,6 +8,7 @@ import {
   stepUpSecretKeyFromSeed,
   stepUpSmsKeyPurpose,
   stepUpSmsKeyRevokePurpose,
+  stepUpUnbindPurpose,
 } from "@obda/protocol";
 import { describe, expect, it } from "vitest";
 import {
@@ -175,7 +176,7 @@ describe("SMS key delivery", () => {
       DEVICE,
       await proof(app, auth, stepUpSmsKeyPurpose(DEVICE)),
     );
-    await app.api.unbindDevice(auth, DEVICE);
+    await app.api.unbindDevice(auth, DEVICE, await proof(app, auth, stepUpUnbindPurpose(DEVICE)));
     expect(await errorCode(app.api.smsKeyStatus(auth, DEVICE))).toBe("404 not_found");
     await app.api.claimDevice(auth, {
       deviceId: DEVICE,
@@ -208,6 +209,8 @@ describe("SMS key delivery", () => {
 describe("lost phone: revoking an SMS key (command-protocol §2 gen)", () => {
   const fetchKey = async (app: TestApp, auth: AuthContext) =>
     app.api.issueSmsKey(auth, DEVICE, await proof(app, auth, stepUpSmsKeyPurpose(DEVICE)));
+  const revoke = async (app: TestApp, auth: AuthContext, deviceId = DEVICE) =>
+    app.api.revokeSmsKey(auth, deviceId, await proof(app, auth, stepUpSmsKeyRevokePurpose(deviceId)));
 
   it("bumps the generation: a new kid and key, the old kid revoked in the next kid table", async () => {
     const { app, auth, transport } = await setup(LOCAL_DEV, { kidSync: true });
@@ -218,7 +221,7 @@ describe("lost phone: revoking an SMS key (command-protocol §2 gen)", () => {
     expect(ownerRow?.gen).toBeUndefined();
 
     app.clock.advance(10_000);
-    const revoked = await app.api.revokeSmsKey(auth, DEVICE);
+    const revoked = await revoke(app, auth);
     expect(revoked).toEqual({
       deviceId: DEVICE,
       revokedKid: lost.kid,
@@ -244,7 +247,7 @@ describe("lost phone: revoking an SMS key (command-protocol §2 gen)", () => {
     const newest = lastTable(transport).payload.kids[0];
     expect(newest).toMatchObject({ kid: revoked.kid, gen: 1, ctr_floor: fresh.ctrFloor });
     // A second loss: the generation keeps rising and every earlier kid stays revoked.
-    const again = await app.api.revokeSmsKey(auth, DEVICE);
+    const again = await revoke(app, auth);
     expect(again.gen).toBe(2);
     const kids = lastTable(transport).payload.kids;
     expect(kids.filter((k) => !k.revoked).map((k) => k.kid)).toEqual([again.kid]);
@@ -271,20 +274,20 @@ describe("lost phone: revoking an SMS key (command-protocol §2 gen)", () => {
 
   it("only the owner, only with the kid table sync, rate-limited", async () => {
     const off = await setup();
-    expect(await errorCode(off.app.api.revokeSmsKey(off.auth, DEVICE))).toBe("503 kid_sync_not_configured");
+    expect(await errorCode(revoke(off.app, off.auth))).toBe("503 kid_sync_not_configured");
     const { app, auth, authB } = await setup(
       { ...LOCAL_DEV, SMS_KEY_MAX_ISSUES_PER_HOUR: "2" },
       { kidSync: true },
     );
-    expect(await errorCode(app.api.revokeSmsKey(authB, DEVICE))).toBe("404 not_found");
-    expect(await errorCode(app.api.revokeSmsKey(auth, "bad id"))).toBe("400 invalid_id");
-    await app.api.revokeSmsKey(auth, DEVICE);
-    await app.api.revokeSmsKey(auth, DEVICE);
-    expect(await errorCode(app.api.revokeSmsKey(auth, DEVICE))).toBe("429 rate_limited");
+    expect(await errorCode(revoke(app, authB))).toBe("404 not_found");
+    expect(await errorCode(app.api.revokeSmsKey(auth, "bad id"))).toBe("403 step_up_required");
+    await revoke(app, auth);
+    await revoke(app, auth);
+    expect(await errorCode(revoke(app, auth))).toBe("429 rate_limited");
   });
 
-  it("with STEP_UP_REQUIRED=1 needs a proof made for smskey-revoke:<device>", async () => {
-    const { app, auth } = await setup({ ...LOCAL_DEV, STEP_UP_REQUIRED: "1" }, { kidSync: true });
+  it("always needs a proof made for smskey-revoke:<device>", async () => {
+    const { app, auth } = await setup(LOCAL_DEV, { kidSync: true });
     expect(await errorCode(app.api.revokeSmsKey(auth, DEVICE))).toBe("403 step_up_required");
     const fetchProof = await proof(app, auth, stepUpSmsKeyPurpose(DEVICE));
     expect(await errorCode(app.api.revokeSmsKey(auth, DEVICE, fetchProof))).toBe("403 step_up_invalid");
@@ -343,8 +346,8 @@ describe("SMS key vault configuration", () => {
     expect(() => testConfig({ SMS_KEY_DEV_FILE: "/x.json" })).toThrow(/SMS_KEY_DEV_FILE/);
     expect(() => testConfig({ SMS_KEY_VAULT: "aws-kms" })).toThrow(/SMS_KEY_VAULT/);
     expect(testConfig().smsKeys.vault).toBe("none");
-    expect(testConfig().stepUp.required).toBe(false);
-    expect(testConfig({ STEP_UP_REQUIRED: "1" }).stepUp.required).toBe(true);
+    expect(testConfig().stepUp.required).toBe(true);
+    expect(testConfig({ STEP_UP_REQUIRED: "0" }).stepUp.required).toBe(false);
     expect(() => testConfig({ STEP_UP_CHALLENGE_TTL_SECONDS: "120" })).toThrow(
       /STEP_UP_CHALLENGE_TTL_SECONDS/,
     );

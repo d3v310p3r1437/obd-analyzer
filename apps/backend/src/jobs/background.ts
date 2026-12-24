@@ -4,6 +4,9 @@ import type { MqttTransport } from "../ports/mqtt.js";
 import { MqttBridge } from "../telemetry/mqtt-bridge.js";
 import { IntervalScheduler, type Job, NoopScheduler, type Scheduler } from "./scheduler.js";
 
+/** Ended sessions (with their tokens and step-up keys) and share links are kept this long, then deleted. */
+export const ENDED_RECORD_RETENTION_MS = 30 * 24 * 3_600_000;
+
 export function createScheduler(config: JobsConfig, services: Pick<AppServices, "logger">): Scheduler {
   return config.scheduler === "interval" ? new IntervalScheduler(services.logger) : new NoopScheduler();
 }
@@ -15,7 +18,17 @@ export function createScheduler(config: JobsConfig, services: Pick<AppServices, 
 export function deviceJobs(
   services: Pick<
     AppServices,
-    "alerts" | "telemetry" | "commands" | "otp" | "stepUp" | "access" | "orgs" | "rateLimiter" | "logger"
+    | "alerts"
+    | "telemetry"
+    | "commands"
+    | "otp"
+    | "stepUp"
+    | "sessions"
+    | "reports"
+    | "access"
+    | "orgs"
+    | "rateLimiter"
+    | "logger"
   >,
   config: JobsConfig,
   bridge: MqttBridge | null,
@@ -40,6 +53,9 @@ export function deviceJobs(
         await services.otp.purgeStale();
         await services.stepUp.purgeExpired();
         await services.rateLimiter.purgeExpired();
+        // Revoked or ended sessions and share links: 30 days for the user's own session list, then gone.
+        await services.stepUp.forgetSessions(await services.sessions.purgeEnded(ENDED_RECORD_RETENTION_MS));
+        await services.reports.purgeEndedLinks(ENDED_RECORD_RETENTION_MS);
       },
     },
     {

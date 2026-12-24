@@ -17,7 +17,7 @@ import {
   migrationChecksum,
 } from "../src/adapters/postgres/migrations.js";
 import { type PoolLike, pgTransactional } from "../src/adapters/postgres/pool.js";
-import { STEP_UP_SQL } from "../src/adapters/postgres/step-up.js";
+import { SESSION_HARDENING_SQL, STEP_UP_SQL } from "../src/adapters/postgres/step-up.js";
 import { ACCESS_SQL } from "../src/adapters/postgres/access.js";
 import { ORGS_SQL } from "../src/adapters/postgres/orgs.js";
 import { RATE_LIMITS_SQL } from "../src/adapters/postgres/rate-limit.js";
@@ -253,7 +253,38 @@ describe("SQL migrations", () => {
       RATE_LIMITS_SQL,
       KID_SYNC_SQL,
       SMS_KEY_STATE_SQL,
+      SESSION_HARDENING_SQL,
     ]);
+  });
+
+  it("the optional role split (deploy/postgres/separate-roles.sql) covers every append-only audit table", async () => {
+    const script = await readFile(
+      fileURLToPath(new URL("../../../deploy/postgres/separate-roles.sql", import.meta.url)),
+      "utf8",
+    );
+    const audited = new Set<string>();
+    for (const m of MIGRATIONS) {
+      for (const match of m.sql.matchAll(/BEFORE UPDATE OR DELETE ON (\w+)/g)) audited.add(match[1] ?? "");
+    }
+    expect([...audited].sort()).toEqual([
+      "access_audit",
+      "command_audit",
+      "kid_sync_audit",
+      "organization_audit",
+    ]);
+    const revoke = /REVOKE UPDATE, DELETE ON ([\w, ]+) FROM :"app_role";/.exec(script)?.[1] ?? "";
+    expect(
+      revoke
+        .split(",")
+        .map((t) => t.trim())
+        .sort(),
+    ).toEqual([...audited].sort());
+    // Never TRUNCATE, never DDL for the app role.
+    expect(script).toContain(
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app_role";',
+    );
+    expect(script).toContain('REVOKE CREATE ON SCHEMA public FROM :"app_role";');
+    expect(script).not.toMatch(/GRANT[^;]*TRUNCATE/);
   });
 
   it("telemetry is a TimescaleDB hypertable; retention is the job's, not a DB policy", () => {
@@ -288,6 +319,7 @@ describe("SQL migrations", () => {
         "008_rate_limits",
         "009_kid_sync",
         "010_sms_key_state",
+        "011_session_hardening",
       ],
       alreadyApplied: [first.id],
       withoutExtension: [],
@@ -479,7 +511,7 @@ describe.skipIf(!timescaleUrl)("PostgreSQL + TimescaleDB", () => {
     expect(types).toEqual(["battery_cutoff", "new_dtc"]);
     await bridge.stop();
 
-    await app.api.unbindDevice(auth, "OBDA0000000001");
+    await app.step.unbindDevice(auth, "OBDA0000000001");
     const { rows } = await db.query("SELECT count(*)::int AS n FROM device_telemetry");
     expect(rows[0]).toEqual({ n: 0 });
 

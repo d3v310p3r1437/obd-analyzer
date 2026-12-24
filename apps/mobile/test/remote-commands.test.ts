@@ -45,6 +45,15 @@ describe("command catalogue", () => {
 });
 
 describe("commandAvailability", () => {
+  it("the web build offers view and LOCK, never UNLOCK or the engine", () => {
+    const list = commandAvailability(input({ webClient: true, lastRemoteStartAt: T0 - 60_000 }));
+    for (const code of ["UNLOCK", "ENGINE_START", "ENGINE_STOP"] as const) {
+      expect(byCode(list, code).enabled).toBe(false);
+      expect(byCode(list, code).disabledReason).toBe("web_client");
+    }
+    for (const code of ["STATUS", "LOCATE", "LOCK"] as const) expect(byCode(list, code).enabled).toBe(true);
+  });
+
   it("shows a shared car only the commands its share allows", () => {
     const viewer = commandAvailability(input({ allowed: new Set<CommandCode>(["STATUS", "LOCATE"]) }));
     expect(viewer.filter((c) => c.visible).map((c) => c.code)).toEqual(["STATUS", "LOCATE"]);

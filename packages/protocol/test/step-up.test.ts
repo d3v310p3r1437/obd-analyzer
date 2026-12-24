@@ -6,13 +6,16 @@ import {
   isStepUpPurpose,
   isValidStepUpPublicKey,
   signStepUp,
+  stepUpAccountPurpose,
   stepUpCommandPurpose,
   stepUpMessage,
+  stepUpOrgInvitePurpose,
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
   stepUpSharePurpose,
   stepUpSmsKeyPurpose,
   stepUpSmsKeyRevokePurpose,
+  stepUpUnbindPurpose,
   verifyStepUp,
   type StepUpFields,
 } from "../src/index.js";
@@ -88,19 +91,64 @@ describe("step-up signatures", () => {
     expect(() => stepUpMessage({ ...fields, challengeId: "x" })).toThrow(RangeError);
   });
 
-  it("knows the four purposes", () => {
+  it("knows every purpose, each bound to one action", () => {
     expect(isStepUpPurpose(stepUpSmsKeyPurpose("OBDA0000000001"))).toBe(true);
+    expect(stepUpSharePurpose("OBDA0000000001", { kind: "invite" })).toBe("share:OBDA0000000001:invite");
+    expect(stepUpSharePurpose("OBDA0000000001", { kind: "workshop" })).toBe("share:OBDA0000000001:workshop");
+    const member = "0d2b6f8a-6a0e-4c4f-9d43-1f0c2b7a9e11";
+    expect(stepUpSharePurpose("OBDA0000000001", { kind: "engine", memberId: member })).toBe(
+      `share:OBDA0000000001:engine:${member}`,
+    );
+    expect(stepUpSharePurpose("OBDA0000000001", { kind: "org", orgId: member })).toBe(
+      `share:OBDA0000000001:org:${member}`,
+    );
+    expect(stepUpOrgInvitePurpose(member)).toBe(`org:${member}:invite`);
+    expect(stepUpAccountPurpose("delete")).toBe("account:delete");
+    expect(stepUpAccountPurpose("export")).toBe("account:export");
+    expect(stepUpAccountPurpose("logout_all")).toBe("account:logout_all");
+    expect(stepUpUnbindPurpose("OBDA0000000001")).toBe("device:unbind:OBDA0000000001");
+    for (const purpose of [
+      stepUpSharePurpose("OBDA0000000001", { kind: "invite" }),
+      stepUpSharePurpose("OBDA0000000001", { kind: "workshop" }),
+      stepUpSharePurpose("OBDA0000000001", { kind: "engine", memberId: member }),
+      stepUpSharePurpose("OBDA0000000001", { kind: "org", orgId: member }),
+      stepUpOrgInvitePurpose(member),
+      stepUpAccountPurpose("delete"),
+      stepUpAccountPurpose("export"),
+      stepUpAccountPurpose("logout_all"),
+      stepUpUnbindPurpose("OBDA0000000001"),
+      stepUpCommandPurpose("OBDA0000000001", "ENGINE_START"),
+    ]) {
+      expect(isStepUpPurpose(purpose)).toBe(true);
+    }
+    // The old catch-all share purpose is gone: a proof always names what is shared.
+    expect(isStepUpPurpose("share:OBDA0000000001")).toBe(false);
+    expect(isStepUpPurpose("share:OBDA0000000001:everything")).toBe(false);
+    expect(isStepUpPurpose("share:OBDA|1:invite")).toBe(false);
+    expect(isStepUpPurpose("share:OBDA:1:invite")).toBe(false);
+    expect(isStepUpPurpose("account:delete_all")).toBe(false);
+    expect(isStepUpPurpose("device:unbind:OBDA|1")).toBe(false);
     expect(stepUpSmsKeyRevokePurpose("OBDA0000000001")).toBe("smskey-revoke:OBDA0000000001");
     expect(isStepUpPurpose(stepUpSmsKeyRevokePurpose("OBDA0000000001"))).toBe(true);
     expect(stepUpSmsKeyRevokePurpose("D")).not.toBe(stepUpSmsKeyPurpose("D"));
     expect(isStepUpPurpose("smskey-revoke:OBDA|1")).toBe(false);
     expect(isStepUpPurpose("smskey-other:OBDA0000000001")).toBe(false);
-    expect(stepUpSharePurpose("OBDA0000000001")).toBe("share:OBDA0000000001");
-    expect(isStepUpPurpose(stepUpSharePurpose("OBDA0000000001"))).toBe(true);
-    expect(isStepUpPurpose("share:OBDA|1")).toBe(false);
-    expect(isStepUpPurpose(stepUpCommandPurpose("OBDA0000000001", "ENGINE_START"))).toBe(true);
     expect(isStepUpPurpose("smskey:OBDA|1")).toBe(false);
     expect(isStepUpPurpose("cmd:OBDA0000000001:unlock")).toBe(false);
     expect(isStepUpPurpose("other:1")).toBe(false);
+  });
+
+  it("does not verify a proof made for another action", () => {
+    const invite = { ...fields, purpose: stepUpSharePurpose("OBDA0000000001", { kind: "invite" }) };
+    const sig = signStepUp(invite, sk);
+    expect(verifyStepUp(invite, sig, pk)).toBe(true);
+    expect(
+      verifyStepUp(
+        { ...fields, purpose: stepUpSharePurpose("OBDA0000000001", { kind: "workshop" }) },
+        sig,
+        pk,
+      ),
+    ).toBe(false);
+    expect(verifyStepUp({ ...fields, purpose: stepUpAccountPurpose("delete") }, sig, pk)).toBe(false);
   });
 });

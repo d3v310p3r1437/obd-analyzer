@@ -104,6 +104,11 @@ export interface AvailabilityInput {
    * are shown. Absent for the owner. The server and the device check the role again.
    */
   allowed?: ReadonlySet<CommandCode>;
+  /**
+   * The web/PWA build: UNLOCK, ENGINE_START and ENGINE_STOP are shown disabled (`web_client`). The server
+   * refuses them to a web session until it can check the browser's WebAuthn assertion itself.
+   */
+  webClient?: boolean;
 }
 
 /** i18n key suffixes under `remote.disabled.*`. */
@@ -114,7 +119,8 @@ export type DisabledReason =
   | "no_remote_start_module"
   | "step_up_not_enrolled"
   | "step_up_unavailable"
-  | "step_up_checking";
+  | "step_up_checking"
+  | "web_client";
 
 /** i18n key suffixes under `remote.warning.*`. */
 export type CommandWarning = "garage" | "unlock" | "moving" | "no_location_consent" | "stop_only_remote";
@@ -159,7 +165,8 @@ export function commandAvailability(input: AvailabilityInput): CommandAvailabili
     }
 
     let disabledReason: DisabledReason | null = null;
-    if (input.deviceStatus !== "active") disabledReason = "device_inactive";
+    if (info.stepUp && input.webClient === true) disabledReason = "web_client";
+    else if (input.deviceStatus !== "active") disabledReason = "device_inactive";
     else if (info.remoteStart && input.remoteStart === "absent") disabledReason = "no_remote_start_module";
     else if (input.unsupported.has(info.code)) disabledReason = "unsupported";
     else if (info.stepUp && input.stepUp === "not_enrolled") disabledReason = "step_up_not_enrolled";
