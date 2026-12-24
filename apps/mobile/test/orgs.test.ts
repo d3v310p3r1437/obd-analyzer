@@ -376,6 +376,6 @@ describe("fleet location notice", () => {
     for (const role of ["owner", "admin", "fleet_manager", "supervisor", "mechanic", "viewer"] as const) {
       expect(showsFleetLocationNotice("fleet", role)).toBe(false);
     }
-    expect(showsFleetLocationNotice("service", "driver")).toBe(false);
+    expect(showsFleetLocationNotice("workshop", "driver")).toBe(false);
   });
 });

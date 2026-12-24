@@ -23,7 +23,9 @@
   логоос кодыг уншаад туршигчид дамжуулна. Логт зөвхөн Render бүртгэлтэй хүн хандана; код 5 минутад хүчингүй.
   Хэн ч код хүсч болох ч логгүйгээр нэвтэрч чадахгүй.
 - **Алсын удирдлага, SMS нөөц түлхүүр, kid sync, MQTT bridge унтраастай.** `PILOT_MODE=1` эдгээрийг асаахыг
-  татгалзана.
+  татгалзана. Production-ийн дүрэм хэвээр: `STEP_UP_REQUIRED=1` (pilot `0`-ийг татгалзана), машин хуваалцах ба
+  бүртгэлийн устгах/экспорт/бүх төхөөрөмжөөс гарах үйлдэлд step-up заавал. Вэб (Vercel) session-оос UNLOCK,
+  ENGINE_START, ENGINE_STOP хэзээ ч явахгүй (зөвхөн харах ба LOCK) — `docs/SECURITY.md §3`.
 - **Өгөгдөл гадаадад** (Singapore). 2023 оны журмаар сервер Монголд байх шаардлагатай эсэхийг хуульчаар шалгуулах
   асуудал хэвээр. Pilot-д зөвхөн зөвшөөрсөн туршигч, бодит VIN/байршил аль болох бага.
 - **Унтах, зогсох:** Render унтвал эхний хүсэлт ~1 минут хүлээнэ; keep-alive үүнийг ихэнхдээ арилгана (GitHub-ийн
@@ -66,7 +68,9 @@
 
 1. Vercel → **Add New → Project** → `obd-analyzer` репо → **Root Directory: `apps/mobile`**. Framework: Other
    (`apps/mobile/vercel.json` build-ийг тодорхойлсон).
-2. **Environment Variables**: `EXPO_PUBLIC_API_URL` = §3.2.5 хаяг (төгсгөлд `/`-гүй). Deploy.
+2. **Environment Variables**: `EXPO_PUBLIC_API_URL` = §3.2.5 хаяг (төгсгөлд `/`-гүй). Deploy. Build энэ утгаас
+   CSP-ийн `connect-src`-ийг тэр API origin-оор хязгаарлана (`apps/mobile/scripts/web-csp.mjs`): утга буруу бол
+   build унана, утгагүй бол апп зөвхөн өөрийн origin руу холбогдоно. Утгыг сольсон бол дахин deploy хийнэ.
 3. Вэбийн хаягийг (жишээ нь `https://obda-pilot.vercel.app`) Render-ийн `CORS_ALLOWED_ORIGINS`-д яг тэр чигээр нь
    (төгсгөлд `/`-гүй) тавиад Render-ийг дахин deploy хийнэ. Өөр домэйн нэмбэл таслалаар.
 
@@ -84,6 +88,13 @@ GitHub репо → **Settings → Secrets and variables → Actions → Variabl
 3. Машин нэмж, симулятор эсвэл ELM327-оор оношлогоо хийгээд тайлан хадгална; өөр төхөөрөмжөөс нэвтэрч sync
    ажиллаж буйг шалгана.
 4. Утасны апп (Expo dev build) энэ API-г ашиглах бол build-ийн орчинд `EXPO_PUBLIC_API_URL`-ийг мөн тавина.
+
+### 3.6 Migration ба шинэчлэл
+
+Render `DB_MIGRATE_ON_START` анхдагчаар (`development`) асаалттай тул шинэ migration (жишээ нь
+`010_session_hardening`: session-ий төрөл `app`/`web`, step-up зорилгын шинэ жагсаалт) deploy хийхэд өөрөө
+явна. Логт `"applied":"010_session_hardening"` гарна. §7-ийн тусдаа role хэрэглэж байгаа бол эхлээд owner-оор
+`db:migrate` ажиллуулна.
 
 ## 4. Хожим Монголын VPS руу шилжих
 
@@ -110,3 +121,45 @@ GitHub репо → **Settings → Secrets and variables → Actions → Variabl
 - **Cloud KMS** (бараг үнэгүй): Google Cloud KMS software түлхүүр сард ойролцоогоор $0.06 + ажиллагааны төлбөр,
   AWS KMS $1/сар. Түлхүүр KMS-ээс гарахгүй, аудит логтой. KMS adapter бичих шаардлагатай (одоо байхгүй).
 Санал: төхөөрөмж ирэх хүртэл унтраастай байлгаж, дараа нь cloud KMS adapter бичих.
+
+## 6. Proxy ба клиентийн IP (`TRUST_PROXY_HOPS`)
+
+OTP ба бусад IP-ийн хязгаар клиентийн IP-г `X-Forwarded-For`-ийн баруун талаас `TRUST_PROXY_HOPS` алхам
+тоолж авна. Утга нь **яг API-ийн өмнө байгаа итгэмжлэгдсэн proxy-ийн тоо** байх ёстой: бага бол бүх хэрэглэгч
+proxy-ийн нэг IP-тэй болж хязгаарт хамтдаа орно; их бол халдагч `X-Forwarded-For`-ийг хуурамчаар бичиж хязгаарыг
+тойрно.
+
+| Байршил | `TRUST_PROXY_HOPS` |
+|---|---|
+| Render (pilot, `render.yaml`) | `1` (Render-ийн load balancer) |
+| Render + Cloudflare proxy (улбар шар үүл) | `2` |
+| Монголын VPS: nginx/Caddy reverse proxy → backend | `1` |
+| VPS: Cloudflare → nginx → backend | `2` |
+| Backend шууд интернэтэд (proxy-гүй) | `0` |
+
+Вэб (Vercel) API-ийн өмнө байдаггүй (апп API-г шууд дууддаг) тул тоонд орохгүй. Host солих бүрт энд шалгана.
+
+## 7. Сонголтоор: аудитын логийг апп-ын role-оос хамгаалах
+
+Аудитын хүснэгтүүд (`command_audit`, `access_audit`, `organization_audit`, `kid_sync_audit`) trigger-ээр
+UPDATE/DELETE/TRUNCATE-ийг татгалздаг. Гэхдээ хүснэгтийг эзэмшдэг role trigger-ийг унтрааж чадна. Pilot нэг
+role-оор (`postgres`) ажилладаг — энэ нь ажиллана, зөвхөн хамгаалалт сул. Хүчтэй болгох бол:
+
+1. Supabase SQL editor дээр (owner = `postgres`): `CREATE ROLE obda_app LOGIN PASSWORD '<урт санамсаргүй>';`
+   (нууц үгийг нууц үгийн менежерт; репо, чатад бүү бичээрэй). Supabase pooler-оор холбогдохдоо хэрэглэгчийн нэр
+   `obda_app.<project-ref>` болно.
+2. `psql "<postgres-ийн URL>" -v app_role=obda_app -f deploy/postgres/separate-roles.sql`
+3. Render-ийн `DATABASE_URL`-ийг `obda_app`-ийн мөрөөр сольж, `DB_MIGRATE_ON_START=0` нэмнэ. Шинэ migration
+   гарах бүрт owner-ийн URL-аар `pnpm --filter @obda/backend db:migrate`, дараа нь 2-р алхмыг дахин.
+
+Үр дүн: backend энгийн хүснэгтэд унших/бичих, аудитын хүснэгтэд зөвхөн нэмэх/унших эрхтэй; хүснэгт үүсгэх,
+өөрчлөх, trigger унтраах боломжгүй.
+
+## 8. Вэбийн HTTP header (Vercel)
+
+`<meta>` CSP нь `frame-ancestors`-ийг дэмждэггүй, HSTS-ийг ч өгч чадахгүй. `apps/mobile/vercel.json` бүх
+хуудсанд дараахыг header-ээр илгээнэ: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self';
+object-src 'none'`, `Strict-Transport-Security: max-age=63072000; includeSubDomains`, `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (камер, микрофон,
+байршил, төлбөр хаалттай; Web Bluetooth нээлттэй). Өөр host (Cloudflare Pages, nginx) руу шилжвэл эдгээрийг
+тэнд адилхан тохируулна. Шалгах: `curl -sI https://<вэб> | grep -i -E 'content-security|strict-transport'`.

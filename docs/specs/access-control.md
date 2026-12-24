@@ -33,8 +33,8 @@ role авна. Эзэмшилтэй холбоотой бүх үйлдэл (са
 ### 2.1 Урсгал
 
 1. Эзэмшигч `POST /v1/devices/:id/access/invites` `{role, engineAllowed?, durationHours?, label?}` →
-   `{inviteId, token, ...}`. `STEP_UP_REQUIRED=1` үед `X-Obda-Step-Up` толгой `share:<device>` зорилгоор
-   заавал (хулгайлсан session дангаараа машиныг тараахгүй). Token (`inv_` + 32 байт) зөвхөн нэг удаа
+   `{inviteId, token, ...}`. `X-Obda-Step-Up` толгой `share:<device>:invite` зорилгоор **үргэлж** заавал
+   (`STEP_UP_REQUIRED`-ээс үл хамаарна; хулгайлсан session дангаараа машиныг тараахгүй). Token (`inv_` + 32 байт) зөвхөн нэг удаа
    буцна, серверт зөвхөн keyed hash. 24 цаг хүчинтэй, нэг удаа хэрэглэнэ.
 2. Урьсан хүн өөрийн дансаар `POST /v1/access/accept {token}`. Эзэмшигч өөрөө, эсвэл аль хэдийн
    хуваалцалттай хүн авч чадахгүй (409). Буруу/хэрэглэсэн/хугацаа дууссан/цуцалсан = ижил 404; оролдлого бүр
@@ -87,7 +87,10 @@ Firmware-д `not_after` нэмэх эсэх — эзэмшигчийн шийд�
 ## 5. Өгөгдөл (migration `006_access`)
 
 `access_invites`, `access_grants` (хүн ба эзэмшлийн үе тутам нэг нээлттэй хуваалцалт — partial unique
-index), `access_audit`; `step_up_challenges.purpose`-д `share:<device>` нэмэгдсэн.
+index), `access_audit`; `step_up_challenges.purpose`-д `share:<device>` нэмэгдсэн. Migration
+`010_session_hardening`: зорилго үйлдэл тус бүрээр (`share:<device>:invite|workshop`,
+`share:<device>:engine:<member>`, `share:<device>:org:<org>`, `org:<org>:invite`, `account:*`,
+`device:unbind:<device>`; `SECURITY.md §3 нэмэлт 2`).
 
 ## 6. Байгууллага: флот ба засварын газар (хэрэгжсэн)
 
@@ -157,7 +160,10 @@ index), `access_audit`; `step_up_challenges.purpose`-д `share:<device>` нэм�
 | `PUT /:org/devices/:device/engine {memberId, allowed}` | **зөвхөн машины эзэмшигч**; fleet_manager, driver-т л |
 | `GET /:org/audit` | owner, admin |
 
-`STEP_UP_REQUIRED=1` үед гишүүн урих (`share:<org>`), машин нэмэх, мотор асаах, засварын код (`share:<device>`) step-up шаардана.
+Гишүүн урих (`org:<org>:invite`), машин нэмэх (`share:<device>:org:<org>`), мотор асаах эрх
+(`share:<device>:engine:<member>`), засварын код (`share:<device>:workshop`) **үргэлж** step-up шаардана
+(`STEP_UP_REQUIRED`-ээс үл хамаарна). Флотын жолооч өөрийн машины байршил флотод харагдахыг байгууллагын дэлгэц дээр
+мэдэгдлээр харна.
 
 ### 6.5 Аудит ба өгөгдөл
 
@@ -175,11 +181,11 @@ index), `access_audit`; `step_up_challenges.purpose`-д `share:<device>` нэм�
 `/devices/remote/[id]?org=<id>`, түлхүүрийн байр дүүрсэн бол тэмдэглэгээ), owner/admin-д миний машиныг нэмэх, бүлэг, ажилтан урих
 (үүрэг ба бүлэг сонгох; код нэг удаа харагдана), хүлээгдэж буй урилга, ажилтан хасах, гарах/хаах; засварын газарт үйлчлүүлэгчийн
 `svc_` код оруулах. Машины эзэмшигчид `apps/mobile/src/app/devices/service/[id].tsx` — засварын газрын код үүсгэх (1/3/7 хоног),
-харж буй газрууд ба ашиглаагүй кодыг дуусгах. Урих, машин нэмэх, код үүсгэхийн өмнө утасны биометр/PIN ба (step-up түлхүүртэй
-бол) серверийн `share:<org|device>` баталгаа. `OrgDeviceView.locationConsent` нэмэгдсэн (LOCATE товчинд).
+харж буй газрууд ба ашиглаагүй кодыг дуусгах. Урих, машин нэмэх, код үүсгэхийн өмнө утасны биометр/PIN ба серверийн
+тухайн үйлдлийн step-up баталгаа (түлхүүргүй session-д "дахин нэвтэрнэ үү"). `OrgDeviceView.locationConsent` нэмэгдсэн (LOCATE товчинд).
 
 Машины эзэмшигч өөрийн флотын машины карт дээр тухайн машины бүлгийн флот менежер, жолооч тус бүрт мотор асаах эрхийг асааж,
-унтраана (`PUT …/engine`, утасны биометр/PIN ба `share:<device>` step-up; өөрөөсөө бусдад). Удирдах эрхтэй гишүүн ажилтны
+унтраана (`PUT …/engine`, утасны биометр/PIN ба `share:<device>:engine:<member>` step-up; өөрөөсөө бусдад). Удирдах эрхтэй гишүүн ажилтны
 мөрийг дарж үүрэг ба бүлгийг солих (`PATCH …/members/:member`, зөвхөн өөрчлөгдсөн талбар; санал болгох үүрэг, бүлэг нь урих
 дүрэмтэй ижил) эсвэл хасна.
 

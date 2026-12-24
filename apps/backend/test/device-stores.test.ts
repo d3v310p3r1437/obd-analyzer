@@ -255,6 +255,36 @@ describe("SQL migrations", () => {
     ]);
   });
 
+  it("the optional role split (deploy/postgres/separate-roles.sql) covers every append-only audit table", async () => {
+    const script = await readFile(
+      fileURLToPath(new URL("../../../deploy/postgres/separate-roles.sql", import.meta.url)),
+      "utf8",
+    );
+    const audited = new Set<string>();
+    for (const m of MIGRATIONS) {
+      for (const match of m.sql.matchAll(/BEFORE UPDATE OR DELETE ON (\w+)/g)) audited.add(match[1] ?? "");
+    }
+    expect([...audited].sort()).toEqual([
+      "access_audit",
+      "command_audit",
+      "kid_sync_audit",
+      "organization_audit",
+    ]);
+    const revoke = /REVOKE UPDATE, DELETE ON ([\w, ]+) FROM :"app_role";/.exec(script)?.[1] ?? "";
+    expect(
+      revoke
+        .split(",")
+        .map((t) => t.trim())
+        .sort(),
+    ).toEqual([...audited].sort());
+    // Never TRUNCATE, never DDL for the app role.
+    expect(script).toContain(
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app_role";',
+    );
+    expect(script).toContain('REVOKE CREATE ON SCHEMA public FROM :"app_role";');
+    expect(script).not.toMatch(/GRANT[^;]*TRUNCATE/);
+  });
+
   it("telemetry is a TimescaleDB hypertable; retention is the job's, not a DB policy", () => {
     expect(TELEMETRY_TIMESCALE_SQL).toContain("create_hypertable('device_telemetry', 'ts'");
     expect(TELEMETRY_TIMESCALE_SQL).not.toContain("add_retention_policy");
