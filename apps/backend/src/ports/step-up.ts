@@ -38,4 +38,6 @@ export interface StepUpStore {
   takeChallenge(id: string, sessionId: string): Promise<StepUpChallengeRecord | null>;
   /** Retention: deletes challenges that expired before `cutoff` (epoch ms); returns how many. */
   deleteExpiredChallenges(cutoff: number): Promise<number>;
+  /** Retention: deletes the keys and challenges of sessions that are gone. */
+  deleteForSessions(sessionIds: readonly string[]): Promise<void>;
 }

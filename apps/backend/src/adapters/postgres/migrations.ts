@@ -7,7 +7,7 @@ import { ACCESS_SQL } from "./access.js";
 import { KID_SYNC_SQL } from "./kid-sync.js";
 import { ORGS_SQL } from "./orgs.js";
 import { RATE_LIMITS_SQL } from "./rate-limit.js";
-import { STEP_UP_SQL } from "./step-up.js";
+import { SESSION_HARDENING_SQL, STEP_UP_SQL } from "./step-up.js";
 
 /**
  * Device registry table (migration `002_devices`): one row per factory device, the current binding and the
@@ -245,6 +245,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: "007_organizations", sql: ORGS_SQL },
   { id: "008_rate_limits", sql: RATE_LIMITS_SQL },
   { id: "009_kid_sync", sql: KID_SYNC_SQL },
+  { id: "010_session_hardening", sql: SESSION_HARDENING_SQL },
 ];
 
 /** Arbitrary constant for `pg_advisory_xact_lock`: two instances starting together migrate one at a time. */

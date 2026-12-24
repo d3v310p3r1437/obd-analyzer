@@ -51,7 +51,7 @@ async function aiApp(
     kb: await kb,
     ...(llm ? { llm } : {}),
   });
-  const app: TestApp = { services, api: new Api(services), config, clock, sms, repos, logger, notifier };
+  const app = { services, api: new Api(services), config, clock, sms, repos, logger, notifier } as TestApp;
   const { tokens } = await login(app, PHONE_A);
   const auth = await app.api.authenticate(`Bearer ${tokens.accessToken}`);
   return { ...app, auth };

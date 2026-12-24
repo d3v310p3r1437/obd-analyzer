@@ -36,6 +36,29 @@ describe("configuration", () => {
     expect(dev.host).toBe("127.0.0.1");
   });
 
+  it("requires step-up by default and refuses to turn it off in production", () => {
+    expect(testConfig().stepUp.required).toBe(true);
+    expect(loadConfig({ NODE_ENV: "development" }).stepUp.required).toBe(true);
+    expect(loadConfig({ NODE_ENV: "development", STEP_UP_REQUIRED: "0" }).stepUp.required).toBe(false);
+    expect(problems({ ...PROD, STEP_UP_REQUIRED: "0" }).some((p) => p.startsWith("STEP_UP_REQUIRED"))).toBe(
+      true,
+    );
+    expect(problems(PROD).some((p) => p.startsWith("STEP_UP_REQUIRED"))).toBe(false);
+  });
+
+  it("has server-wide SMS caps for login codes", () => {
+    const config = testConfig();
+    expect(config.auth.otpMaxSendsGlobalPerHour).toBe(200);
+    expect(config.auth.otpMaxSendsGlobalPerDay).toBe(1000);
+    expect(
+      problems({
+        NODE_ENV: "development",
+        OTP_MAX_SENDS_GLOBAL_PER_HOUR: "50",
+        OTP_MAX_SENDS_GLOBAL_PER_DAY: "10",
+      }).some((p) => p.startsWith("OTP_MAX_SENDS_GLOBAL_PER_HOUR")),
+    ).toBe(true);
+  });
+
   it("requires NODE_ENV to be set explicitly to a known value", () => {
     expect(problems({}).some((p) => p.startsWith("NODE_ENV"))).toBe(true);
     expect(problems({ NODE_ENV: "" }).some((p) => p.startsWith("NODE_ENV"))).toBe(true);
@@ -288,6 +311,7 @@ describe("configuration", () => {
       true,
     );
     expect(refused({ SMS_KEY_VAULT: "local-dev", SMS_KEY_DEV_FILE: "/k.json" }, "PILOT_MODE")).toBe(true);
+    expect(refused({ STEP_UP_REQUIRED: "0" }, "PILOT_MODE")).toBe(true);
     expect(refused({ MQTT_BRIDGE: "mqtt", MQTT_URL: "mqtt://127.0.0.1:1883" }, "PILOT_MODE")).toBe(true);
     // Verified TLS to a remote database, as in production.
     const noVerify = pilot.DATABASE_URL.replace("verify-full", "require");

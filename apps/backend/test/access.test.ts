@@ -105,14 +105,14 @@ async function setup(env: Record<string, string> = {}): Promise<Setup> {
 
 /** Owner invites, `who` accepts; returns the grant id. */
 async function share(s: Setup, who: AuthContext, body: Record<string, unknown>): Promise<string> {
-  const invite = await s.app.api.createAccessInvite(s.owner, DEVICE, body);
+  const invite = await s.app.step.createAccessInvite(s.owner, DEVICE, body);
   const shared = await s.app.api.acceptAccessInvite(who, { token: invite.token });
   return shared.grantId;
 }
 
 let n = 0;
 const command = (s: Setup, who: AuthContext, cmd: string, extra: Record<string, unknown> = {}) =>
-  s.app.api.createCommand(who, DEVICE, {
+  s.app.step.createCommand(who, DEVICE, {
     command: cmd,
     idempotencyKey: `access-key-${String(++n).padStart(6, "0")}`,
     ...(cmd === "ENGINE_START" ? { params: { garage_ack: true }, confirm: true } : {}),
@@ -229,7 +229,7 @@ describe("sharing a car (family model)", () => {
     const view = await s.app.api.listDeviceAccess(s.owner, DEVICE);
     expect(view.grants).toEqual([expect.objectContaining({ grantId, role: "driver", label: "Bat" })]);
     expect(await errorCode(s.app.api.listDeviceAccess(bat, DEVICE))).toBe("404 not_found");
-    expect(await errorCode(s.app.api.createAccessInvite(bat, DEVICE, { role: "viewer" }))).toBe(
+    expect(await errorCode(s.app.step.createAccessInvite(bat, DEVICE, { role: "viewer" }))).toBe(
       "404 not_found",
     );
     // Owner-only device routes stay owner-only.
@@ -283,14 +283,14 @@ describe("sharing a car (family model)", () => {
     expect((await command(s, dorj, "ENGINE_START")).status).toBe("sent");
     for (const role of ["guest", "viewer"]) {
       expect(
-        await errorCode(s.app.api.createAccessInvite(s.owner, DEVICE, { role, engineAllowed: true })),
+        await errorCode(s.app.step.createAccessInvite(s.owner, DEVICE, { role, engineAllowed: true })),
       ).toBe("400 engine_not_for_role");
     }
 
     const off = await setup({ ACCESS_ENGINE_FOR_SHARES: "0" });
     expect(
       await errorCode(
-        off.app.api.createAccessInvite(off.owner, DEVICE, { role: "driver", engineAllowed: true }),
+        off.app.step.createAccessInvite(off.owner, DEVICE, { role: "driver", engineAllowed: true }),
       ),
     ).toBe("400 engine_sharing_disabled");
   });
@@ -317,7 +317,7 @@ describe("sharing a car (family model)", () => {
 
     expect(
       await errorCode(
-        s.app.api.createAccessInvite(s.owner, DEVICE, { role: "guest", durationHours: 24 * 8 }),
+        s.app.step.createAccessInvite(s.owner, DEVICE, { role: "guest", durationHours: 24 * 8 }),
       ),
     ).toBe("400 duration_too_long");
 
@@ -336,7 +336,7 @@ describe("sharing a car (family model)", () => {
   it("invites are single use and cannot be guessed, used by the owner or used twice by one person", async () => {
     const s = await setup();
     const bat = await s.other();
-    const invite = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    const invite = await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
     expect(invite.token).toMatch(/^inv_[A-Za-z0-9_-]{43}$/);
     expect(JSON.stringify(s.app.logger.entries)).not.toContain(invite.token);
     expect(await errorCode(s.app.api.acceptAccessInvite(s.owner, { token: invite.token }))).toBe(
@@ -344,7 +344,7 @@ describe("sharing a car (family model)", () => {
     );
     await s.app.api.acceptAccessInvite(bat, { token: invite.token });
     expect(await errorCode(s.app.api.acceptAccessInvite(bat, { token: invite.token }))).toBe("404 not_found");
-    const again = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "driver" });
+    const again = await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "driver" });
     expect(await errorCode(s.app.api.acceptAccessInvite(bat, { token: again.token }))).toBe(
       "409 already_shared",
     );
@@ -352,7 +352,7 @@ describe("sharing a car (family model)", () => {
       "404 not_found",
     );
 
-    const late = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    const late = await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
     s.app.clock.advance(DAY + 1);
     expect(await errorCode(s.app.api.acceptAccessInvite(await s.other(), { token: late.token }))).toBe(
       "404 not_found",
@@ -370,7 +370,7 @@ describe("sharing a car (family model)", () => {
 
   it("the owner can cancel an invite before anyone accepts it", async () => {
     const s = await setup();
-    const invite = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    const invite = await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
     expect((await s.app.api.listDeviceAccess(s.owner, DEVICE)).invites).toHaveLength(1);
     await s.app.api.cancelAccessInvite(s.owner, DEVICE, invite.inviteId);
     expect((await s.app.api.listDeviceAccess(s.owner, DEVICE)).invites).toEqual([]);
@@ -385,8 +385,8 @@ describe("sharing a car (family model)", () => {
   it("limits shares per device (open invites count) so the device's kid table always has room", async () => {
     const s = await setup({ ACCESS_MAX_SHARES_PER_DEVICE: "2" });
     await share(s, await s.other(), { role: "viewer" });
-    await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
-    expect(await errorCode(s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" }))).toBe(
+    await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    expect(await errorCode(s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" }))).toBe(
       "409 too_many_shares",
     );
   });
@@ -444,8 +444,8 @@ describe("sharing a car (family model)", () => {
     const s = await setup();
     const bat = await s.other();
     await share(s, bat, { role: "driver" });
-    const pending = await s.app.api.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
-    await s.app.api.unbindDevice(s.owner, DEVICE);
+    const pending = await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    await s.app.step.unbindDevice(s.owner, DEVICE);
     expect(await s.app.api.listSharedDevices(bat)).toEqual([]);
     expect(await errorCode(command(s, bat, "STATUS"))).toBe("404 not_found");
     expect(await errorCode(s.app.api.acceptAccessInvite(await s.other(), { token: pending.token }))).toBe(
@@ -470,8 +470,8 @@ describe("sharing a car (family model)", () => {
     );
   });
 
-  it("with STEP_UP_REQUIRED=1 an invite needs a proof made for share:<device>", async () => {
-    const s = await setup({ STEP_UP_REQUIRED: "1" });
+  it("an invite always needs a proof made for share:<device>:invite, even with STEP_UP_REQUIRED=0", async () => {
+    const s = await setup({ STEP_UP_REQUIRED: "0" });
     const sk = stepUpSecretKeyFromSeed(new Uint8Array(48).fill(7));
     const phone = randomPhone();
     const ip = freshIp();
@@ -485,7 +485,7 @@ describe("sharing a car (family model)", () => {
       ip,
     );
     const auth = await s.app.api.authenticate(`Bearer ${signed.accessToken}`);
-    await s.app.api.unbindDevice(s.owner, DEVICE);
+    await s.app.step.unbindDevice(s.owner, DEVICE);
     const car = await s.app.services.vehicles.create(auth.userId, { name: "Mine" });
     await s.app.api.claimDevice(auth, {
       deviceId: DEVICE,
@@ -497,9 +497,16 @@ describe("sharing a car (family model)", () => {
     expect(await errorCode(s.app.api.createAccessInvite(auth, DEVICE, { role: "viewer" }))).toMatch(
       /step_up_required/,
     );
-    const purpose = stepUpSharePurpose(DEVICE);
-    const c = await s.app.api.stepUpChallenge(auth, { purpose });
-    const proof = `${c.challengeId}.${signStepUp({ challengeId: c.challengeId, nonce: c.nonce, sessionId: auth.sessionId, purpose }, sk)}`;
+    const sign = async (purpose: string) => {
+      const c = await s.app.api.stepUpChallenge(auth, { purpose });
+      return `${c.challengeId}.${signStepUp({ challengeId: c.challengeId, nonce: c.nonce, sessionId: auth.sessionId, purpose }, sk)}`;
+    };
+    // A proof for another kind of share (a workshop code) does not make an invite.
+    const forWorkshop = await sign(stepUpSharePurpose(DEVICE, { kind: "workshop" }));
+    expect(
+      await errorCode(s.app.api.createAccessInvite(auth, DEVICE, { role: "viewer" }, forWorkshop)),
+    ).toMatch(/step_up_invalid/);
+    const proof = await sign(stepUpSharePurpose(DEVICE, { kind: "invite" }));
     expect((await s.app.api.createAccessInvite(auth, DEVICE, { role: "viewer" }, proof)).role).toBe("viewer");
   });
 
@@ -667,7 +674,7 @@ describe.skipIf(!timescaleUrl)("PostgreSQL access stores", () => {
     await expect(db.query("DELETE FROM access_audit")).rejects.toThrow(/append-only/);
   });
 
-  it("lets step-up challenges carry the share:<device> purpose", async () => {
+  it("lets step-up challenges carry the share:<device>:invite purpose", async () => {
     const core = createPgDataStores(db);
     const userId = uuid();
     await core.users.createIfAbsent({
@@ -681,6 +688,7 @@ describe.skipIf(!timescaleUrl)("PostgreSQL access stores", () => {
       id: sessionId,
       userId,
       deviceName: null,
+      clientKind: "app",
       createdAt: T0,
       lastUsedAt: T0,
       expiresAt: T0 + DAY,
@@ -692,7 +700,7 @@ describe.skipIf(!timescaleUrl)("PostgreSQL access stores", () => {
       id: uuid(),
       sessionId,
       userId,
-      purpose: stepUpSharePurpose(DEVICE),
+      purpose: stepUpSharePurpose(DEVICE, { kind: "invite" }),
       nonce: "A".repeat(43),
       createdAt: T0,
       expiresAt: T0 + 60_000,

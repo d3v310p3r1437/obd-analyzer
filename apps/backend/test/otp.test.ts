@@ -67,6 +67,34 @@ describe("OTP request", () => {
     await app.services.otp.requestCode({ phone: "+97699000003", ip: "2001:db8:1:3::1" });
   });
 
+  it("caps login SMS for the whole server per hour and per day, with an alert at 80 %", async () => {
+    const app = createTestApp({ OTP_MAX_SENDS_GLOBAL_PER_HOUR: "5", OTP_MAX_SENDS_GLOBAL_PER_DAY: "8" });
+    const send = (i: number) =>
+      app.services.otp.requestCode({
+        phone: `+9769900${String(i).padStart(4, "0")}`,
+        ip: `192.0.2.${i + 1}`,
+      });
+    for (let i = 0; i < 3; i++) await send(i);
+    expect(app.logger.text()).not.toContain("budget 80%");
+    await send(3); // 4 of 5 = 80 %
+    expect(app.logger.entries.filter((e) => e.message.includes("budget 80%"))).toHaveLength(1);
+    expect(app.logger.entries.find((e) => e.message.includes("budget 80%"))?.fields).toMatchObject({
+      window: "hour",
+      limit: 5,
+    });
+    await send(4);
+    expect(await errorCode(send(5))).toBe("429 rate_limited");
+    expect(await errorCode(send(6))).toBe("429 rate_limited");
+    expect(app.logger.entries.filter((e) => e.message.includes("budget used up"))).toHaveLength(1);
+    expect(app.sms.messages).toHaveLength(5);
+    // The next hour: the daily budget (8) still counts what the hour used.
+    app.clock.advance(60 * MINUTE);
+    for (let i = 7; i < 10; i++) await send(i);
+    expect(await errorCode(send(10))).toBe("429 rate_limited");
+    expect(app.sms.messages).toHaveLength(8);
+    expect(app.logger.text()).not.toContain("99000");
+  });
+
   it("drops the challenge when the SMS provider fails", async () => {
     const app = createTestApp();
     app.sms.failNext = 1;

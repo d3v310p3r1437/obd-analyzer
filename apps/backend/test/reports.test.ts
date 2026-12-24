@@ -178,8 +178,42 @@ describe("share links", () => {
     const text = JSON.stringify(await app.api.viewShared(link.token)).toUpperCase();
     expect(text).not.toContain(VIN);
     expect(text).not.toContain("1234567");
+    // A share view shows the last 4 characters only, everywhere (the owner's own copy keeps the last 6).
+    expect(text).not.toContain("123456");
+    expect(text).not.toContain("234567");
+    expect(text).toContain("SCAN *************3456");
+    expect(text).toContain("*********4567");
+    expect((await app.api.getReport(auth, report.id)).title).toBe("Scan ***********123456");
     expect(JSON.stringify(app.repos.records.dump()).toUpperCase()).not.toContain(VIN);
     expect(JSON.stringify(app.repos.records.dump())).not.toContain("1234567");
+  });
+
+  it("a share view shows the report's masked VIN with the last 4 characters only", async () => {
+    const app = createTestApp();
+    const a = await login(app, PHONE_A);
+    const { auth, report } = await upload(app, a.tokens.accessToken, reportInput());
+    const link = await app.api.createShareLink(auth, report.id, {});
+    expect((await app.api.viewShared(link.token)).report.vinMasked).toBe("*************3456");
+    expect((await app.api.getReport(auth, report.id)).vinMasked).toBe("***********123456");
+  });
+
+  it("the retention job deletes links ended more than 30 days ago", async () => {
+    const app = createTestApp();
+    const a = await login(app, PHONE_A);
+    const { auth, report } = await upload(app, a.tokens.accessToken, reportInput());
+    const revoked = await app.api.createShareLink(auth, report.id, {});
+    await app.api.revokeShareLink(auth, report.id, revoked.id);
+    const expiring = await app.api.createShareLink(auth, report.id, {});
+    app.clock.advance(31 * DAY);
+    const live = await app.api.createShareLink(auth, report.id, {});
+    // `expiring` ended 7 days after it was made: only 24 days ago.
+    expect(await app.services.reports.purgeEndedLinks(30 * DAY)).toBe(1);
+    expect((await app.api.listShareLinks(auth, report.id)).map((l) => l.id).sort()).toEqual(
+      [expiring.id, live.id].sort(),
+    );
+    app.clock.advance(7 * DAY);
+    expect(await app.services.reports.purgeEndedLinks(30 * DAY)).toBe(1);
+    expect((await app.api.listShareLinks(auth, report.id)).map((l) => l.id)).toEqual([live.id]);
   });
 
   it("unknown and malformed tokens look the same as revoked ones", async () => {

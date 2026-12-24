@@ -36,6 +36,17 @@ export class MemoryStepUpStore implements StepUpStore {
     return n;
   }
 
+  async deleteForSessions(sessionIds: readonly string[]): Promise<void> {
+    const gone = new Set(sessionIds);
+    for (const id of gone) this.keys.delete(id);
+    for (const [id, c] of this.challenges) if (gone.has(c.sessionId)) this.challenges.delete(id);
+  }
+
+  /** Test helper. */
+  keyCount(): number {
+    return this.keys.size;
+  }
+
   /** Test helper. */
   challengeCount(): number {
     return this.challenges.size;

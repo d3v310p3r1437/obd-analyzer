@@ -117,17 +117,16 @@ describe("device registry and claim", () => {
     expect(
       await errorCode(app.api.claimDevice(authA, claimBody(carA.id, { claimCode: "AAAA-AAAA-AAAA" }))),
     ).toBe("400 invalid_claim");
-    expect(app.repos.devices.dump()[0]?.claimFailures).toBe(1);
+    // Failures are counted per user and device by the rate limiter, not on the shared device record.
+    expect(app.repos.devices.dump()[0]?.claimFailures).toBe(0);
   });
 
-  it("locks a device after repeated wrong codes, even for the right code", async () => {
-    const { app, authA, authB, carA, carB } = await setup();
+  it("locks a user out of a device after repeated wrong codes, even for the right code", async () => {
+    const { app, authA, carA } = await setup();
     const max = app.config.devices.claimMaxFailures;
     for (let i = 0; i < max; i++) {
-      // Two users take turns so the per-user limit does not hide the device lock.
-      const [auth, car] = i % 2 === 0 ? [authB, carB] : [authA, carA];
       expect(
-        await errorCode(app.api.claimDevice(auth, claimBody(car.id, { claimCode: "AAAA-AAAA-AAAA" }))),
+        await errorCode(app.api.claimDevice(authA, claimBody(carA.id, { claimCode: "AAAA-AAAA-AAAA" }))),
       ).toBe("400 invalid_claim");
     }
     expect(await errorCode(app.api.claimDevice(authA, claimBody(carA.id)))).toBe("400 invalid_claim");
@@ -135,6 +134,26 @@ describe("device registry and claim", () => {
     app.clock.advance(app.config.devices.claimLockMs);
     const view = await app.api.claimDevice(authA, claimBody(carA.id));
     expect(view.vehicleId).toBe(carA.id);
+  });
+
+  it("someone else's wrong codes do not lock the owner out", async () => {
+    const { app, authA, authB, carA, carB } = await setup();
+    const max = app.config.devices.claimMaxFailures;
+    for (let i = 0; i < max + 2; i++) {
+      await errorCode(app.api.claimDevice(authB, claimBody(carB.id, { claimCode: "AAAA-AAAA-AAAA" })));
+    }
+    expect(await errorCode(app.api.claimDevice(authB, claimBody(carB.id)))).toBe("400 invalid_claim");
+    // The owner, holding the printed code, still claims at once.
+    const view = await app.api.claimDevice(authA, claimBody(carA.id));
+    expect(view.vehicleId).toBe(carA.id);
+  });
+
+  it("allows the right code after fewer wrong ones than the lock", async () => {
+    const { app, authA, carA } = await setup();
+    for (let i = 0; i < app.config.devices.claimMaxFailures - 1; i++) {
+      await errorCode(app.api.claimDevice(authA, claimBody(carA.id, { claimCode: "AAAA-AAAA-AAAA" })));
+    }
+    expect((await app.api.claimDevice(authA, claimBody(carA.id))).vehicleId).toBe(carA.id);
   });
 
   it("limits claim attempts per user", async () => {
@@ -204,7 +223,7 @@ describe("ownership", () => {
     expect(await errorCode(app.api.updateDevice(authB, DEVICE, { vehicleId: carB.id }))).toBe(
       "404 not_found",
     );
-    expect(await errorCode(app.api.unbindDevice(authB, DEVICE))).toBe("404 not_found");
+    expect(await errorCode(app.step.unbindDevice(authB, DEVICE))).toBe("404 not_found");
     expect(await errorCode(app.api.latestTelemetry(authB, DEVICE))).toBe("404 not_found");
     expect(await errorCode(app.api.telemetryRange(authB, DEVICE, {}))).toBe("404 not_found");
     expect(await errorCode(app.api.listAlerts(authB, DEVICE, {}))).toBe("404 not_found");
@@ -249,7 +268,7 @@ describe("ownership", () => {
     expect((await app.api.listAlerts(authA, DEVICE, {})).length).toBeGreaterThan(0);
     const epoch = app.repos.devices.dump()[0]?.keyEpoch ?? 0;
 
-    await app.api.unbindDevice(authA, DEVICE);
+    await app.step.unbindDevice(authA, DEVICE);
     expect(await app.api.listDevices(authA)).toEqual([]);
     expect(await errorCode(app.api.getDevice(authA, DEVICE))).toBe("404 not_found");
     expect(app.repos.devices.dump()[0]?.keyEpoch).toBe(epoch + 1);
@@ -292,9 +311,9 @@ describe("ownership", () => {
   it("account deletion releases devices and deletes their data; export lists them", async () => {
     const { app, a, authA, carA } = await setup();
     await app.api.claimDevice(authA, claimBody(carA.id));
-    const exported = await app.api.exportData(authA);
+    const exported = await app.step.exportData(authA);
     expect(exported.devices.map((d) => d.id)).toEqual([DEVICE]);
-    await app.api.deleteAccount(authA, { confirm: "DELETE" });
+    await app.step.deleteAccount(authA, { confirm: "DELETE" });
     expect(await app.repos.devices.listByUser(a.userId)).toEqual([]);
     expect(app.repos.devices.dump()[0]?.binding).toBeNull();
   });

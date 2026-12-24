@@ -5,6 +5,7 @@ import {
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
   stepUpSmsKeyPurpose,
+  stepUpUnbindPurpose,
 } from "@obda/protocol";
 import { describe, expect, it } from "vitest";
 import {
@@ -134,7 +135,7 @@ describe("SMS key delivery", () => {
       DEVICE,
       await proof(app, auth, stepUpSmsKeyPurpose(DEVICE)),
     );
-    await app.api.unbindDevice(auth, DEVICE);
+    await app.api.unbindDevice(auth, DEVICE, await proof(app, auth, stepUpUnbindPurpose(DEVICE)));
     expect(await errorCode(app.api.smsKeyStatus(auth, DEVICE))).toBe("404 not_found");
     await app.api.claimDevice(auth, {
       deviceId: DEVICE,
@@ -170,8 +171,8 @@ describe("SMS key vault configuration", () => {
     expect(() => testConfig({ SMS_KEY_DEV_FILE: "/x.json" })).toThrow(/SMS_KEY_DEV_FILE/);
     expect(() => testConfig({ SMS_KEY_VAULT: "aws-kms" })).toThrow(/SMS_KEY_VAULT/);
     expect(testConfig().smsKeys.vault).toBe("none");
-    expect(testConfig().stepUp.required).toBe(false);
-    expect(testConfig({ STEP_UP_REQUIRED: "1" }).stepUp.required).toBe(true);
+    expect(testConfig().stepUp.required).toBe(true);
+    expect(testConfig({ STEP_UP_REQUIRED: "0" }).stepUp.required).toBe(false);
     expect(() => testConfig({ STEP_UP_CHALLENGE_TTL_SECONDS: "120" })).toThrow(
       /STEP_UP_CHALLENGE_TTL_SECONDS/,
     );

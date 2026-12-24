@@ -17,7 +17,7 @@ import {
   migrationChecksum,
 } from "../src/adapters/postgres/migrations.js";
 import { type PoolLike, pgTransactional } from "../src/adapters/postgres/pool.js";
-import { STEP_UP_SQL } from "../src/adapters/postgres/step-up.js";
+import { SESSION_HARDENING_SQL, STEP_UP_SQL } from "../src/adapters/postgres/step-up.js";
 import { ACCESS_SQL } from "../src/adapters/postgres/access.js";
 import { ORGS_SQL } from "../src/adapters/postgres/orgs.js";
 import { RATE_LIMITS_SQL } from "../src/adapters/postgres/rate-limit.js";
@@ -251,6 +251,7 @@ describe("SQL migrations", () => {
       ORGS_SQL,
       RATE_LIMITS_SQL,
       KID_SYNC_SQL,
+      SESSION_HARDENING_SQL,
     ]);
   });
 
@@ -285,6 +286,7 @@ describe("SQL migrations", () => {
         "007_organizations",
         "008_rate_limits",
         "009_kid_sync",
+        "010_session_hardening",
       ],
       alreadyApplied: [first.id],
       withoutExtension: [],
@@ -476,7 +478,7 @@ describe.skipIf(!timescaleUrl)("PostgreSQL + TimescaleDB", () => {
     expect(types).toEqual(["battery_cutoff", "new_dtc"]);
     await bridge.stop();
 
-    await app.api.unbindDevice(auth, "OBDA0000000001");
+    await app.step.unbindDevice(auth, "OBDA0000000001");
     const { rows } = await db.query("SELECT count(*)::int AS n FROM device_telemetry");
     expect(rows[0]).toEqual({ n: 0 });
 

@@ -24,10 +24,21 @@ const CHALLENGE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 /** 32 random bytes in base64url without padding. */
 const NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** Device, organization and member ids inside a purpose: never the `|` or `:` separators. */
+const ID = "[A-Za-z0-9_-]{1,64}";
 /**
- * `cmd:<device id>:<COMMAND>`, `smskey:<device id>` or `share:<device id>`; never contains the `|` separator.
+ * Every purpose the server accepts. Each names one action on one thing, so a proof for one cannot be used for
+ * another (SECURITY-REVIEW):
+ * - `cmd:<device>:<COMMAND>`, `smskey:<device>`: remote commands and the SMS key,
+ * - `share:<device>:invite|workshop`, `share:<device>:engine:<member>`, `share:<device>:org:<org>`: handing out
+ *   the car (family invite, workshop code, a fleet member's engine right, putting the car in a fleet),
+ * - `org:<org>:invite`: a fleet member invite,
+ * - `account:delete|export|logout_all`, `device:unbind:<device>`: destructive account actions.
  */
-const PURPOSE_RE = /^(cmd:[A-Za-z0-9_-]{1,64}:[A-Z_]{1,32}|(smskey|share):[A-Za-z0-9_-]{1,64})$/;
+const PURPOSE_RE = new RegExp(
+  `^(cmd:${ID}:[A-Z_]{1,32}|smskey:${ID}|share:${ID}:(invite|workshop|engine:${ID}|org:${ID})|` +
+    `org:${ID}:invite|account:(delete|export|logout_all)|device:unbind:${ID})$`,
+);
 
 export interface StepUpFields {
   challengeId: string;
@@ -46,12 +57,44 @@ export function stepUpSmsKeyPurpose(deviceId: string): string {
   return `smskey:${deviceId}`;
 }
 
+/** What a share step-up is for: each needs its own proof. */
+export type StepUpShareAction =
+  | { kind: "invite" }
+  | { kind: "workshop" }
+  | { kind: "engine"; memberId: string }
+  | { kind: "org"; orgId: string };
+
 /**
- * Purpose of a step-up for sharing one device (an invite that gives someone else a key for it,
- * docs/specs/access-control.md): a stolen session alone must not be able to hand out the car.
+ * Purpose of a step-up for sharing one device (docs/specs/access-control.md): a stolen session alone must not
+ * be able to hand out the car, and a proof for one kind of share cannot be used for another.
  */
-export function stepUpSharePurpose(deviceId: string): string {
-  return `share:${deviceId}`;
+export function stepUpSharePurpose(deviceId: string, action: StepUpShareAction): string {
+  switch (action.kind) {
+    case "invite":
+    case "workshop":
+      return `share:${deviceId}:${action.kind}`;
+    case "engine":
+      return `share:${deviceId}:engine:${action.memberId}`;
+    case "org":
+      return `share:${deviceId}:org:${action.orgId}`;
+  }
+}
+
+/** Purpose of a step-up for inviting a member to an organization (fleet or workshop). */
+export function stepUpOrgInvitePurpose(orgId: string): string {
+  return `org:${orgId}:invite`;
+}
+
+/** Destructive account actions that need a step-up. */
+export type StepUpAccountAction = "delete" | "export" | "logout_all";
+
+export function stepUpAccountPurpose(action: StepUpAccountAction): string {
+  return `account:${action}`;
+}
+
+/** Purpose of a step-up for unbinding one telematics device from the account. */
+export function stepUpUnbindPurpose(deviceId: string): string {
+  return `device:unbind:${deviceId}`;
 }
 
 export function isStepUpPurpose(purpose: string): boolean {

@@ -182,13 +182,14 @@ export class PgOtpChallengeRepository implements OtpChallengeRepository {
 
 // --- sessions and tokens ------------------------------------------------------------------------------------
 
-const SESSION_SELECT = `SELECT id, user_id, device_name, ${fromTs("created_at")}, ${fromTs("last_used_at")},
-  ${fromTs("expires_at")}, ${fromTs("revoked_at")}, revoke_reason FROM sessions`;
+const SESSION_SELECT = `SELECT id, user_id, device_name, client_kind, ${fromTs("created_at")},
+  ${fromTs("last_used_at")}, ${fromTs("expires_at")}, ${fromTs("revoked_at")}, revoke_reason FROM sessions`;
 
 const sessionRow = z.object({
   id: z.string(),
   user_id: z.string(),
   device_name: z.string().nullable(),
+  client_kind: z.enum(["app", "web"]),
   created_at: msSchema,
   last_used_at: msSchema,
   expires_at: msSchema,
@@ -202,6 +203,7 @@ function toSession(raw: unknown): SessionRecord {
     id: r.id,
     userId: r.user_id,
     deviceName: r.device_name,
+    clientKind: r.client_kind,
     createdAt: r.created_at,
     lastUsedAt: r.last_used_at,
     expiresAt: r.expires_at,
@@ -244,9 +246,19 @@ export class PgSessionRepository implements SessionRepository {
   async createSession(s: SessionRecord): Promise<void> {
     await this.db.query(
       `INSERT INTO sessions (id, user_id, device_name, created_at, last_used_at, expires_at, revoked_at,
-         revoke_reason)
-       VALUES ($1, $2, $3, ${toTs(4)}, ${toTs(5)}, ${toTs(6)}, ${toTs(7)}, $8)`,
-      [s.id, s.userId, s.deviceName, s.createdAt, s.lastUsedAt, s.expiresAt, s.revokedAt, s.revokeReason],
+         revoke_reason, client_kind)
+       VALUES ($1, $2, $3, ${toTs(4)}, ${toTs(5)}, ${toTs(6)}, ${toTs(7)}, $8, $9)`,
+      [
+        s.id,
+        s.userId,
+        s.deviceName,
+        s.createdAt,
+        s.lastUsedAt,
+        s.expiresAt,
+        s.revokedAt,
+        s.revokeReason,
+        s.clientKind,
+      ],
     );
   }
 
@@ -319,6 +331,15 @@ export class PgSessionRepository implements SessionRepository {
       await tx.query("DELETE FROM auth_tokens WHERE user_id = $1", [userId]);
       await tx.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
     });
+  }
+
+  /** Tokens and step-up keys and challenges go with the session (ON DELETE CASCADE). */
+  async purgeEndedBefore(cutoff: number): Promise<string[]> {
+    const { rows } = await this.db.query(
+      `DELETE FROM sessions WHERE revoked_at < ${toTs(1)} OR expires_at < ${toTs(1)} RETURNING id`,
+      [cutoff],
+    );
+    return rows.map((r) => z.object({ id: z.string() }).parse(r).id);
   }
 }
 
@@ -526,6 +547,14 @@ export class PgShareLinkRepository implements ShareLinkRepository {
   async deleteAllForUser(userId: string): Promise<void> {
     if (!isUuid(userId)) return;
     await this.db.query("DELETE FROM share_links WHERE user_id = $1", [userId]);
+  }
+
+  async deleteEndedBefore(cutoff: number): Promise<number> {
+    const result = await this.db.query(
+      `DELETE FROM share_links WHERE expires_at < ${toTs(1)} OR revoked_at < ${toTs(1)}`,
+      [cutoff],
+    );
+    return rowCount(result);
   }
 }
 

@@ -182,8 +182,10 @@ export class DeviceService {
 
   /**
    * Binds a device to one of the caller's vehicles. Every way of failing before the code is known to be
-   * right (unknown device, wrong code, locked device) gives the same `400 invalid_claim`. Limits: per user
-   * per hour, and per device a lock after `claimMaxFailures` wrong codes.
+   * right (unknown device, wrong code, locked) gives the same `400 invalid_claim`. Limits: per user per hour,
+   * and per user and device at most `claimMaxFailures` tries per `claimLockMs` (so `claimMaxFailures` wrong
+   * codes lock that user out of that device). The lock is per user: someone guessing codes for a device
+   * cannot lock its rightful owner out (security review 2026-12).
    */
   async claim(userId: string, input: z.output<typeof claimDeviceSchema>): Promise<DeviceView> {
     const { policy, limiter, clock, devices, logger } = this.deps;
@@ -196,15 +198,25 @@ export class DeviceService {
     await this.requireVehicle(userId, input.vehicleId);
 
     const now = clock.now();
+    // Counted before the code is checked, right or wrong: after `claimMaxFailures` wrong codes even the
+    // right one is refused until the window ends.
+    const tries = await limiter.hit(
+      `device-claim:tries:${userId}:${input.deviceId}`,
+      policy.claimMaxFailures,
+      policy.claimLockMs,
+    );
     const device = await devices.get(input.deviceId);
     const given = this.claimHash(input.deviceId, input.claimCode);
     if (!device) {
       hashesEqual(given, NO_DEVICE_HASH);
       throw invalidClaim();
     }
-    if (device.claimLockedUntil !== null && device.claimLockedUntil > now) throw invalidClaim();
-    if (!hashesEqual(given, device.claimCodeHash)) {
-      await this.recordClaimFailure(device.id, now);
+    const right = hashesEqual(given, device.claimCodeHash);
+    if (!tries.allowed) throw invalidClaim();
+    if (!right) {
+      if (tries.hits === policy.claimMaxFailures) {
+        logger.warn("device claim locked for this user after repeated wrong codes", { deviceId: device.id });
+      }
       throw invalidClaim();
     }
 
@@ -302,20 +314,6 @@ export class DeviceService {
 
   private claimHash(deviceId: string, normalizedCode: string): string {
     return keyedHash(this.deps.keys.deviceClaim, "device-claim", deviceId, normalizedCode);
-  }
-
-  private async recordClaimFailure(deviceId: string, now: number): Promise<void> {
-    const { policy, logger } = this.deps;
-    const lockedUntil = now + policy.claimLockMs;
-    const updated = await this.mutate(deviceId, (d) => {
-      const failures = d.claimFailures + 1;
-      return failures >= policy.claimMaxFailures
-        ? { ...d, claimFailures: 0, claimLockedUntil: lockedUntil }
-        : { ...d, claimFailures: failures };
-    });
-    if (updated.claimLockedUntil === lockedUntil) {
-      logger.warn("device claim locked after repeated wrong codes", { deviceId });
-    }
   }
 
   private async release(

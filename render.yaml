@@ -28,7 +28,10 @@ services:
         value: postgres
       - key: DATABASE_POOL_MAX
         value: "5"
+      # Render's own load balancer is the one proxy in front of the API (docs/deploy/pilot-free-cloud.md §6).
       - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: STEP_UP_REQUIRED
         value: "1"
       - key: AI_PROVIDER
         value: none

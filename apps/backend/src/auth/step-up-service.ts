@@ -42,7 +42,7 @@ export const stepUpPublicKeySchema = z
   }, "not a P-256 point");
 
 export const stepUpChallengeRequestSchema = z.strictObject({
-  purpose: z.string().max(128).refine(isStepUpPurpose, "cmd:<device>:<COMMAND> or smskey:<device>"),
+  purpose: z.string().max(160).refine(isStepUpPurpose, "a step-up purpose (@obda/protocol isStepUpPurpose)"),
 });
 
 const PROOF_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{86})$/;
@@ -77,7 +77,7 @@ function decodeKey(publicKey: string): Uint8Array {
 export class StepUpService {
   constructor(private readonly deps: StepUpServiceDeps) {}
 
-  /** STEP_UP_REQUIRED=1: high-risk remote commands must carry a proof. */
+  /** STEP_UP_REQUIRED=1 (default): high-risk remote commands must carry a proof. */
   get requiredForCommands(): boolean {
     return this.deps.policy.required;
   }
@@ -149,5 +149,10 @@ export class StepUpService {
   /** Retention job: expired challenges. */
   async purgeExpired(): Promise<number> {
     return this.deps.store.deleteExpiredChallenges(this.deps.clock.now());
+  }
+
+  /** Retention job: the keys of sessions the session store has just deleted. */
+  async forgetSessions(sessionIds: readonly string[]): Promise<void> {
+    if (sessionIds.length > 0) await this.deps.store.deleteForSessions(sessionIds);
   }
 }
