@@ -25,9 +25,11 @@ const CHALLENGE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /**
- * `cmd:<device id>:<COMMAND>`, `smskey:<device id>` or `share:<device id>`; never contains the `|` separator.
+ * `cmd:<device id>:<COMMAND>`, `smskey:<device id>`, `smskey-revoke:<device id>` or `share:<device id>`;
+ * never contains the `|` separator.
  */
-const PURPOSE_RE = /^(cmd:[A-Za-z0-9_-]{1,64}:[A-Z_]{1,32}|(smskey|share):[A-Za-z0-9_-]{1,64})$/;
+const PURPOSE_RE =
+  /^(cmd:[A-Za-z0-9_-]{1,64}:[A-Z_]{1,32}|(smskey|smskey-revoke|share):[A-Za-z0-9_-]{1,64})$/;
 
 export interface StepUpFields {
   challengeId: string;
@@ -44,6 +46,14 @@ export function stepUpCommandPurpose(deviceId: string, command: string): string 
 /** Purpose of a step-up for fetching the SMS key (K_user) of one device. */
 export function stepUpSmsKeyPurpose(deviceId: string): string {
   return `smskey:${deviceId}`;
+}
+
+/**
+ * Purpose of a step-up for "this phone was lost": revoking the caller's SMS key (K_user, kid) on one device
+ * (command-protocol §2 `gen`). A different purpose from the fetch, so a proof made for one is never the other.
+ */
+export function stepUpSmsKeyRevokePurpose(deviceId: string): string {
+  return `smskey-revoke:${deviceId}`;
 }
 
 /**

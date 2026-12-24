@@ -44,6 +44,29 @@ function limiterContract(name: string, make: (clock: ManualClock) => RateLimiter
       expect((await l.hit(key("none"), 0, MINUTE)).allowed).toBe(false);
     });
 
+    it("gives back an allowed hit of the current window only", async () => {
+      const clock = new ManualClock(T0);
+      const l = make(clock);
+      const k = key("cmd:dev:guests");
+      expect((await l.hit(k, 2, MINUTE)).allowed).toBe(true);
+      expect((await l.hit(k, 2, MINUTE)).allowed).toBe(true);
+      await l.refund(k);
+      expect((await l.hit(k, 2, MINUTE)).allowed).toBe(true);
+      expect((await l.hit(k, 2, MINUTE)).allowed).toBe(false);
+      // The last hit of a window can be given back too.
+      const single = key("single");
+      expect((await l.hit(single, 1, MINUTE)).allowed).toBe(true);
+      await l.refund(single);
+      expect((await l.hit(single, 1, MINUTE)).allowed).toBe(true);
+      // Nothing to give back: no window, or one that has ended.
+      await l.refund(key("never"));
+      clock.advance(MINUTE);
+      await l.refund(k);
+      expect((await l.hit(k, 2, MINUTE)).allowed).toBe(true);
+      expect((await l.hit(k, 2, MINUTE)).allowed).toBe(true);
+      expect((await l.hit(k, 2, MINUTE)).allowed).toBe(false);
+    });
+
     it("drops ended windows", async () => {
       const clock = new ManualClock(T0);
       const l = make(clock);

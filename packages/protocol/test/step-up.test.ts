@@ -12,6 +12,7 @@ import {
   stepUpSecretKeyFromSeed,
   stepUpSharePurpose,
   stepUpSmsKeyPurpose,
+  stepUpSmsKeyRevokePurpose,
   verifyStepUp,
   type StepUpFields,
 } from "../src/index.js";
@@ -87,8 +88,13 @@ describe("step-up signatures", () => {
     expect(() => stepUpMessage({ ...fields, challengeId: "x" })).toThrow(RangeError);
   });
 
-  it("knows the three purposes", () => {
+  it("knows the four purposes", () => {
     expect(isStepUpPurpose(stepUpSmsKeyPurpose("OBDA0000000001"))).toBe(true);
+    expect(stepUpSmsKeyRevokePurpose("OBDA0000000001")).toBe("smskey-revoke:OBDA0000000001");
+    expect(isStepUpPurpose(stepUpSmsKeyRevokePurpose("OBDA0000000001"))).toBe(true);
+    expect(stepUpSmsKeyRevokePurpose("D")).not.toBe(stepUpSmsKeyPurpose("D"));
+    expect(isStepUpPurpose("smskey-revoke:OBDA|1")).toBe(false);
+    expect(isStepUpPurpose("smskey-other:OBDA0000000001")).toBe(false);
     expect(stepUpSharePurpose("OBDA0000000001")).toBe("share:OBDA0000000001");
     expect(isStepUpPurpose(stepUpSharePurpose("OBDA0000000001"))).toBe(true);
     expect(isStepUpPurpose("share:OBDA|1")).toBe(false);

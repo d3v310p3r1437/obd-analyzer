@@ -69,12 +69,23 @@ static void test_key_derivation_vectors(void)
         uint8_t expected[32];
         vec_cstr(&g_v, c, "user_id", user_id, sizeof user_id);
         vec_hex(&g_v, c, "K_user_hex", expected, sizeof expected);
-        TEST_ASSERT_EQUAL_INT(OBDA_OK,
-                              obda_sms_derive_user_key(g_k_dev, user_id, (uint32_t)vec_int(&g_v, c, "epoch"), out));
+        uint32_t epoch = (uint32_t)vec_int(&g_v, c, "epoch");
+        bool has_gen = obda_json_get(&g_v.doc, c, "gen") != OBDA_JSON_NONE;
+        uint32_t gen = has_gen ? (uint32_t)vec_int(&g_v, c, "gen") : 0u;
+        TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sms_derive_user_key_gen(g_k_dev, user_id, epoch, gen, out));
         TEST_ASSERT_EQUAL_MEMORY(expected, out, 32u);
+        if (!has_gen || gen == 0u) {
+            /* gen 0 is the original derivation (command-protocol.md section 2). */
+            TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sms_derive_user_key(g_k_dev, user_id, epoch, out));
+            TEST_ASSERT_EQUAL_MEMORY(expected, out, 32u);
+        }
         seen++;
     }
-    TEST_ASSERT_EQUAL_UINT(3u, seen);
+    TEST_ASSERT_EQUAL_UINT(6u, seen);
+    uint8_t gen1[32];
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sms_derive_user_key_gen(g_k_dev, g_user_id, g_epoch, 1u, gen1));
+    TEST_ASSERT_TRUE(memcmp(gen1, g_k_user, 32u) != 0); /* a lost phone's key no longer works */
+    TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_sms_derive_user_key_gen(g_k_dev, "u|1", 1u, 1u, out));
     /* user_id must not be able to inject the '|' separator. */
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_sms_derive_user_key(g_k_dev, "u|1", 1u, out));
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_sms_derive_user_key(g_k_dev, "", 1u, out));
@@ -136,7 +147,7 @@ static void test_negative_vectors(void)
         TEST_ASSERT_EQUAL_MESSAGE(r == OBDA_SMS_OK || r == OBDA_SMS_EXPIRED, req.commit_ctr, message);
         seen++;
     }
-    TEST_ASSERT_EQUAL_UINT(37u, seen);
+    TEST_ASSERT_EQUAL_UINT(38u, seen);
     vec_free(&g_v);
 }
 

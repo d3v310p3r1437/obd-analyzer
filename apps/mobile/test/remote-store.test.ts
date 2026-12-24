@@ -221,15 +221,17 @@ describe("remote store: SMS fallback", () => {
   });
 
   it("asks for a step-up before every SMS, even a low-risk one, then opens the composer", async () => {
-    const { store, stepUp, sms, counters } = setup({ phone: "+97699112233" });
+    const { store, stepUp, sms, counters, clock } = setup({ phone: "+97699112233" });
     await store.getState().open(DEVICE_ID);
     await store.getState().sendSms("STATUS", PROMPT);
     expect(stepUp.prompts).toBe(1);
     expect(sms.sent).toHaveLength(1);
     expect(sms.sent[0]?.to).toBe("+97699112233");
-    expect(sms.sent[0]?.text).toMatch(/^1\.STA\.7f3a1\.1\.\d+\.[A-Za-z0-9_-]{22}$/);
-    expect(store.getState().sms.pending).toEqual({ command: "STATUS", ctr: 1, composed: "sent" });
-    expect(counters.values.get(`${DEVICE_ID}.${smsVectors.kid}`)).toBe(1);
+    // The counter is at least the phone's unix seconds (command-protocol §9.2).
+    const ctr = Math.floor(clock.now() / 1000);
+    expect(sms.sent[0]?.text).toMatch(new RegExp(`^1\\.STA\\.7f3a1\\.${ctr}\\.\\d+\\.[A-Za-z0-9_-]{22}$`));
+    expect(store.getState().sms.pending).toEqual({ command: "STATUS", ctr, composed: "sent" });
+    expect(counters.values.get(`${DEVICE_ID}.${smsVectors.kid}`)).toBe(ctr);
   });
 
   it("builds no SMS and spends no counter when the step-up fails", async () => {

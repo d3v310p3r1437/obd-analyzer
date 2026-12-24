@@ -104,6 +104,11 @@ export interface CommandStore {
    * deleted (also not on unbind): the device rejects any counter it has seen.
    */
   nextCounter(deviceId: string, floor: number): Promise<number>;
+  /**
+   * The highest server counter issued for the device so far (0 = none). The kid table carries it as
+   * `mqtt_ctr_floor` (command-protocol §9.2) so a device that lost its counter never takes an old command.
+   */
+  lastCounter(deviceId: string): Promise<number>;
   /** Removes location keys from the results of the binding (consent withdrawn). */
   clearLocation(deviceId: string, bindingId: string): Promise<void>;
   deleteBinding(deviceId: string, bindingId: string): Promise<void>;

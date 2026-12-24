@@ -46,9 +46,14 @@ def b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def derive_user_key(k_dev: bytes, user_id: str, epoch: int) -> bytes:
+def user_key_info(user_id: str, epoch: int, gen: int = 0) -> str:
+    # gen 0 keeps the original 3-field info; gen >= 1 appends "|gen" (never equal: user_id has no '|').
+    return f"sms|{user_id}|{epoch}" if gen == 0 else f"sms|{user_id}|{epoch}|{gen}"
+
+
+def derive_user_key(k_dev: bytes, user_id: str, epoch: int, gen: int = 0) -> bytes:
     return HKDF(
-        algorithm=hashes.SHA256(), length=32, salt=b"OBDA-v1", info=f"sms|{user_id}|{epoch}".encode()
+        algorithm=hashes.SHA256(), length=32, salt=b"OBDA-v1", info=user_key_info(user_id, epoch, gen).encode()
     ).derive(k_dev)
 
 
@@ -138,7 +143,16 @@ def build_sms() -> dict:
         {"user_id": USER_ID, "epoch": 1, "K_user_hex": k_user.hex()},
         {"user_id": USER_ID, "epoch": 2, "K_user_hex": derive_user_key(K_DEV, USER_ID, 2).hex()},
         {"user_id": "u_0001", "epoch": 1, "K_user_hex": derive_user_key(K_DEV, "u_0001", 1).hex()},
+        # Key generation (command-protocol section 2, lost phone): gen 0 is the original derivation.
+        {"user_id": USER_ID, "epoch": 1, "gen": 0, "info": user_key_info(USER_ID, 1, 0),
+         "K_user_hex": derive_user_key(K_DEV, USER_ID, 1, 0).hex()},
+        {"user_id": USER_ID, "epoch": 1, "gen": 1, "info": user_key_info(USER_ID, 1, 1),
+         "K_user_hex": derive_user_key(K_DEV, USER_ID, 1, 1).hex()},
+        {"user_id": USER_ID, "epoch": 2, "gen": 4294967295, "info": user_key_info(USER_ID, 2, 4294967295),
+         "K_user_hex": derive_user_key(K_DEV, USER_ID, 2, 4294967295).hex()},
     ]
+    assert key_derivation[3]["K_user_hex"] == k_user.hex()
+    assert len({v["K_user_hex"] for v in key_derivation}) == len(key_derivation) - 1
 
     replies = [
         {"cmd": "LCK", "ctr": 142, "status": "OK", "data": "-"},
@@ -169,6 +183,8 @@ def build_sms() -> dict:
         neg("bad MAC (tampered counter, original tag)", base.replace(".142.", ".999.", 1), "BAD_MAC"),
         neg("wrong device_id in MAC", sms(k_user, "LCK", KID, 142, 1727600000, OTHER_DEVICE_ID), "BAD_MAC"),
         neg("key from old/new epoch", sms(k_epoch2, "LCK", KID, 142, 1727600000), "BAD_MAC"),
+        neg("key of another generation (lost phone, gen 1)",
+            sms(derive_user_key(K_DEV, USER_ID, EPOCH, 1), "LCK", KID, 142, 1727600000), "BAD_MAC"),
         neg("replay: ctr equal to last_ctr", base, "REPLAY", last_ctr=142),
         neg("replay: ctr lower than last_ctr", base, "REPLAY", last_ctr=500),
         neg("unknown kid", sms(k_user, "LCK", "zzzz9", 142, 1727600000), "UNKNOWN_KID"),
@@ -366,10 +382,24 @@ def build_mqtt() -> dict:
 # =============================================================================================
 
 
-def kid_entry(kid: str, user_id: str, epoch: int, role: str, revoked: bool, sms_to: str | None = None) -> dict:
+def kid_entry(
+    kid: str,
+    user_id: str,
+    epoch: int,
+    role: str,
+    revoked: bool,
+    sms_to: str | None = None,
+    gen: int = 0,
+    ctr_floor: int = 0,
+) -> dict:
     e = {"epoch": epoch, "kid": kid, "revoked": revoked, "role": role, "user_id": user_id}
     if sms_to is not None:
         e["sms_to"] = sms_to
+    # Absent when 0 (one encoding only): command-protocol section 9.2.
+    if gen != 0:
+        e["gen"] = gen
+    if ctr_floor != 0:
+        e["ctr_floor"] = ctr_floor
     return e
 
 
@@ -385,8 +415,10 @@ def build_kid_table() -> dict:
     owner_a_revoked = kid_entry(KID, USER_ID, EPOCH, "owner", True)
     owner_b = kid_entry("9c2b7", "u_9c2b", 2, "owner", False)
 
-    def table(ver: int, kids: list, issued: int = 1765000000, ttl: int = 300, device_id: str = DEVICE_ID) -> dict:
-        return {
+    def table(
+        ver: int, kids: list, issued: int = 1765000000, ttl: int = 300, device_id: str = DEVICE_ID, mqtt_ctr_floor: int = 0
+    ) -> dict:
+        t = {
             "device_id": device_id,
             "expires_at": issued + ttl,
             "issued_at": issued,
@@ -395,6 +427,9 @@ def build_kid_table() -> dict:
             "type": "kid_table",
             "v": 1,
         }
+        if mqtt_ctr_floor != 0:
+            t["mqtt_ctr_floor"] = mqtt_ctr_floor
+        return t
 
     named = [
         ("claim: first owner", table(1765000000, [owner_a])),
@@ -419,6 +454,29 @@ def build_kid_table() -> dict:
                 1765000500,
                 [kid_entry(f"k{i}", f"u_{i}", 1, "owner" if i == 0 else "viewer", i != 0) for i in range(8)],
                 issued=1765000500,
+            ),
+        ),
+        (
+            # Lost phone: the owner's gen went 0 -> 1, so a new kid; the old kid stays listed as revoked.
+            "lost phone: new generation, old kid revoked, counter floors",
+            table(
+                1765000600,
+                [
+                    kid_entry("m4q0p", USER_ID, EPOCH, "owner", False, gen=1, ctr_floor=1765000590),
+                    owner_a_revoked,
+                ],
+                issued=1765000600,
+                mqtt_ctr_floor=1765000555,
+            ),
+        ),
+        (
+            "counter floors and generation at the u32 limit",
+            table(
+                1765000700,
+                [kid_entry("z9", "u_max", 4294967295, "owner", False, "+97699112233", 4294967295, 4294967295)]
+                + [kid_entry(f"r{i}", f"u_{i}", 1, "viewer", True, gen=i + 1) for i in range(7)],
+                issued=1765000700,
+                mqtt_ctr_floor=4294967295,
             ),
         ),
     ]
@@ -471,6 +529,8 @@ def build_kid_table() -> dict:
         neg("valid baseline (control)", good, "OK"),
         neg("tampered: kid revoked flag flipped, original signature", {"payload": entry_changes(revoked=True), "sig": good["sig"]}, "BAD_SIGNATURE"),
         neg("tampered: role raised, original signature", {"payload": entry_changes(role="owner", epoch=9), "sig": good["sig"]}, "BAD_SIGNATURE"),
+        neg("tampered: generation added, original signature", {"payload": entry_changes(gen=1), "sig": good["sig"]}, "BAD_SIGNATURE"),
+        neg("tampered: counter floor lowered, original signature", {"payload": with_changes(mqtt_ctr_floor=1), "sig": good["sig"]}, "BAD_SIGNATURE"),
         neg("signed by another key", envelope(base, OTHER_SK), "BAD_SIGNATURE"),
         neg("high-S signature (malleated, otherwise valid)", {"payload": base, "sig": b64url(high_s)}, "BAD_SIGNATURE"),
         neg("wrong device_id (validly signed)", envelope(with_changes(device_id=OTHER_DEVICE_ID)), "WRONG_DEVICE"),
@@ -493,6 +553,14 @@ def build_kid_table() -> dict:
         neg("user_id with separator (validly signed)", envelope(entry_changes(user_id="u|7f3a")), "SCHEMA"),
         neg("sms_to not E.164 (validly signed)", envelope(entry_changes(sms_to="99112233")), "SCHEMA"),
         neg("revoked not a boolean (validly signed)", envelope(entry_changes(revoked=1)), "SCHEMA"),
+        neg("gen 0 written out (validly signed)", envelope(entry_changes(gen=0)), "SCHEMA"),
+        neg("gen negative (validly signed)", envelope(entry_changes(gen=-1)), "SCHEMA"),
+        neg("gen above u32 (validly signed)", envelope(entry_changes(gen=4294967296)), "SCHEMA"),
+        neg("gen not a number (validly signed)", envelope(entry_changes(gen="1")), "SCHEMA"),
+        neg("ctr_floor 0 written out (validly signed)", envelope(entry_changes(ctr_floor=0)), "SCHEMA"),
+        neg("ctr_floor above u32 (validly signed)", envelope(entry_changes(ctr_floor=4294967296)), "SCHEMA"),
+        neg("mqtt_ctr_floor 0 written out (validly signed)", envelope(with_changes(mqtt_ctr_floor=0)), "SCHEMA"),
+        neg("mqtt_ctr_floor not a number (validly signed)", envelope(with_changes(mqtt_ctr_floor=True)), "SCHEMA"),
         neg("expires_at before issued_at (validly signed)", envelope(with_changes(expires_at=1764999999)), "SCHEMA"),
         neg("payload extra field (validly signed)", envelope(with_changes(cmd="LOCK")), "SCHEMA"),
         neg("missing kids (validly signed)", envelope({k: v for k, v in base.items() if k != "kids"}), "SCHEMA"),

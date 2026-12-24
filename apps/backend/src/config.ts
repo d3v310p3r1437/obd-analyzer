@@ -685,6 +685,13 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
   if (e.KID_SYNC === "on" && e.COMMAND_SIGNER === "none") {
     problems.push("KID_SYNC: on needs a signing key (COMMAND_SIGNER); the tables are signed like commands");
   }
+  if (production && e.SMS_KEY_VAULT !== "none" && e.KID_SYNC !== "on") {
+    // Without the kid table sync a delivered SMS key can never be revoked on the car (lost phone, SECURITY.md §4).
+    problems.push(
+      "SMS_KEY_VAULT: delivering SMS keys in production needs KID_SYNC=on, the only way a lost phone's key " +
+        "is revoked on the device (SECURITY.md §4)",
+    );
+  }
 
   // --- PostgreSQL / TimescaleDB (DATA_STORE, DEVICE_STORE) ---
   const databaseUrl = e.DATABASE_URL?.trim() ? e.DATABASE_URL.trim() : null;

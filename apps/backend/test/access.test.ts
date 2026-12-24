@@ -295,6 +295,46 @@ describe("sharing a car (family model)", () => {
     ).toBe("400 engine_sharing_disabled");
   });
 
+  it("a shared user cannot use up the owner's limits, and a refused request uses up nobody's", async () => {
+    const s = await setup();
+    const driver = await s.other();
+    await share(s, driver, { role: "driver" });
+    const second = await s.other();
+    await share(s, second, { role: "driver" });
+    // 6 commands per device per minute: one driver alone gets 4 of them (its own bucket) ...
+    for (let i = 0; i < 4; i++) {
+      expect((await command(s, driver, i % 2 ? "STATUS" : "LOCATE")).status).toBe("sent");
+      s.app.clock.advance(1_100);
+    }
+    expect(await errorCode(command(s, driver, "STATUS"))).toBe("429 rate_limited");
+    // ... all shared users together 5 ...
+    expect((await command(s, second, "STATUS")).status).toBe("sent");
+    s.app.clock.advance(1_100);
+    expect(await errorCode(command(s, second, "LOCATE"))).toBe("429 rate_limited");
+    // ... and the owner always keeps a slot, though the refused requests above came in between.
+    expect((await command(s, s.owner, "STATUS")).status).toBe("sent");
+    s.app.clock.advance(1_100);
+    expect(await errorCode(command(s, s.owner, "LOCATE"))).toBe("429 rate_limited");
+    s.app.clock.advance(60_000);
+    expect((await command(s, driver, "LOCK")).status).toBe("sent");
+  });
+
+  it("a refused request gives back the slots it took from the earlier limits", async () => {
+    const s = await setup();
+    const driver = await s.other();
+    await share(s, driver, { role: "driver" });
+    // LOCK refused by the 2 s body gap (device bucket) after the driver's own buckets were hit.
+    expect((await command(s, s.owner, "LOCK")).status).toBe("sent");
+    for (let i = 0; i < 5; i++) expect(await errorCode(command(s, driver, "LOCK"))).toBe("429 rate_limited");
+    s.app.clock.advance(2_000);
+    // The five refusals cost the driver nothing: its 3 body commands per minute are all still there.
+    for (let i = 0; i < 3; i++) {
+      expect((await command(s, driver, i % 2 ? "MIRROR_FOLD" : "LOCK")).status).toBe("sent");
+      s.app.clock.advance(2_000);
+    }
+    expect(await errorCode(command(s, driver, "LOCK"))).toBe("429 rate_limited");
+  });
+
   it("a viewer may ask for status and location only", async () => {
     const s = await setup();
     const ee = await s.other();
@@ -401,6 +441,13 @@ describe("sharing a car (family model)", () => {
     expect(kids).toHaveLength(7);
     expect(kids.every((k) => !k.revoked)).toBe(true);
     expect(kids.filter((k) => k.role === "owner")).toHaveLength(4);
+    // Still with the owner's widest key generation and SMS floor and the widest MQTT floor (§9.2).
+    const device = await s.app.repos.devices.get(DEVICE);
+    const shares = await s.app.services.access.activeShareKeys(device!);
+    const widest = s.app.services.kidSync!.desiredEntries(device!, [], shares, [
+      { deviceId: DEVICE, subject: s.owner.userId, gen: 0xffff_ffff, ctrFloor: 0xffff_ffff, updatedAt: 0 },
+    ]);
+    expect(widest).toHaveLength(7);
     // Revoking one keeps its row as revoked: the table still fits.
     const first = (await s.app.api.listDeviceAccess(s.owner, DEVICE)).grants.at(-1);
     await s.app.api.endAccessGrant(s.owner, DEVICE, first?.grantId ?? "");

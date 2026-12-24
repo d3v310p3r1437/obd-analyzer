@@ -25,6 +25,8 @@ import { SmsKeyService } from "./smskeys/sms-key-service.js";
 import { type AppConfig, isLoopbackHost } from "./config.js";
 import type { CommandSigner } from "./ports/commands.js";
 import type { KidSyncAuditStore, KidSyncStore } from "./ports/kid-sync.js";
+import type { SmsKeyStateStore } from "./ports/sms-key-state.js";
+import { MemorySmsKeyStateStore } from "./adapters/memory-sms-key-state.js";
 import type { AlertNotifier, CertificateIssuer } from "./ports/devices.js";
 import type { MqttTransport } from "./ports/mqtt.js";
 import type { RateLimiter, Repositories } from "./ports/repositories.js";
@@ -121,10 +123,31 @@ export interface CreateServicesOptions {
    */
   kidSyncStores?: { store: KidSyncStore; audit: KidSyncAuditStore };
   /**
+   * SMS key generations and grant floors (lost phone, command-protocol §2). Default: in memory, refused in
+   * production while SMS keys are delivered. main.ts passes the PostgreSQL one with DEVICE_STORE=postgres.
+   */
+  smsKeyStateStore?: SmsKeyStateStore;
+  /**
    * Database for the rate limiter shared by all instances (DATA_STORE=postgres: main.ts passes its pool).
    * Default: the limiter of `repositories`, kept in this process's memory.
    */
   rateLimitDb?: SqlClient;
+}
+
+/**
+ * The SMS key state store: the given one, else in memory. Production refuses the in-memory one while SMS keys
+ * are delivered: a forgotten generation would bring a lost phone's key back to life after a restart.
+ */
+export function smsKeyStateStoreFor(
+  config: Pick<AppConfig, "env">,
+  deriver: Pick<SmsKeyDeriver, "enabled">,
+  given: SmsKeyStateStore | undefined,
+): SmsKeyStateStore {
+  if (given !== undefined) return given;
+  if (config.env === "production" && deriver.enabled) {
+    throw new Error("SMS keys in production need a persistent SMS key state store (DEVICE_STORE=postgres)");
+  }
+  return new MemorySmsKeyStateStore();
 }
 
 function createLlm(config: AppConfig): LlmClient | undefined {
@@ -209,6 +232,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
   if (config.env === "production" && !smsKeyDeriver.productionReady) {
     throw new Error(`SMS key vault "${smsKeyDeriver.name}" is not production-ready; refusing to start`);
   }
+  const smsKeyState = smsKeyStateStoreFor(config, smsKeyDeriver, options.smsKeyStateStore);
   const access = new AccessService({
     store: repos.access,
     audit: repos.accessAudit,
@@ -235,7 +259,16 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     slots: access,
   });
   access.attachOrgs(orgs);
-  const kidSync = createKidSync(config, options, { repos, signer, mqtt, keys, clock, logger, access });
+  const kidSync = createKidSync(config, options, {
+    repos,
+    signer,
+    mqtt,
+    keys,
+    clock,
+    logger,
+    access,
+    smsKeyState,
+  });
   if (kidSync !== null) {
     access.attachKidSync(kidSync);
     orgs.attachKidSync(kidSync);
@@ -295,6 +328,8 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       clock,
       logger,
       policy: config.smsKeys,
+      state: smsKeyState,
+      ...(kidSync === null ? {} : { kidSync }),
     }),
     vehicles,
     reports: new ReportService({
@@ -344,6 +379,7 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
       logger,
       policy: config.commands,
       access,
+      smsKeys: smsKeyState,
       ...(kidSync === null ? {} : { kidSync }),
     }),
     mqtt,
@@ -371,6 +407,7 @@ function createKidSync(
     clock: Clock;
     logger: Logger;
     access: AccessService;
+    smsKeyState: SmsKeyStateStore;
   },
 ): KidSyncService | null {
   const policy = config.commands.kidSync;
@@ -398,5 +435,7 @@ function createKidSync(
     logger: deps.logger,
     policy,
     shares: deps.access,
+    smsKeys: deps.smsKeyState,
+    counters: deps.repos.commands,
   });
 }

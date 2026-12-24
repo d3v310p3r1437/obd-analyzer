@@ -22,6 +22,7 @@ import { ACCESS_SQL } from "../src/adapters/postgres/access.js";
 import { ORGS_SQL } from "../src/adapters/postgres/orgs.js";
 import { RATE_LIMITS_SQL } from "../src/adapters/postgres/rate-limit.js";
 import { KID_SYNC_SQL } from "../src/adapters/postgres/kid-sync.js";
+import { SMS_KEY_STATE_SQL } from "../src/adapters/postgres/sms-key-state.js";
 import { initialAlertState } from "../src/alerts/rules.js";
 import { normalizeClaimCode } from "../src/devices/claim-code.js";
 import type {
@@ -251,6 +252,7 @@ describe("SQL migrations", () => {
       ORGS_SQL,
       RATE_LIMITS_SQL,
       KID_SYNC_SQL,
+      SMS_KEY_STATE_SQL,
     ]);
   });
 
@@ -285,6 +287,7 @@ describe("SQL migrations", () => {
         "007_organizations",
         "008_rate_limits",
         "009_kid_sync",
+        "010_sms_key_state",
       ],
       alreadyApplied: [first.id],
       withoutExtension: [],

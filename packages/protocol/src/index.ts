@@ -10,7 +10,7 @@ export {
   type CommandCode,
   type SmsCode,
 } from "./commands.js";
-export { deriveUserKey } from "./keys.js";
+export { deriveUserKey, userKeyInfo } from "./keys.js";
 export {
   HIGH_RISK_SMS_CODES,
   SMS_MAX_LENGTH,
@@ -57,6 +57,7 @@ export {
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
   stepUpSmsKeyPurpose,
+  stepUpSmsKeyRevokePurpose,
   verifyStepUp,
   type StepUpFields,
 } from "./step-up.js";

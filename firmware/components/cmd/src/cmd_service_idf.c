@@ -644,9 +644,10 @@ void obda_cmd_service_on_sms(const obda_modem_sms_t *sms)
     if (sms == NULL || s_lock == NULL) {
         return;
     }
-    /* sms->sender is spoofable: never logged, never used (replies go to the kid's number). */
+    /* sms->sender is spoofable: never logged and never answered (replies go to the kid's number); it is only
+     * the key of the bad-MAC lockout, kept as a keyed tag (obda_pipe_handle_sms_from). */
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    (void)obda_pipe_handle_sms(&s_pipe, sms->text, sms->text_len, sms->truncated, NULL);
+    (void)obda_pipe_handle_sms_from(&s_pipe, sms->sender, sms->text, sms->text_len, sms->truncated, NULL);
     xSemaphoreGive(s_lock);
 }
 

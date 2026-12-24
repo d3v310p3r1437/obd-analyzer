@@ -5,8 +5,10 @@ import type { StepUpService } from "../auth/step-up-service.js";
 import { userKid } from "../commands/schema.js";
 import type { SmsKeyPolicy } from "../config.js";
 import { deviceIdSchema } from "../devices/claim-code.js";
+import type { KidSyncHooks } from "../commands/kid-sync-service.js";
 import type { DeviceRecord, DeviceRepository } from "../ports/devices.js";
 import type { RateLimiter } from "../ports/repositories.js";
+import type { SmsKeyStateStore } from "../ports/sms-key-state.js";
 import type { SmsKeyDeriver } from "../ports/sms-keys.js";
 import type { Clock } from "../shared/clock.js";
 import type { ServerKeys } from "../shared/crypto.js";
@@ -23,6 +25,11 @@ import type { Logger } from "../shared/logger.js";
  * the same one the command service signs MQTT commands with, so one kid-table entry on the device serves
  * both channels. A new owner (or the same one after unbind) gets a new epoch, hence a new kid and key; the
  * app notices the kid change through `status` and drops its old key.
+ *
+ * Lost phone (command-protocol §2 `gen`, SECURITY.md §4): `revoke` bumps the caller's key generation on the
+ * device, which gives a new kid and K_user; the kid table sync then lists the old kid as revoked, so the
+ * lost phone's key stops working on the car. Each grant records its counter floor, which the kid table
+ * carries to the device (`ctr_floor`).
  */
 
 export interface SmsKeyStatusView {
@@ -31,12 +38,15 @@ export interface SmsKeyStatusView {
   /** The caller's current kid on this device: compare with the stored one, re-fetch when it differs. */
   kid: string;
   epoch: number;
+  /** Key generation (0 until a phone was reported lost). */
+  gen: number;
 }
 
 export interface SmsKeyGrantView {
   deviceId: string;
   kid: string;
   epoch: number;
+  gen: number;
   /** K_user, 32 bytes in base64url (43 characters). Keep only in the phone's secure storage. */
   key: string;
   /**
@@ -45,6 +55,17 @@ export interface SmsKeyGrantView {
    */
   ctrFloor: number;
   issuedAt: number;
+}
+
+/** "This phone was lost": the kid that no longer works and the caller's new one. */
+export interface SmsKeyRevokeView {
+  deviceId: string;
+  /** The kid the lost phone held: revoked on the device with the next kid table. */
+  revokedKid: string;
+  /** The caller's new kid; fetch a new key (POST …/sms-key) on the phone that is still in hand. */
+  kid: string;
+  epoch: number;
+  gen: number;
 }
 
 export interface SmsKeyServiceDeps {
@@ -56,6 +77,10 @@ export interface SmsKeyServiceDeps {
   clock: Clock;
   logger: Logger;
   policy: SmsKeyPolicy;
+  /** Key generation and grant floors per (device, user). */
+  state: SmsKeyStateStore;
+  /** Kid table sync (KID_SYNC=on): without it nothing can revoke a key on the device, so `revoke` is 503. */
+  kidSync?: Pick<KidSyncHooks, "deviceChanged">;
 }
 
 const HOUR = 3_600_000;
@@ -65,10 +90,12 @@ export class SmsKeyService {
 
   async status(userId: string, deviceId: string): Promise<SmsKeyStatusView> {
     const device = await this.owned(userId, deviceId);
+    const gen = (await this.deps.state.get(device.id, userId))?.gen ?? 0;
     return {
       enabled: this.deps.deriver.enabled,
-      kid: userKid(this.deps.keys, device.id, userId, device.keyEpoch),
+      kid: userKid(this.deps.keys, device.id, userId, device.keyEpoch, gen),
       epoch: device.keyEpoch,
+      gen,
     };
   }
 
@@ -82,22 +109,65 @@ export class SmsKeyService {
     const rate = await limiter.hit(`smskey:${auth.userId}:${device.id}`, policy.maxIssuesPerHour, HOUR);
     if (!rate.allowed) throw tooManyRequests(rate.retryAfterMs / 1000);
 
-    const key = await deriver.deriveUserKey(device.id, auth.userId, device.keyEpoch);
-    if (key === null || key.length !== 32) throw new ApiError(503, "sms_key_unavailable");
     const now = clock.now();
-    const kid = userKid(keys, device.id, auth.userId, device.keyEpoch);
+    const ctrFloor = Math.floor(now / 1000);
+    const gen = (await this.deps.state.get(device.id, auth.userId))?.gen ?? 0;
+    // The floor is recorded before the key leaves: the kid table never carries a lower one than a phone got.
+    // A generation bumped meanwhile (the phone was just reported lost) refuses the grant.
+    if (!(await this.deps.state.noteGrant(device.id, auth.userId, gen, ctrFloor, now))) {
+      throw conflict("sms_key_revoked");
+    }
+    const key = await deriver.deriveUserKey(device.id, auth.userId, device.keyEpoch, gen);
+    if (key === null || key.length !== 32) throw new ApiError(503, "sms_key_unavailable");
+    const kid = userKid(keys, device.id, auth.userId, device.keyEpoch, gen);
     const grant: SmsKeyGrantView = {
       deviceId: device.id,
       kid,
       epoch: device.keyEpoch,
+      gen,
       key: base64urlEncode(key),
-      ctrFloor: Math.floor(now / 1000),
+      ctrFloor,
       issuedAt: now,
     };
     key.fill(0);
     // Who and which kid only: never the key, the device's phone number or the proof.
-    logger.info("sms key issued", { userId: auth.userId, kid, epoch: device.keyEpoch });
+    logger.info("sms key issued", { userId: auth.userId, kid, epoch: device.keyEpoch, gen });
+    await this.deps.kidSync?.deviceChanged(device.id, "sms_key_issued");
     return grant;
+  }
+
+  /**
+   * "This phone was lost" (owner, own key; step-up is the HTTP layer's, as for sharing). Order: ownership (404)
+   * → kid sync (503) → rate limit (429) → generation + 1 → kid table (the old kid revoked on the device).
+   * Allowed for an inactive device too: revoking never needs the car to be usable.
+   */
+  async revoke(auth: AuthContext, deviceId: string): Promise<SmsKeyRevokeView> {
+    const { limiter, keys, clock, logger, policy, state, kidSync } = this.deps;
+    const device = await this.owned(auth.userId, deviceId);
+    if (kidSync === undefined) throw new ApiError(503, "kid_sync_not_configured");
+    const rate = await limiter.hit(
+      `smskey-revoke:${auth.userId}:${device.id}`,
+      policy.maxIssuesPerHour,
+      HOUR,
+    );
+    if (!rate.allowed) throw tooManyRequests(rate.retryAfterMs / 1000);
+
+    const next = await state.bumpGen(device.id, auth.userId, clock.now());
+    const view: SmsKeyRevokeView = {
+      deviceId: device.id,
+      revokedKid: userKid(keys, device.id, auth.userId, device.keyEpoch, next.gen - 1),
+      kid: userKid(keys, device.id, auth.userId, device.keyEpoch, next.gen),
+      epoch: device.keyEpoch,
+      gen: next.gen,
+    };
+    logger.info("sms key revoked", {
+      userId: auth.userId,
+      revokedKid: view.revokedKid,
+      kid: view.kid,
+      gen: next.gen,
+    });
+    await kidSync.deviceChanged(device.id, "sms_key_lost");
+    return view;
   }
 
   private async owned(userId: string, rawId: string): Promise<DeviceRecord> {

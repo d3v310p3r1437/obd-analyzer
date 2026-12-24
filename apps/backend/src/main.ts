@@ -6,6 +6,7 @@ import { createPgCommandStores } from "./adapters/postgres/commands.js";
 import { createPgDataStores } from "./adapters/postgres/core.js";
 import { createPgDeviceStores } from "./adapters/postgres/devices.js";
 import { createPgKidSyncStores } from "./adapters/postgres/kid-sync.js";
+import { PgSmsKeyStateStore } from "./adapters/postgres/sms-key-state.js";
 import { PgStepUpStore } from "./adapters/postgres/step-up.js";
 import { createSmsKeyDeriver } from "./adapters/sms-key-vault.js";
 import { migrate } from "./adapters/postgres/migrations.js";
@@ -78,6 +79,7 @@ async function main(): Promise<void> {
           deviceStores: { ...createPgDeviceStores(postgres.db), ...createPgCommandStores(postgres.db) },
           // Used only with KID_SYNC=on (off by default).
           kidSyncStores: createPgKidSyncStores(postgres.db),
+          smsKeyStateStore: new PgSmsKeyStateStore(postgres.db),
         }
       : {}),
   });

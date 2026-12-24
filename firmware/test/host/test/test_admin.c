@@ -108,6 +108,12 @@ static const char *role_name(uint8_t role)
                                             : "?";
 }
 
+/* An optional u32 of the vectors (absent = 0, as the device reads it). */
+static uint32_t opt_u32(uint32_t obj, const char *key)
+{
+    return obda_json_get(&g_v.doc, obj, key) == OBDA_JSON_NONE ? 0u : (uint32_t)vec_int(&g_v, obj, key);
+}
+
 static void test_signed_vectors_verify_and_parse(void)
 {
     load();
@@ -124,6 +130,7 @@ static void test_signed_vectors_verify_and_parse(void)
         TEST_ASSERT_EQUAL_UINT32((uint32_t)vec_int(&g_v, payload, "table_ver"), t.table_ver);
         TEST_ASSERT_EQUAL_UINT32((uint32_t)vec_int(&g_v, payload, "issued_at"), t.issued_at);
         TEST_ASSERT_EQUAL_UINT32((uint32_t)vec_int(&g_v, payload, "expires_at"), t.expires_at);
+        TEST_ASSERT_EQUAL_UINT32(opt_u32(payload, "mqtt_ctr_floor"), t.mqtt_ctr_floor);
         uint32_t kids = vec_get(&g_v, payload, "kids");
         TEST_ASSERT_EQUAL_UINT(g_v.doc.nodes[kids].count, t.kid_count);
         size_t i = 0u;
@@ -136,6 +143,8 @@ static void test_signed_vectors_verify_and_parse(void)
             vec_cstr(&g_v, e, "role", s, sizeof s);
             TEST_ASSERT_EQUAL_STRING(s, role_name(t.kids[i].role));
             TEST_ASSERT_EQUAL_UINT32((uint32_t)vec_int(&g_v, e, "epoch"), t.kids[i].epoch);
+            TEST_ASSERT_EQUAL_UINT32(opt_u32(e, "gen"), t.kids[i].gen);
+            TEST_ASSERT_EQUAL_UINT32(opt_u32(e, "ctr_floor"), t.kids[i].ctr_floor);
             TEST_ASSERT_EQUAL_INT(vec_bool(&g_v, e, "revoked"), t.kids[i].revoked);
             if (obda_json_get(&g_v.doc, e, "sms_to") != OBDA_JSON_NONE) {
                 vec_cstr(&g_v, e, "sms_to", s, sizeof s);
@@ -150,7 +159,7 @@ static void test_signed_vectors_verify_and_parse(void)
         TEST_ASSERT_EQUAL_STRING(canonical, g_ws.canonical);
         seen++;
     }
-    TEST_ASSERT_EQUAL_UINT(6u, seen);
+    TEST_ASSERT_EQUAL_UINT(8u, seen);
     unload();
 }
 
@@ -185,7 +194,7 @@ static void test_negative_vectors(void)
         }
         seen++;
     }
-    TEST_ASSERT_EQUAL_UINT(34u, seen);
+    TEST_ASSERT_EQUAL_UINT(44u, seen);
     unload();
 }
 
