@@ -194,11 +194,20 @@ const KID_ALPHABET = "0123456789abcdefghijklmnopqrstuv";
 
 /**
  * The user's key id on the device (command-protocol §2: ≤ 8 of [0-9a-z], assigned by the server). Derived
- * from (device, user, key epoch) with a server key, so it is stable for one ownership period and changes
- * when the epoch is bumped on unbind/transfer (SECURITY.md §4). 8 base-32 digits = 40 bits of an HMAC.
+ * from (device, user, key epoch, key generation) with a server key, so it is stable for one ownership period
+ * and changes when the epoch is bumped on unbind/transfer (SECURITY.md §4) or the user's generation is bumped
+ * because a phone was lost. Generation 0 hashes exactly what it did before generations existed, so kids
+ * already on devices stay the same. 8 base-32 digits = 40 bits of an HMAC.
  */
-export function userKid(keys: ServerKeys, deviceId: string, userId: string, keyEpoch: number): string {
-  const hex = keyedHash(keys.commandKid, "kid", deviceId, userId, String(keyEpoch));
+export function userKid(
+  keys: ServerKeys,
+  deviceId: string,
+  userId: string,
+  keyEpoch: number,
+  gen = 0,
+): string {
+  const parts = [deviceId, userId, String(keyEpoch), ...(gen === 0 ? [] : [String(gen)])];
+  const hex = keyedHash(keys.commandKid, "kid", ...parts);
   let value = BigInt(`0x${hex.slice(0, 10)}`);
   let kid = "";
   for (let i = 0; i < 8; i++) {

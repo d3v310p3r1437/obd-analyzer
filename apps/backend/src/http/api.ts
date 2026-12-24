@@ -1,6 +1,6 @@
 import type { DtcLookup } from "@obda/dtc-kb";
 import { type Diagnosis, diagnosisRequestSchema } from "@obda/diag-ai";
-import { stepUpCommandPurpose, stepUpSharePurpose } from "@obda/protocol";
+import { stepUpCommandPurpose, stepUpSharePurpose, stepUpSmsKeyRevokePurpose } from "@obda/protocol";
 import { z } from "zod";
 import {
   type DeviceAccessView,
@@ -44,7 +44,7 @@ import {
   stepUpChallengeRequestSchema,
   stepUpPublicKeySchema,
 } from "../auth/step-up-service.js";
-import type { SmsKeyGrantView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
+import type { SmsKeyGrantView, SmsKeyRevokeView, SmsKeyStatusView } from "../smskeys/sms-key-service.js";
 import type { AuthContext, SessionView, TokenPair } from "../auth/session-service.js";
 import { type DeviceView, claimDeviceSchema, updateDeviceSchema } from "../devices/device-service.js";
 import type { DataExport } from "../privacy/privacy-service.js";
@@ -373,6 +373,18 @@ export class Api {
   /** K_user for the caller on this device; needs `X-Obda-Step-Up` made for `smskey:<deviceId>`. */
   async issueSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyGrantView> {
     return this.s.smsKeys.issue(auth, deviceId, stepUpProof);
+  }
+
+  /**
+   * "This phone was lost": the caller's SMS key (kid) on this device stops working on the car with the next
+   * kid table. With STEP_UP_REQUIRED=1 it needs `X-Obda-Step-Up` made for `smskey-revoke:<deviceId>` (from
+   * the phone or browser still in hand), like the other sensitive routes.
+   */
+  async revokeSmsKey(auth: AuthContext, deviceId: string, stepUpProof?: string): Promise<SmsKeyRevokeView> {
+    if (this.s.stepUp.requiredForCommands) {
+      await this.s.stepUp.require(auth, stepUpProof, stepUpSmsKeyRevokePurpose(deviceId));
+    }
+    return this.s.smsKeys.revoke(auth, deviceId);
   }
 
   // --- sharing a device (docs/specs/access-control.md) ------------------------------------------------------

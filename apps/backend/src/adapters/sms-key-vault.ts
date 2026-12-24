@@ -47,9 +47,14 @@ export class LocalDevSmsKeyDeriver implements SmsKeyDeriver {
     );
   }
 
-  async deriveUserKey(deviceId: string, userId: string, epoch: number): Promise<Uint8Array | null> {
+  async deriveUserKey(
+    deviceId: string,
+    userId: string,
+    epoch: number,
+    gen: number,
+  ): Promise<Uint8Array | null> {
     const root = this.roots.get(deviceId);
-    return root ? deriveUserKey(root, userId, epoch) : null;
+    return root ? deriveUserKey(root, userId, epoch, gen) : null;
   }
 }
 
