@@ -583,9 +583,8 @@ Dev build хийх: `cd apps/mobile && npx expo run:android` (Android Studio) э
   `v1/dev/{id}/event`-д `{"ts":…,"type":"remote_start_overdue","v":1}` илгээнэ. Backend-ийн `DEVICE_EVENT_TYPES`
   (`apps/backend/src/telemetry/schema.ts`) одоогоор зөвхөн `last_gasp` хүлээн авдаг тул энэ event татгалзагдана:
   төрлийг нэмж, апп-д сэрэмжлүүлэг (push) гаргах ажил хийгдээгүй.
-- [ ] **Апп: шинэ interlock шалтгаан** — `STANDSTILL_UNPROVABLE`, `BRAKE_UNKNOWN`, `BRAKE_PRESSED`,
-  `RELAY_HW_LIMIT_MISSING` (`apps/mobile/src/remote/status.ts`-ийн текстийн хүснэгтэд нэмэх; одоо ерөнхий текст гарна).
-  Механик хайрцгийн opt-in-ийн өмнөх апп-ын анхааруулга (эзэмшигч зөвшөөрөх) хийгдээгүй.
+- [ ] **Апп: механик хайрцгийн opt-in-ийн анхааруулга** — эзэмшигч зөвшөөрөх апп-ын анхааруулга хийгдээгүй (шинэ
+  interlock шалтгаануудын mn/en текст нэмэгдсэн).
 - [ ] **Асаах модуль: StarLine хөгжүүлэгчийн түлхүүр** — StarLine-ийн cloud API-ийн app id/secret-ийг эзэмшигч өөрөө
   авна (бид бүртгэл үүсгэхгүй). Үүний дараа албан ёсны баримтаар HTTP client бичнэ. Шийдвэр: хэрэглэгчийн StarLine
   нэвтрэлтийг хэрхэн холбох (нууц үг хадгалахгүй, token-оор).
