@@ -74,7 +74,11 @@ features:
   (IOControlByIdentifier, ≥ 4 байт), UDS `31` (RoutineControl, ≥ 4 байт), KWP `30` (IOControlByLocalIdentifier,
   ≥ 3 байт), KWP `3B` (WriteDataByLocalIdentifier, ≥ 3 байт), `10` (session солих, ≥ 2 байт). Бусад service (`11`
   reset, `14` DTC арилгах, `27` security access, `34`/`36` download, `3D` санах ой руу бичих г.м.) → `step_service`
-  алдаа. Identifier-гүй богино хүсэлт (жишээ нь ганц `2F`) → `step_request` алдаа.
+  алдаа. Identifier-гүй богино хүсэлт (жишээ нь ганц `2F`) → `step_request` алдаа. UDS `31`-ийн routine `FF00`
+  (eraseMemory), `FF01` (checkProgrammingDependencies) → `step_service` (2026-12-24, firmware ч татгалзана).
+- `2F`-ээр гаралт авсан алхам (control option ≠ `00`) нь мөн үйлдлийн дараагийн алхмаар ижил ECU-д ижил DID-ийг
+  `2F <DID> 00` (returnControlToECU)-оор буцаах ёстой → эс бөгөөс `io_control_not_returned` (firmware `PROFILE_INVALID`;
+  алдааны дараа firmware энэ буцаах алхмыг ч илгээнэ).
 - `verified: true` алхам (эсвэл `verified: true` үйлдлийн алхам) заавал `expect` (хүлээгдэж буй эерэг хариуны эхлэл)
   агуулна → эс бөгөөс `missing_expect` алдаа.
 - `preconditions` (SECURITY §2): `speed_zero`, `engine_off_or_ignition_off`, `gear_park`, `doors_closed`, `hood_closed`,

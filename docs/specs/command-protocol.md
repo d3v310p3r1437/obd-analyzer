@@ -58,7 +58,7 @@ v1/dev/{device_id}/ack        device → server   QoS1  (хүлээн авсан
 v1/dev/{device_id}/result     device → server   QoS1
 v1/dev/{device_id}/state      device → server   QoS1, retained
 v1/dev/{device_id}/telemetry  device → server   QoS0
-v1/dev/{device_id}/event      device → server   QoS1  (alert, last-gasp)
+v1/dev/{device_id}/event      device → server   QoS1  (alert, last-gasp; remote_start_overdue — 2026-12-24, backend хараахан хүлээж авахгүй)
 v1/dev/{device_id}/admin      server → device   QoS1  (kid sync, revoke, ota)
 ```
 Командын payload (CBOR эсвэл JSON; v1 = JSON, canonical: түлхүүрүүд цагаан толгойн дарааллаар, зай авахгүй):
