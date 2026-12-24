@@ -27,7 +27,7 @@ import {
 } from "./schema.js";
 import { buildProfilesJson } from "./build.js";
 import { actionWriteEligibility, signalWriteEligibility } from "./trust.js";
-import { validateProfiles } from "./validate.js";
+import { ioControlNotReturned, validateProfiles } from "./validate.js";
 
 /** Limits from firmware/components/cmd/include/obda_profile.h and obda_cmd_plan.h. Keep in step. */
 export const C_LIMITS = {
@@ -177,8 +177,10 @@ export function cActionRequestAllowed(request: readonly number[]): boolean {
   if (len === 0 || len > C_LIMITS.maxRequestBytes) return false;
   switch (request[0]) {
     case 0x2f:
-    case 0x31:
       return len >= 4;
+    case 0x31:
+      // 0xFF00 eraseMemory / 0xFF01 checkProgrammingDependencies: never (cmd_profile.c)
+      return len >= 4 && !(request[2] === 0xff && (request[3] === 0x00 || request[3] === 0x01));
     case 0x30:
     case 0x3b:
       return len >= 3;
@@ -272,6 +274,11 @@ function emitAction(
     if (delayMs > C_LIMITS.maxDelayMs) fail(`${at}: delay_ms ${delayMs} > ${C_LIMITS.maxDelayMs}`);
     return { ecu: index, request, expect, delayMs };
   });
+  if (ioControlNotReturned(action.steps) !== undefined) {
+    fail(
+      "a 0x2F step takes an output over and no later step hands it back (obda_action_io_control_returned)",
+    );
+  }
   const preconditions = PRECONDITIONS.filter((c) => action.preconditions.includes(c));
   return { name, preconditions, wake, steps };
 }
@@ -401,7 +408,7 @@ function renderProfile(e: EmittedProfile, setLower: string): string[] {
       const decode = spec.decode === "flag" ? "OBDA_SIGNAL_DECODE_FLAG_BIT" : "OBDA_SIGNAL_DECODE_U8_KMH";
       lines.push(
         `    {.kind = ${spec.kind}, .ecu = ${s.ecu}u, .request = ${k}_sig_${s.id}_req, .request_len = ${s.request.length}u,`,
-        `     .offset = ${s.offset}u, .bit = ${s.bit}u, .decode = ${decode}},`,
+        `     .offset = ${s.offset}u, .bit = ${s.bit}u, .decode = ${decode}, .verified = true},`,
       );
     }
     lines.push("};", "");

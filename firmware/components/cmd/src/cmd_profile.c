@@ -43,8 +43,10 @@ bool obda_action_request_allowed(const uint8_t *request, size_t len)
     }
     switch (request[0]) {
     case 0x2Fu: /* UDS IOControlByIdentifier: SID, DID (2), control option */
-    case 0x31u: /* UDS RoutineControl: SID, sub-function, routine id (2) */
         return len >= 4u;
+    case 0x31u: /* UDS RoutineControl: SID, sub-function, routine id (2) */
+        /* 0xFF00 eraseMemory, 0xFF01 checkProgrammingDependencies: reprogramming, never a body action */
+        return len >= 4u && !(request[2] == 0xFFu && (request[3] == 0x00u || request[3] == 0x01u));
     case 0x30u: /* KWP IOControlByLocalIdentifier: SID, local id, control option */
     case 0x3Bu: /* KWP WriteDataByLocalIdentifier: SID, local id, data */
         return len >= 3u;
@@ -64,4 +66,36 @@ bool obda_action_request_allowed(const uint8_t *request, size_t len)
     default:
         return false;
     }
+}
+
+#define SID_IO_CONTROL 0x2Fu
+#define IO_RETURN_CONTROL 0x00u
+
+bool obda_action_is_return_control(const uint8_t *request, size_t len)
+{
+    return request != NULL && len >= 4u && request[0] == SID_IO_CONTROL && request[3] == IO_RETURN_CONTROL;
+}
+
+bool obda_action_io_control_returned(const obda_action_step_ref_t *steps, size_t count)
+{
+    if (steps == NULL) {
+        return count == 0u;
+    }
+    for (size_t i = 0u; i < count; i++) {
+        const obda_action_step_ref_t *s = &steps[i];
+        if (s->request == NULL || s->len < 4u || s->request[0] != SID_IO_CONTROL ||
+            obda_action_is_return_control(s->request, s->len)) {
+            continue;
+        }
+        bool returned = false;
+        for (size_t j = i + 1u; j < count && !returned; j++) {
+            const obda_action_step_ref_t *t = &steps[j];
+            returned = t->ecu == s->ecu && obda_action_is_return_control(t->request, t->len) &&
+                       t->request[1] == s->request[1] && t->request[2] == s->request[2];
+        }
+        if (!returned) {
+            return false;
+        }
+    }
+    return true;
 }

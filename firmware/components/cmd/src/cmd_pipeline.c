@@ -265,7 +265,8 @@ static bool volatile_ok(const obda_pipe_volatile_t *v, uint64_t now_ms)
     const obda_il_history_t *h = &v->history;
     if (h->init_ms > now_ms || h->start_streak > OBDA_IL_SPEC_START_STREAK ||
         h->sched_count > OBDA_IL_SPEC_SCHEDULED_PER_DAY || (h->has_last_start && h->last_start_ms > now_ms) ||
-        (h->remote_active && h->remote_started_ms > now_ms)) {
+        (h->remote_active && h->remote_started_ms > now_ms) ||
+        (h->remote_active && h->stop_attempted && h->stop_attempt_ms > now_ms)) {
         return false;
     }
     for (size_t c = 0u; c < OBDA_IL_CLASS_COUNT; c++) {

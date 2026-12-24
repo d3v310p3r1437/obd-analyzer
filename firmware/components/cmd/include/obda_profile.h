@@ -108,9 +108,28 @@ const obda_profile_action_t *obda_profile_action(const obda_profile_t *profile, 
  * length: UDS 0x2F (>= 4), UDS 0x31 (>= 4), KWP 0x30 (>= 3), KWP 0x3B (>= 3), 0x10 (exactly 2).
  * Stricter than the TS validator for 0x10: only the default and extended sessions (0x01, 0x03,
  * and 0x81, 0x83 with the suppress-positive-response bit) are allowed, never programming (0x02)
- * or a vendor session (spec proposal in SECURITY.md section 2).
+ * or a vendor session (spec proposal in SECURITY.md section 2). UDS 0x31 never with the routine
+ * ids 0xFF00 (eraseMemory) or 0xFF01 (checkProgrammingDependencies): reprogramming routines, not
+ * body actions (review 2026-12-24).
  */
 bool obda_action_request_allowed(const uint8_t *request, size_t len);
+
+/* UDS 0x2F IOControlByIdentifier with control option 0x00 (returnControlToECU). */
+bool obda_action_is_return_control(const uint8_t *request, size_t len);
+
+/*
+ * Plans that take over an output with UDS 0x2F must hand it back: true when every 0x2F step with
+ * a control option other than returnControlToECU is followed, later in the same plan, by a 0x2F
+ * returnControlToECU for the same DID to the same ECU. `ecu_of(i)` and `request_of(i)` give step i
+ * (ECU key and request bytes). Plans without 0x2F pass.
+ */
+typedef struct {
+    uint32_t ecu;
+    const uint8_t *request;
+    size_t len;
+} obda_action_step_ref_t;
+
+bool obda_action_io_control_returned(const obda_action_step_ref_t *steps, size_t count);
 
 #ifdef __cplusplus
 }

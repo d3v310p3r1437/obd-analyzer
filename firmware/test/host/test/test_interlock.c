@@ -45,6 +45,7 @@ static void good_vehicle(void)
     veh.battery_mv = 12600u;
     veh.battery_at_ms = now;
     veh.power_state = OBDA_POWER_STANDBY;
+    veh.sources = OBDA_IL_SRC_CAR_SPEED | OBDA_IL_SRC_GNSS; /* OBD speed + GNSS, no brake input */
 }
 
 static void at(uint64_t t)
@@ -77,6 +78,19 @@ static obda_il_reason_t eval(const char *name)
 static void record(const char *name, bool scheduled)
 {
     TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_history_record(&hist, &cfg, cmd(name), scheduled, now));
+}
+
+/* ENGINE_STOP handed to the executor, then the engine reads off: the session closes (finding B:
+ * recording the stop alone keeps it open). */
+static void stop_and_engine_off(void)
+{
+    record("ENGINE_STOP", false);
+    TEST_ASSERT_TRUE(hist.stop_attempted);
+    obda_il_vehicle_t off = veh;
+    off.ignition_on = (obda_il_flag_t){OBDA_NO, now};
+    off.engine_running = (obda_il_flag_t){OBDA_NO, now};
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_il_remote_tick(&hist, &off, &cfg, now));
+    TEST_ASSERT_FALSE(hist.remote_active);
 }
 
 #define EXPECT(reason, actual) TEST_ASSERT_EQUAL_STRING(obda_il_reason_name(reason), obda_il_reason_name(actual))
@@ -314,15 +328,39 @@ static void test_speed_age_boundaries(void)
 {
     veh.gnss_speed.valid = false;
     veh.vehicle_speed.at_ms = now - cfg.speed_max_age_ms;
-    EXPECT(OBDA_IL_ALLOW, eval("LOCK"));
+    EXPECT(OBDA_IL_ALLOW, eval("MIRROR_UNFOLD"));
     veh.vehicle_speed.at_ms = now - cfg.speed_max_age_ms - 1u;
-    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("LOCK"));
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("MIRROR_UNFOLD"));
     veh.vehicle_speed.at_ms = now + 1u; /* from the future: clock fault */
-    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("LOCK"));
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("MIRROR_UNFOLD"));
     /* A stale "moving" reading does not veto either; a stale "still" does not confirm. */
     veh.vehicle_speed = (obda_il_speed_t){true, 500u, now - 5000u};
     veh.gnss_speed = (obda_il_speed_t){true, 0u, now};
-    EXPECT(OBDA_IL_ALLOW, eval("LOCK")); /* GNSS still + ignition off */
+    EXPECT(OBDA_IL_ALLOW, eval("MIRROR_UNFOLD")); /* GNSS still + ignition off */
+}
+
+/* Owner decision 2026-12-24 (G1): LOCK needs no GNSS with the ignition a fresh "off". */
+static void test_lock_without_gnss_when_ignition_is_off(void)
+{
+    veh.vehicle_speed.valid = false;
+    veh.gnss_speed.valid = false; /* underground garage: no fix */
+    EXPECT(OBDA_IL_ALLOW, eval("LOCK"));
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("UNLOCK"));        /* UNLOCK stays strict */
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("MIRROR_UNFOLD")); /* so do the mirrors */
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("ENGINE_START"));  /* and the start */
+    set_flag(&veh.ignition_on, OBDA_UNKNOWN);
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("LOCK"));
+    veh.ignition_on = (obda_il_flag_t){OBDA_NO, now - cfg.state_max_age_ms - 1u};
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("LOCK"));
+    set_flag(&veh.ignition_on, OBDA_YES);
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("LOCK"));
+    /* any fresh source that reports motion still refuses */
+    set_flag(&veh.ignition_on, OBDA_NO);
+    veh.gnss_speed = (obda_il_speed_t){true, 80u, now};
+    EXPECT(OBDA_IL_SPEED_NOT_ZERO, eval("LOCK"));
+    veh.gnss_speed.valid = false;
+    veh.vehicle_speed = (obda_il_speed_t){true, 10u, now};
+    EXPECT(OBDA_IL_SPEED_NOT_ZERO, eval("LOCK"));
 }
 
 static void test_gnss_speed_counts_only_with_ignition_off(void)
@@ -513,7 +551,167 @@ static void test_stop_only_after_our_own_start_and_at_standstill(void)
     EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("ENGINE_STOP"));
     veh.vehicle_speed = (obda_il_speed_t){true, 0u, now};
     record("ENGINE_STOP", false);
+    /* finding B: a stop that may not have taken keeps the session open */
+    TEST_ASSERT_TRUE(hist.remote_active);
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_STOP"));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOPPING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    stop_and_engine_off();
     EXPECT(OBDA_IL_NOT_REMOTE_STARTED, eval("ENGINE_STOP"));
+}
+
+/* Finding A (owner decision 2026-12-24): ignition on, the engine running, no car speed. Our own
+ * session still stops on GNSS still + no brake press since the start; START and UNLOCK do not
+ * take that proof. */
+static void test_stop_own_session_with_ignition_on_and_no_car_speed(void)
+{
+    record("ENGINE_START", false);
+    uint64_t start = now;
+    now += MIN_MS;
+    good_vehicle();
+    veh.sources = OBDA_IL_SRC_GNSS | OBDA_IL_SRC_BRAKE;
+    veh.vehicle_speed.valid = false;
+    set_flag(&veh.ignition_on, OBDA_YES);
+    set_flag(&veh.engine_running, OBDA_YES);
+    set_flag(&veh.brake_pressed, OBDA_NO);
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_SPEED_STATE_UNKNOWN, obda_il_speed_state(&veh, &cfg, now));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_SPEED_STATE_STILL, obda_il_own_still(&veh, &cfg, start, now));
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_STOP"));
+    /* the brake input not fresh, or no reading at all: no proof */
+    veh.brake_pressed = (obda_il_flag_t){OBDA_NO, now - cfg.state_max_age_ms - 1u};
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("ENGINE_STOP"));
+    veh.brake_pressed = (obda_il_flag_t){OBDA_UNKNOWN, 0u};
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("ENGINE_STOP"));
+    set_flag(&veh.brake_pressed, OBDA_NO);
+    /* a press since the start (latched between two samples) ends the proof */
+    veh.brake_press_seen = true;
+    veh.brake_press_ms = start + 5000u;
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("ENGINE_STOP"));
+    TEST_ASSERT_TRUE(obda_il_brake_pressed_since(&veh, &cfg, start, now));
+    veh.brake_press_ms = start - 1u; /* before the start: fine */
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_STOP"));
+    set_flag(&veh.brake_pressed, OBDA_YES); /* pressed right now */
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("ENGINE_STOP"));
+    set_flag(&veh.brake_pressed, OBDA_NO);
+    /* GNSS stale, or moving */
+    veh.gnss_speed = (obda_il_speed_t){true, 0u, now - cfg.speed_max_age_ms - 1u};
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("ENGINE_STOP"));
+    veh.gnss_speed = (obda_il_speed_t){true, OBDA_IL_DEFAULT_GNSS_STILL_KMH_X10 + 1u, now};
+    EXPECT(OBDA_IL_SPEED_NOT_ZERO, eval("ENGINE_STOP"));
+    veh.gnss_speed = (obda_il_speed_t){true, 0u, now};
+    /* UNLOCK keeps the strict rule (G2 needs a strict standstill) */
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("UNLOCK"));
+    TEST_ASSERT_TRUE(obda_il_brake_pressed_since(NULL, &cfg, start, now));
+}
+
+/* G2 (owner decision 2026-12-24): UNLOCK while our own remote-started engine runs, inside our
+ * session, at a strict standstill. */
+static void test_unlock_while_our_own_engine_runs(void)
+{
+    set_flag(&veh.ignition_on, OBDA_YES);
+    set_flag(&veh.engine_running, OBDA_YES);
+    EXPECT(OBDA_IL_ENGINE_RUNNING, eval("UNLOCK")); /* not ours */
+    record("ENGINE_START", false);
+    EXPECT(OBDA_IL_ENGINE_RUNNING, eval("UNLOCK")); /* ours, but never read running yet */
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_RUNNING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    TEST_ASSERT_TRUE(hist.remote_confirmed);
+    EXPECT(OBDA_IL_ALLOW, eval("UNLOCK"));
+    veh.vehicle_speed.valid = false; /* strict standstill only */
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, eval("UNLOCK"));
+    veh.vehicle_speed = (obda_il_speed_t){true, 0u, now};
+    hist.remote_active = false; /* the session ended (a driver took over) */
+    EXPECT(OBDA_IL_ENGINE_RUNNING, eval("UNLOCK"));
+}
+
+/* A start is refused when, once the engine runs, nothing could confirm standstill. */
+static void test_start_needs_a_way_to_confirm_standstill_later(void)
+{
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_START"));
+    veh.sources = OBDA_IL_SRC_GNSS;
+    EXPECT(OBDA_IL_STANDSTILL_UNPROVABLE, eval("ENGINE_START"));
+    veh.sources = OBDA_IL_SRC_BRAKE;
+    EXPECT(OBDA_IL_STANDSTILL_UNPROVABLE, eval("ENGINE_START"));
+    veh.sources = 0u;
+    EXPECT(OBDA_IL_STANDSTILL_UNPROVABLE, eval("ENGINE_START"));
+    EXPECT(OBDA_IL_ALLOW, eval("LOCK")); /* nothing else needs it */
+    veh.sources = OBDA_IL_SRC_GNSS | OBDA_IL_SRC_BRAKE;
+    set_flag(&veh.brake_pressed, OBDA_NO);
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_START"));
+    /* with a brake input it must read a fresh "not pressed" */
+    set_flag(&veh.brake_pressed, OBDA_YES);
+    EXPECT(OBDA_IL_BRAKE_PRESSED, eval("ENGINE_START"));
+    veh.brake_pressed = (obda_il_flag_t){OBDA_NO, now - cfg.state_max_age_ms - 1u};
+    EXPECT(OBDA_IL_BRAKE_UNKNOWN, eval("ENGINE_START"));
+    veh.sources = OBDA_IL_SRC_CAR_SPEED; /* no brake input: nothing to read */
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_START"));
+}
+
+/* A hood read open refuses the start even when the profile cannot read the hood (wired pin). */
+static void test_start_refused_with_hood_read_open_without_capability(void)
+{
+    prof = NULL;
+    cfg.start_module = (obda_sm_spec_t){0};
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_sm_spec_default(OBDA_SM_DIRECTED, &cfg.start_module));
+    veh.hood_closed = (obda_il_flag_t){OBDA_UNKNOWN, 0u};
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_START"));
+    set_flag(&veh.hood_closed, OBDA_NO);
+    EXPECT(OBDA_IL_HOOD_OPEN, eval("ENGINE_START"));
+}
+
+/* ---- re-check while a sequence runs (finding C) ---- */
+
+static obda_il_reason_t cont(const char *name, uint64_t since)
+{
+    return obda_il_continue(cmd(name), &veh, &cfg, prof, since, now);
+}
+
+static void test_continue_rechecks_the_changing_conditions(void)
+{
+    uint64_t since = now;
+    veh.sources = OBDA_IL_SRC_GNSS | OBDA_IL_SRC_BRAKE;
+    set_flag(&veh.brake_pressed, OBDA_NO);
+    EXPECT(OBDA_IL_ALLOW, cont("ENGINE_START", since));
+    /* our own ignition is on now, no car speed: GNSS still + no brake is enough to go on */
+    veh.vehicle_speed.valid = false;
+    set_flag(&veh.ignition_on, OBDA_YES);
+    EXPECT(OBDA_IL_ALLOW, cont("ENGINE_START", since));
+    set_flag(&veh.brake_pressed, OBDA_YES);
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, cont("ENGINE_START", since)); /* also no standstill proof */
+    veh.vehicle_speed = (obda_il_speed_t){true, 0u, now};
+    EXPECT(OBDA_IL_BRAKE_PRESSED, cont("ENGINE_START", since));
+    set_flag(&veh.brake_pressed, OBDA_NO);
+    veh.brake_press_seen = true;
+    veh.brake_press_ms = since + 1u; /* short press between two samples */
+    EXPECT(OBDA_IL_BRAKE_PRESSED, cont("ENGINE_START", since));
+    veh.brake_press_seen = false;
+    set_flag(&veh.doors_closed, OBDA_NO);
+    EXPECT(OBDA_IL_DOORS_OPEN, cont("ENGINE_START", since));
+    set_flag(&veh.doors_closed, OBDA_UNKNOWN);
+    EXPECT(OBDA_IL_DOORS_UNKNOWN, cont("ENGINE_START", since));
+    set_flag(&veh.doors_closed, OBDA_YES);
+    set_flag(&veh.hood_closed, OBDA_NO);
+    EXPECT(OBDA_IL_HOOD_OPEN, cont("ENGINE_START", since));
+    set_flag(&veh.hood_closed, OBDA_YES);
+    set_flag(&veh.gear_park, OBDA_NO);
+    EXPECT(OBDA_IL_GEAR_NOT_PARK, cont("ENGINE_START", since));
+    set_flag(&veh.gear_park, OBDA_YES);
+    veh.gnss_speed = (obda_il_speed_t){true, 200u, now};
+    EXPECT(OBDA_IL_SPEED_NOT_ZERO, cont("ENGINE_START", since));
+    veh.gnss_speed = (obda_il_speed_t){true, 0u, now};
+    /* battery and engine are not re-checked (cranking dips; the engine is meant to start) */
+    veh.battery_mv = 9000u;
+    set_flag(&veh.engine_running, OBDA_YES);
+    EXPECT(OBDA_IL_ALLOW, cont("ENGINE_START", since));
+    /* body: speed and what the profile declared */
+    good_vehicle();
+    EXPECT(OBDA_IL_ALLOW, cont("UNLOCK", since));
+    veh.vehicle_speed = (obda_il_speed_t){true, 10u, now};
+    EXPECT(OBDA_IL_SPEED_NOT_ZERO, cont("UNLOCK", since));
+    veh.vehicle_speed.valid = false;
+    set_flag(&veh.ignition_on, OBDA_YES); /* GNSS alone with the ignition on: not for UNLOCK */
+    EXPECT(OBDA_IL_SPEED_UNKNOWN, cont("UNLOCK", since));
+    EXPECT(OBDA_IL_ALLOW, cont("STATUS", since));
+    EXPECT(OBDA_IL_NOT_WHITELISTED, obda_il_continue(NULL, &veh, &cfg, prof, since, now));
+    EXPECT(OBDA_IL_INVALID_ARG, obda_il_continue(cmd("LOCK"), NULL, &cfg, prof, since, now));
 }
 
 /* ---- cooldowns and start limits ---- */
@@ -542,7 +740,7 @@ static void test_start_cooldown_counts_from_the_last_start(void)
     record("ENGINE_START", false);
     now += 1000u;
     set_flag(&veh.engine_running, OBDA_YES);
-    record("ENGINE_STOP", false);
+    stop_and_engine_off();
     good_vehicle();
     EXPECT(OBDA_IL_COOLDOWN, eval("ENGINE_START"));
     now = T0 + cfg.cooldown_ms[OBDA_IL_CLASS_ENGINE] - 1u;
@@ -558,7 +756,7 @@ static void start_and_stop(void)
     good_vehicle();
     EXPECT(OBDA_IL_ALLOW, eval("ENGINE_START"));
     record("ENGINE_START", false);
-    record("ENGINE_STOP", false);
+    stop_and_engine_off();
 }
 
 static void test_two_starts_in_a_row_need_a_30_minute_wait(void)
@@ -623,7 +821,7 @@ static void scheduled_start_and_stop(void)
     req.scheduled = true;
     EXPECT(OBDA_IL_ALLOW, eval("ENGINE_START"));
     record("ENGINE_START", true);
-    record("ENGINE_STOP", false);
+    stop_and_engine_off();
     req.scheduled = false;
 }
 
@@ -690,6 +888,17 @@ static void test_remote_session_runtime_limit(void)
     TEST_ASSERT_TRUE(hist.remote_active); /* the caller stops, then records ENGINE_STOP */
     EXPECT(OBDA_IL_ALLOW, eval("ENGINE_STOP"));
     record("ENGINE_STOP", false);
+    /* finding B: the stop may not have taken; give it OBDA_IL_STOP_RETRY_MS, then try again */
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOPPING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    now += OBDA_IL_STOP_RETRY_MS - 1u;
+    running_engine();
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOPPING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    now += 1u;
+    running_engine();
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    record("ENGINE_STOP", false);
+    good_vehicle(); /* engine reads off: closed */
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_il_remote_tick(&hist, &veh, &cfg, now));
     TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_IDLE, obda_il_remote_tick(&hist, &veh, &cfg, now));
 
     /* A shorter configured runtime. */
@@ -740,6 +949,31 @@ static void test_remote_session_start_in_the_future_counts_as_overdue(void)
     hist.remote_started_ms = now + 5u * MIN_MS; /* corrupted stamp */
     running_engine();
     TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    /* a stop attempt stamped in the future does not hold the next stop back */
+    hist.remote_started_ms = now - 20u * MIN_MS;
+    hist.stop_attempted = true;
+    hist.stop_attempt_ms = now + MIN_MS;
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, now));
+}
+
+/* Finding B: a start after a stop that did not take is still refused (the session is open). */
+static void test_session_stays_open_until_the_engine_reads_off(void)
+{
+    record("ENGINE_START", false);
+    now += MIN_MS;
+    running_engine();
+    record("ENGINE_STOP", false); /* the stop plan failed: the engine still runs */
+    now += cfg.cooldown_ms[OBDA_IL_CLASS_ENGINE];
+    running_engine();
+    EXPECT(OBDA_IL_ENGINE_RUNNING, eval("ENGINE_START"));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_RUNNING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    /* the 15 min auto-stop still comes */
+    now = hist.remote_started_ms + cfg.max_runtime_ms;
+    running_engine();
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    /* engine read off without any stop (the driver used the key): closed too */
+    good_vehicle();
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_il_remote_tick(&hist, &veh, &cfg, now));
 }
 
 int main(void)
@@ -758,6 +992,7 @@ int main(void)
     RUN_TEST(test_power_cutoff_blocks_actuation);
     RUN_TEST(test_speed_from_the_car);
     RUN_TEST(test_speed_age_boundaries);
+    RUN_TEST(test_lock_without_gnss_when_ignition_is_off);
     RUN_TEST(test_gnss_speed_counts_only_with_ignition_off);
     RUN_TEST(test_any_fresh_source_reporting_motion_denies);
     RUN_TEST(test_unlock_engine_and_ignition_rules);
@@ -768,6 +1003,11 @@ int main(void)
     RUN_TEST(test_start_garage_acknowledgement);
     RUN_TEST(test_start_never_cranks_a_running_or_unknown_engine);
     RUN_TEST(test_stop_only_after_our_own_start_and_at_standstill);
+    RUN_TEST(test_stop_own_session_with_ignition_on_and_no_car_speed);
+    RUN_TEST(test_unlock_while_our_own_engine_runs);
+    RUN_TEST(test_start_needs_a_way_to_confirm_standstill_later);
+    RUN_TEST(test_start_refused_with_hood_read_open_without_capability);
+    RUN_TEST(test_continue_rechecks_the_changing_conditions);
     RUN_TEST(test_class_cooldowns);
     RUN_TEST(test_start_cooldown_counts_from_the_last_start);
     RUN_TEST(test_two_starts_in_a_row_need_a_30_minute_wait);
@@ -779,5 +1019,6 @@ int main(void)
     RUN_TEST(test_remote_session_never_stops_without_confirmed_standstill);
     RUN_TEST(test_remote_session_ends_when_driven_or_engine_off);
     RUN_TEST(test_remote_session_start_in_the_future_counts_as_overdue);
+    RUN_TEST(test_session_stays_open_until_the_engine_reads_off);
     return UNITY_END();
 }

@@ -183,6 +183,7 @@ static void good_vehicle(void)
     g_veh.battery_mv = 12600u;
     g_veh.battery_at_ms = g_now;
     g_veh.power_state = OBDA_POWER_STANDBY;
+    g_veh.sources = OBDA_IL_SRC_CAR_SPEED | OBDA_IL_SRC_GNSS;
 }
 
 /* Moves the clocks forward and keeps the vehicle readings fresh. */
@@ -995,9 +996,15 @@ static void test_mqtt_engine_start_with_garage_ack(void)
     len = mqtt_signed("ENGINE_STOP", "33333333-3333-4333-8333-333333333334", 1002u, "7f3a1", "{}");
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, mqtt_in(len, &out));
     TEST_ASSERT_EQUAL_INT(OBDA_CMD_ENGINE_STOP, g_exec_last);
+    /* finding B: the session stays open until the engine reads off */
+    TEST_ASSERT_TRUE(g_pipe.vol.history.remote_active);
+    TEST_ASSERT_TRUE(g_pipe.vol.history.stop_attempted);
     /* garage_ack false or of the wrong type is no acknowledgement. */
     advance(120000u);
     good_vehicle();
+    bool ran = true;
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_pipe_tick(&g_pipe, &ran));
+    TEST_ASSERT_FALSE(ran);
     len = mqtt_signed("ENGINE_START", "33333333-3333-4333-8333-333333333335", 1003u, "7f3a1", "{\"garage_ack\":false}");
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_REJECTED, mqtt_in(len, &out));
     EXPECT_REASON("GARAGE_ACK_MISSING", out);
@@ -1393,6 +1400,15 @@ static void test_tick_stops_an_overdue_remote_start(void)
     TEST_ASSERT_EQUAL_UINT(2u, g_exec_calls);
     TEST_ASSERT_EQUAL_INT(OBDA_CMD_ENGINE_STOP, g_exec_last);
     TEST_ASSERT_EQUAL_INT(OBDA_PLAN_CAN_STEPS, g_exec_kind);
+    /* finding B: open (stop attempted) until the engine reads off, no second stop right away */
+    TEST_ASSERT_TRUE(g_mem.vol.history.remote_active);
+    TEST_ASSERT_TRUE(g_mem.vol.history.stop_attempted);
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOPPING, obda_pipe_tick(&g_pipe, &ran));
+    TEST_ASSERT_FALSE(ran);
+    TEST_ASSERT_EQUAL_UINT(2u, g_exec_calls);
+    g_veh.engine_running = (obda_il_flag_t){OBDA_NO, g_now};
+    g_veh.ignition_on = (obda_il_flag_t){OBDA_NO, g_now};
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_pipe_tick(&g_pipe, &ran));
     TEST_ASSERT_FALSE(g_mem.vol.history.remote_active);
     TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_IDLE, obda_pipe_tick(&g_pipe, &ran));
     TEST_ASSERT_EQUAL_UINT(0u, g_pub_out - 2u); /* the watchdog publishes nothing itself */
@@ -1511,6 +1527,25 @@ static void test_volatile_from_another_clock_counts_as_lost(void)
     obda_pipe_deinit(&g_pipe);
     TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
     TEST_ASSERT_TRUE(g_pipe.cold_boot);
+    /* a stop attempt stamped after "now" is just as untrustworthy (control first: a past one is fine) */
+    obda_pipe_deinit(&g_pipe);
+    g_mem.vol.history.history_lost = false;
+    g_mem.vol.history.remote_active = true;
+    g_mem.vol.history.remote_started_ms = g_now;
+    g_mem.vol.history.stop_attempted = true;
+    g_mem.vol.history.stop_attempt_ms = g_now;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
+    TEST_ASSERT_FALSE(g_pipe.cold_boot);
+    TEST_ASSERT_TRUE(g_pipe.vol.history.remote_active);
+    obda_pipe_deinit(&g_pipe);
+    g_mem.vol.history.history_lost = false;
+    g_mem.vol.history.remote_active = true;
+    g_mem.vol.history.remote_started_ms = g_now;
+    g_mem.vol.history.stop_attempted = true;
+    g_mem.vol.history.stop_attempt_ms = g_now + 1u;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, start());
+    TEST_ASSERT_TRUE(g_pipe.cold_boot);
+    TEST_ASSERT_FALSE(g_pipe.vol.history.remote_active);
 }
 
 static void test_deinit_wipes_keys(void)
