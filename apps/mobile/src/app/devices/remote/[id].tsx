@@ -29,6 +29,7 @@ import {
 } from "../../../remote";
 import { devicesStore, useDevices } from "../../../telematics";
 import { useTheme } from "../../../theme/useTheme";
+import { CLIENT_KIND } from "../../../platform/client-kind";
 
 /** A car this user does not own (shared with them, or a fleet car), as the screen needs it. */
 interface NotOwnedCar {
@@ -142,6 +143,7 @@ export default function RemoteControlScreen() {
             telemetry: latest ? { at: latest.ts, speedKmh: latest.speedKmh, motion: latest.motion } : null,
             now,
             ...(allowed === undefined ? {} : { allowed }),
+            webClient: CLIENT_KIND === "web",
           })
         : [],
     [

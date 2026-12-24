@@ -64,6 +64,11 @@ export default tseslint.config(
     },
   },
   {
+    // Node build scripts of the web/PWA build (ES modules; imports from node:*).
+    files: ["apps/mobile/scripts/**/*.mjs"],
+    languageOptions: { sourceType: "module" },
+  },
+  {
     files: ["**/test/**/*.ts"],
     rules: {
       "@typescript-eslint/no-non-null-assertion": "off",

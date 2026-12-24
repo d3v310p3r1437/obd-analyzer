@@ -16,6 +16,7 @@ import {
   orgErrorOf,
   parseCode,
   setEngine,
+  showsFleetLocationNotice,
 } from "../src/orgs/org-flow";
 import { AT, json } from "./telematics-fixtures";
 
@@ -173,7 +174,7 @@ describe("editing members and engine start", () => {
     const d = deps({ serverStepUp: { proof } });
     const on = await setEngine(d, ORG, "OBDA1", "a", true, PROMPT);
     expect(on.ok && on.value.engineMemberIds).toEqual(["a"]);
-    expect(proof).toHaveBeenLastCalledWith("share:OBDA1");
+    expect(proof).toHaveBeenLastCalledWith("share:OBDA1:engine:a");
     expect(d.calls[0]).toEqual({
       orgId: ORG,
       deviceId: "OBDA1",
@@ -205,7 +206,7 @@ describe("handing out access", () => {
       PROMPT,
     );
     expect(r.ok && r.value.token).toBe(ORG_TOKEN);
-    expect(proof).toHaveBeenLastCalledWith(`share:${ORG}`);
+    expect(proof).toHaveBeenLastCalledWith(`org:${ORG}:invite`);
     expect(d.calls[0]).toEqual({
       orgId: ORG,
       body: { role: "driver", groupIds: [GROUP], label: "Bat" },
@@ -213,11 +214,12 @@ describe("handing out access", () => {
     });
 
     expect((await addCar(d, ORG, "OBDA1", null, PROMPT)).ok).toBe(true);
-    expect(proof).toHaveBeenLastCalledWith("share:OBDA1");
+    expect(proof).toHaveBeenLastCalledWith(`share:OBDA1:org:${ORG}`);
     expect(d.calls[1]).toEqual({ orgId: ORG, body: { deviceId: "OBDA1" }, o: { stepUpProof: "c.sig" } });
 
     const code = await makeServiceCode(d, "OBDA1", 72, PROMPT);
     expect(code.ok && code.value.durationHours).toBe(72);
+    expect(proof).toHaveBeenLastCalledWith("share:OBDA1:workshop");
     expect(d.calls[2]).toEqual({
       deviceId: "OBDA1",
       body: { durationHours: 72 },
@@ -235,7 +237,9 @@ describe("handing out access", () => {
     expect(await addCar(d, ORG, "OBDA1", GROUP, PROMPT)).toEqual({ ok: false, error: "step_up_cancelled" });
     const offline = deps({ serverStepUp: { proof: async () => ({ ok: false, error: "network" }) } });
     expect(await makeServiceCode(offline, "OBDA1", 24, PROMPT)).toEqual({ ok: false, error: "network" });
-    expect([...d.calls, ...offline.calls]).toEqual([]);
+    const noKey = deps({ serverStepUp: { proof: async () => ({ ok: false, error: "not_enrolled" }) } });
+    expect(await makeServiceCode(noKey, "OBDA1", 24, PROMPT)).toEqual({ ok: false, error: "sign_in_again" });
+    expect([...d.calls, ...offline.calls, ...noKey.calls]).toEqual([]);
   });
 
   it("maps server refusals to screen texts", async () => {
@@ -363,5 +367,15 @@ describe("organizations API", () => {
       }),
     );
     await expect(api.createInvite(ORG, { role: "driver" })).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("fleet location notice", () => {
+  it("tells a fleet's drivers that the fleet sees their car's position; nobody in a workshop", () => {
+    expect(showsFleetLocationNotice("fleet", "driver")).toBe(true);
+    for (const role of ["owner", "admin", "fleet_manager", "supervisor", "mechanic", "viewer"] as const) {
+      expect(showsFleetLocationNotice("fleet", role)).toBe(false);
+    }
+    expect(showsFleetLocationNotice("service", "driver")).toBe(false);
   });
 });

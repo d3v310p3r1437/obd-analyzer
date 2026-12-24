@@ -155,6 +155,8 @@ export interface RemoteDeps {
   trackOptions?: TrackOptions;
   /** Server-checked step-up proofs for UNLOCK/ENGINE_* (absent: only `confirm: true`, as before). */
   serverStepUp?: ServerStepUp;
+  /** The web build: UNLOCK / ENGINE_* are refused here before any prompt (the server refuses them too). */
+  webClient?: boolean;
   /** SMS key delivery from the server; absent = the key can only come from elsewhere. */
   smsKeys?: SmsKeyApi;
   /** Needed with `smsKeys`: the delivered counter floor is written here. */
@@ -296,7 +298,8 @@ export function createRemoteStore(deps: RemoteDeps) {
 
     /**
      * The server proof for a high-risk command, after the local gate. `undefined` = send without one (no
-     * server step-up wired, or this session has no key: a STEP_UP_REQUIRED server then answers 403).
+     * server step-up wired). A session without a key gets `server_step_up_not_enrolled` (sign in again): the
+     * server requires the proof by default (STEP_UP_REQUIRED=1), so the request would only be refused.
      */
     const serverProof = async (
       deviceId: string,
@@ -305,7 +308,6 @@ export function createRemoteStore(deps: RemoteDeps) {
       if (!deps.serverStepUp || !needsStepUp(command)) return { ok: true, proof: undefined };
       const r = await deps.serverStepUp.proof(commandPurpose(deviceId, command));
       if (r.ok) return { ok: true, proof: r.proof };
-      if (r.error === "not_enrolled") return { ok: true, proof: undefined };
       patchCurrent({
         phase: r.error === "network" || r.error === "rate_limited" ? "send_failed" : "error",
         error: `server_step_up_${r.error}`,
@@ -399,6 +401,12 @@ export function createRemoteStore(deps: RemoteDeps) {
         if (phase === "step_up" || phase === "sending" || phase === "tracking") return;
         lastBody = null;
         lastStepUpAt = null;
+        if (deps.webClient === true && needsStepUp(command)) {
+          set({
+            current: { command, phase: "error", view: null, error: "web_client", retryAfterSeconds: null },
+          });
+          return;
+        }
         set({ current: { command, phase: "step_up", view: null, error: null, retryAfterSeconds: null } });
 
         let stepUpProof: StepUpProof | null = null;

@@ -77,7 +77,14 @@ export interface CallOptions {
 export interface AuthApi {
   requestOtp(phoneE164: string, o?: CallOptions): Promise<OtpRequestResult>;
   verifyOtp(
-    input: { phoneE164: string; code: string; deviceName?: string; stepUpPublicKey?: string },
+    input: {
+      phoneE164: string;
+      code: string;
+      deviceName?: string;
+      stepUpPublicKey?: string;
+      /** `web` from the web/PWA build: the server then refuses UNLOCK / ENGINE_* to this session. */
+      client?: "app" | "web";
+    },
     o?: CallOptions,
   ): Promise<LoginResult>;
   refresh(refreshToken: string, o?: CallOptions): Promise<TokenPair>;
@@ -103,7 +110,8 @@ export interface TelematicsApi {
     change: { vehicleId?: string; locationConsent?: boolean },
     o?: CallOptions,
   ): Promise<Device>;
-  unbindDevice(deviceId: string, o?: CallOptions): Promise<void>;
+  /** `stepUpProof`: made for `device:unbind:<deviceId>` (the server always asks for one). */
+  unbindDevice(deviceId: string, o?: CallOptions & { stepUpProof?: string }): Promise<void>;
   latestTelemetry(deviceId: string, o?: CallOptions): Promise<Telemetry | null>;
   /** One page of `[from, to)` (epoch ms), ascending; pass `nextCursor` back for the next page. */
   telemetryRange(deviceId: string, range: TelemetryRangeQuery, o?: CallOptions): Promise<TelemetryPage>;
@@ -138,6 +146,7 @@ export function createAuthApi(client: ApiClient): AuthApi {
           code: input.code,
           ...(input.deviceName !== undefined ? { deviceName: input.deviceName } : {}),
           ...(input.stepUpPublicKey !== undefined ? { stepUpPublicKey: input.stepUpPublicKey } : {}),
+          ...(input.client !== undefined ? { client: input.client } : {}),
         },
         schema: loginResultSchema,
         ...sig(o),
@@ -198,7 +207,13 @@ export function createTelematicsApi(client: ApiClient): TelematicsApi {
         ...sig(o),
       }),
     unbindDevice: (deviceId, o) =>
-      client.requestNoContent({ method: "DELETE", path: device(deviceId), auth: true, ...sig(o) }),
+      client.requestNoContent({
+        method: "DELETE",
+        path: device(deviceId),
+        auth: true,
+        ...sig(o),
+        ...(o?.stepUpProof !== undefined ? { stepUpProof: o.stepUpProof } : {}),
+      }),
     latestTelemetry: async (deviceId, o) =>
       (
         await client.request({

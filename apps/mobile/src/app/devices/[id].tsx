@@ -98,7 +98,7 @@ export default function DeviceDetailScreen() {
       onConfirm: () =>
         void devicesStore
           .getState()
-          .unbind(id)
+          .unbind(id, { message: t("devices.unbindStepUp"), cancelLabel: t("devices.cancel") })
           .then((ok) => {
             if (ok) router.back();
           }),

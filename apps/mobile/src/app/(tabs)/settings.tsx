@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { useState } from "react";
 import { View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { confirmAction } from "../../platform/confirm";
@@ -31,12 +32,19 @@ export default function SettingsScreen() {
   const session = useSession((s) => s.status);
   const phoneMasked = useSession((s) => s.phoneMasked);
   const expired = useSession((s) => s.expired);
+  // Phone: the saved garage, reports and notes stay unless the user ticks this (off by default).
+  const [removeLocal, setRemoveLocal] = useState(false);
 
   const confirmSignOut = () => {
-    // Web: sign-out also removes the browser's saved data, and with it changes not in the account yet.
-    const unsynced = signOut.unsyncedCount();
-    const message = signOut.clearsLocalData
-      ? [t("auth.signOutTextWeb"), unsynced > 0 ? t("auth.signOutUnsynced", { count: unsynced }) : null]
+    // Web: sign-out always removes the browser's saved data; the phone only when the box is ticked. Either way
+    // changes not in the account yet go with it.
+    const removes = signOut.clearsLocalData || removeLocal;
+    const unsynced = signOut.unsyncedCount({ removeLocalData: removeLocal });
+    const message = removes
+      ? [
+          signOut.clearsLocalData ? t("auth.signOutTextWeb") : t("auth.signOutTextRemove"),
+          unsynced > 0 ? t("auth.signOutUnsynced", { count: unsynced }) : null,
+        ]
           .filter((line): line is string => line !== null)
           .join("\n\n")
       : t("auth.signOutText");
@@ -46,7 +54,7 @@ export default function SettingsScreen() {
       cancelLabel: t("auth.cancel"),
       confirmLabel: t("auth.signOut"),
       destructive: true,
-      onConfirm: () => void signOut.signOut(),
+      onConfirm: () => void signOut.signOut({ removeLocalData: removeLocal }),
     });
   };
 
@@ -66,6 +74,14 @@ export default function SettingsScreen() {
               <Icon name="person-circle-outline" size={32} color={theme.colors.primary} />
               <Label style={{ flex: 1 }}>{t("auth.signedInAs", { phone: phoneMasked ?? "" })}</Label>
             </View>
+            {!signOut.clearsLocalData && (
+              <Toggle
+                label={t("auth.signOutRemoveLocal")}
+                hint={t("auth.signOutRemoveLocalHint")}
+                value={removeLocal}
+                onValueChange={setRemoveLocal}
+              />
+            )}
             <Button
               variant="outline"
               icon="log-out-outline"
