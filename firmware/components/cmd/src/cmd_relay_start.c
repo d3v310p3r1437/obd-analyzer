@@ -9,12 +9,12 @@ static const char *const k_run_names[] = {
     [OBDA_RELAY_RUN_RUNNING] = "RUNNING",       [OBDA_RELAY_RUN_STOPPED] = "STOPPED",
     [OBDA_RELAY_RUN_NOT_STARTED] = "NOT_STARTED", [OBDA_RELAY_RUN_LOW_BATTERY] = "LOW_BATTERY",
     [OBDA_RELAY_RUN_FAULT] = "FAULT",           [OBDA_RELAY_RUN_IO] = "IO",
-    [OBDA_RELAY_RUN_INVALID] = "INVALID",
+    [OBDA_RELAY_RUN_INVALID] = "INVALID",       [OBDA_RELAY_RUN_ABORTED] = "ABORTED",
 };
 
 const char *obda_relay_run_name(obda_relay_run_t r)
 {
-    if ((unsigned)r > (unsigned)OBDA_RELAY_RUN_INVALID) {
+    if ((unsigned)r > (unsigned)OBDA_RELAY_RUN_ABORTED) {
         return "INVALID";
     }
     return k_run_names[r];
@@ -27,6 +27,7 @@ obda_sms_status_t obda_relay_run_status(obda_relay_run_t r)
     case OBDA_RELAY_RUN_STOPPED:
         return OBDA_SMS_STATUS_OK;
     case OBDA_RELAY_RUN_LOW_BATTERY:
+    case OBDA_RELAY_RUN_ABORTED:
         return OBDA_SMS_STATUS_PRECOND;
     case OBDA_RELAY_RUN_NOT_STARTED:
     case OBDA_RELAY_RUN_FAULT:
@@ -140,6 +141,36 @@ static bool start_reads_on(obda_relay_t *r)
     return on;
 }
 
+static bool keep_going(obda_relay_t *r)
+{
+    return r->port.may_continue == NULL || r->port.may_continue(r->port.user);
+}
+
+/* Sleeps ms. With a may_continue port: in OBDA_RELAY_POLL_MS slices, false as soon as it says stop. */
+static bool wait_guarded(obda_relay_t *r, uint32_t ms)
+{
+    if (r->port.may_continue == NULL) {
+        r->port.sleep_ms(r->port.user, ms);
+        return true;
+    }
+    while (ms > 0u) {
+        uint32_t step = ms < OBDA_RELAY_POLL_MS ? ms : OBDA_RELAY_POLL_MS;
+        r->port.sleep_ms(r->port.user, step);
+        ms -= step;
+        if (!keep_going(r)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+#define WAIT_OR_ABORT(r, ms)                                                                                           \
+    do {                                                                                                               \
+        if (!wait_guarded((r), (ms))) {                                                                                \
+            return fail((r), OBDA_RELAY_RUN_ABORTED);                                                                  \
+        }                                                                                                              \
+    } while (0)
+
 static obda_relay_run_t latch_running(obda_relay_t *r)
 {
     SET_OR_FAIL(r, OBDA_RELAY_ACC, true);
@@ -172,17 +203,23 @@ obda_relay_run_t obda_relay_run(obda_relay_t *r, const obda_cmd_plan_t *plan)
     if (!all_off(r)) {
         return fail(r, OBDA_RELAY_RUN_IO);
     }
+    if (!keep_going(r)) {
+        return fail(r, OBDA_RELAY_RUN_ABORTED);
+    }
     if (p->bypass) {
         SET_OR_FAIL(r, OBDA_RELAY_BYPASS, true);
-        r->port.sleep_ms(r->port.user, p->bypass_ms);
+        WAIT_OR_ABORT(r, p->bypass_ms);
     }
     SET_OR_FAIL(r, OBDA_RELAY_IGN1, true);
     SET_OR_FAIL(r, OBDA_RELAY_IGN2, true);
-    r->port.sleep_ms(r->port.user, p->prime_ms);
+    WAIT_OR_ABORT(r, p->prime_ms);
 
     for (uint8_t attempt = 0; attempt < p->attempts; attempt++) {
         if (attempt > 0u) {
-            r->port.sleep_ms(r->port.user, p->rest_ms);
+            WAIT_OR_ABORT(r, p->rest_ms);
+        }
+        if (!keep_going(r)) {
+            return fail(r, OBDA_RELAY_RUN_ABORTED);
         }
         if (r->port.engine(r->port.user) == OBDA_YES) {
             return latch_running(r); /* it runs (e.g. caught after the last release) */
@@ -202,6 +239,9 @@ obda_relay_run_t obda_relay_run(obda_relay_t *r, const obda_cmd_plan_t *plan)
             if (r->port.engine(r->port.user) == OBDA_YES) {
                 running = true;
                 break;
+            }
+            if (!keep_going(r)) {
+                return fail(r, OBDA_RELAY_RUN_ABORTED); /* starter first: all_off releases it */
             }
         }
         SET_OR_FAIL(r, OBDA_RELAY_START, false);

@@ -32,7 +32,10 @@ export function lockAction(overrides: Partial<Action> = {}): Action {
   return {
     wake: { method: "none" },
     preconditions: ["speed_zero"],
-    steps: [{ ecu: "body", request: "2F900003", expect: "6F9000", verified: true, evidence: [TRACE] }],
+    steps: [
+      { ecu: "body", request: "2F900003", expect: "6F9000", verified: true, evidence: [TRACE] },
+      { ecu: "body", request: "2F900000", expect: "6F9000", verified: true, evidence: [TRACE] },
+    ],
     verified: true,
     ...overrides,
   };

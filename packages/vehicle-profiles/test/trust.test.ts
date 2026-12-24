@@ -45,7 +45,10 @@ describe("write eligibility (CLAUDE.md rule 7)", () => {
       ecus: [ecu({ name: "body", tx: 0x750, rx: 0x758, verified: false, evidence: [] })],
     });
     const r = actionWriteEligibility(pr, "LOCK");
-    expect(r.ok ? [] : r.reasons).toEqual(['action "LOCK" step 0: ECU "body" is not verified']);
+    expect(r.ok ? [] : r.reasons).toEqual([
+      'action "LOCK" step 0: ECU "body" is not verified',
+      'action "LOCK" step 1: ECU "body" is not verified',
+    ]);
   });
 
   it("refuses an action whose step addresses an unknown ECU", () => {
@@ -142,7 +145,7 @@ describe("write eligibility (CLAUDE.md rule 7)", () => {
   });
 
   it("accepts every allowed step service with a long-enough request", () => {
-    for (const request of ["1003", "2F900003", "3001FF", "3101FF00", "3B0101"]) {
+    for (const request of ["1003", "2F900003", "3001FF", "31010203", "3B0101"]) {
       const step = { ecu: "body", request, expect: "50", verified: true, evidence: [TRACE] };
       expect(
         actionWriteEligibility(profile({ actions: { LOCK: lockAction({ steps: [step] }) } }), "LOCK"),

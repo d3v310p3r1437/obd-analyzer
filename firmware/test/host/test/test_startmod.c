@@ -48,6 +48,8 @@ static void good_vehicle(void)
     veh.battery_mv = 12600u;
     veh.battery_at_ms = now;
     veh.power_state = OBDA_POWER_STANDBY;
+    veh.sources = OBDA_IL_SRC_GNSS | OBDA_IL_SRC_BRAKE; /* no OBD: GNSS and a wired brake switch */
+    set_flag(&veh.brake_pressed, OBDA_NO);
 }
 
 static void at(uint64_t t)
@@ -293,7 +295,10 @@ static void test_no_start_pulse_when_engine_running_or_unknown(void)
 static void test_no_stop_pulse_when_engine_off_on_a_toggling_input(void)
 {
     obda_cmd_plan_t plan;
+    /* GENERIC_PULSE has no status input: the engine reading decides */
+    module(OBDA_SM_GENERIC_PULSE, OBDA_IL_TRANS_AUTOMATIC);
     TEST_ASSERT_TRUE(cfg.start_module.same_input_toggles);
+    TEST_ASSERT_FALSE(cfg.start_module.has_status_input);
     EXPECT(OBDA_IL_ALLOW, obda_il_history_record(&hist, &cfg, cmd("ENGINE_START"), false, now) == OBDA_OK
                               ? OBDA_IL_ALLOW
                               : OBDA_IL_INVALID_ARG);
@@ -305,6 +310,78 @@ static void test_no_stop_pulse_when_engine_off_on_a_toggling_input(void)
     set_flag(&veh.engine_running, OBDA_YES);
     EXPECT(OBDA_IL_ALLOW, obda_cmd_plan_build(cmd("ENGINE_STOP"), NULL, &veh, &cfg, now, &plan));
     TEST_ASSERT_EQUAL_INT(OBDA_PLAN_MODULE_PULSES, plan.kind);
+}
+
+/* Finding D: with a status input, that input decides the stop pulse. The voltage can still read
+ * "running" just after the module ended its own run; a toggle pulse then would restart it. */
+static void test_status_input_wins_for_the_stop_pulse(void)
+{
+    obda_cmd_plan_t plan;
+    TEST_ASSERT_TRUE(cfg.start_module.has_status_input); /* Directed */
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_history_record(&hist, &cfg, cmd("ENGINE_START"), false, now));
+    set_flag(&veh.engine_running, OBDA_YES); /* charging voltage */
+    set_flag(&veh.module_running, OBDA_NO);  /* the module says it does not run the engine */
+    EXPECT(OBDA_IL_ENGINE_NOT_RUNNING, obda_cmd_plan_build(cmd("ENGINE_STOP"), NULL, &veh, &cfg, now, &plan));
+    EXPECT(OBDA_IL_ENGINE_NOT_RUNNING, eval("ENGINE_STOP"));
+    veh.module_running = (obda_il_flag_t){OBDA_UNKNOWN, 0u};
+    EXPECT(OBDA_IL_ENGINE_STATE_UNKNOWN, obda_cmd_plan_build(cmd("ENGINE_STOP"), NULL, &veh, &cfg, now, &plan));
+    EXPECT(OBDA_IL_ENGINE_STATE_UNKNOWN, eval("ENGINE_STOP"));
+    set_flag(&veh.module_running, OBDA_YES);
+    EXPECT(OBDA_IL_ALLOW, obda_cmd_plan_build(cmd("ENGINE_STOP"), NULL, &veh, &cfg, now, &plan));
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_STOP"));
+}
+
+/* Finding A + B on a module car without OBD: the ignition is on while the engine runs and there
+ * is no car speed. Stop and auto-stop work on GNSS still + no brake since the start; a second
+ * toggle pulse waits OBDA_IL_STOP_RETRY_MS; the session closes when the module reads off. */
+static void test_module_session_with_ignition_on_and_no_car_speed(void)
+{
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_history_record(&hist, &cfg, cmd("ENGINE_START"), false, now));
+    uint64_t start = now;
+    at(start + 5000u);
+    set_flag(&veh.ignition_on, OBDA_YES);
+    set_flag(&veh.engine_running, OBDA_YES);
+    set_flag(&veh.module_running, OBDA_YES);
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_RUNNING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_STOP"));
+    /* the stop pulse went out but did not take */
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_history_record(&hist, &cfg, cmd("ENGINE_STOP"), false, now));
+    TEST_ASSERT_TRUE(hist.remote_active);
+    EXPECT(OBDA_IL_COOLDOWN, eval("ENGINE_STOP")); /* never a second toggle right away */
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOPPING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    uint64_t attempt = now;
+    at(attempt + OBDA_IL_STOP_RETRY_MS);
+    set_flag(&veh.ignition_on, OBDA_YES);
+    set_flag(&veh.engine_running, OBDA_YES);
+    set_flag(&veh.module_running, OBDA_YES);
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_STOP"));
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_RUNNING, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    /* the 15 min auto-stop fires with the ignition on */
+    at(start + cfg.max_runtime_ms);
+    set_flag(&veh.ignition_on, OBDA_YES);
+    set_flag(&veh.engine_running, OBDA_YES);
+    set_flag(&veh.module_running, OBDA_YES);
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    obda_cmd_plan_t plan;
+    EXPECT(OBDA_IL_ALLOW, obda_cmd_plan_build(cmd("ENGINE_STOP"), NULL, &veh, &cfg, now, &plan));
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_il_history_record(&hist, &cfg, cmd("ENGINE_STOP"), false, now));
+    /* the module reads "not running" after our stop (voltage still high): session over */
+    set_flag(&veh.module_running, OBDA_NO);
+    TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_ENDED_ENGINE_OFF, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    TEST_ASSERT_FALSE(hist.remote_active);
+}
+
+/* Without a brake input or GNSS the start is refused: nothing could stop it again. */
+static void test_module_start_needs_a_standstill_source_for_later(void)
+{
+    veh.sources = OBDA_IL_SRC_GNSS;
+    EXPECT(OBDA_IL_STANDSTILL_UNPROVABLE, eval("ENGINE_START"));
+    obda_cmd_plan_t plan;
+    EXPECT(OBDA_IL_STANDSTILL_UNPROVABLE, gate("ENGINE_START", &plan));
+    TEST_ASSERT_EQUAL_INT(OBDA_PLAN_NONE, plan.kind);
+    at(T0);
+    set_flag(&veh.brake_pressed, OBDA_YES);
+    EXPECT(OBDA_IL_BRAKE_PRESSED, eval("ENGINE_START"));
 }
 
 static void test_transmission_unknown_refuses_start(void)
@@ -320,8 +397,23 @@ static void test_transmission_unknown_refuses_start(void)
 static void manual_ready(void)
 {
     module(OBDA_SM_DIRECTED, OBDA_IL_TRANS_MANUAL);
+    cfg.manual_start_opt_in = true; /* G4: the install opted in */
     set_flag(&veh.handbrake_on, OBDA_YES);
     veh.mt_reserved = true;
+}
+
+/* G4 (owner decision 2026-12-24): a manual car starts only on an install that opted in. */
+static void test_manual_needs_the_install_opt_in(void)
+{
+    manual_ready();
+    EXPECT(OBDA_IL_ALLOW, eval("ENGINE_START"));
+    cfg.manual_start_opt_in = false;
+    EXPECT(OBDA_IL_MANUAL_UNSUPPORTED, eval("ENGINE_START"));
+    obda_cmd_plan_t plan;
+    EXPECT(OBDA_IL_MANUAL_UNSUPPORTED, obda_cmd_plan_build(cmd("ENGINE_START"), NULL, &veh, &cfg, now, &plan));
+    obda_il_config_t d;
+    obda_il_config_default(&d);
+    TEST_ASSERT_FALSE(d.manual_start_opt_in);
 }
 
 static void test_manual_starts_only_reserved_with_handbrake(void)
@@ -411,6 +503,7 @@ static void test_manual_session_stops_when_reservation_lost(void)
     TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_RUNNING, obda_il_remote_tick(&hist, &veh, &cfg, now));
     veh.mt_reserved = false; /* a door opened */
     TEST_ASSERT_EQUAL_INT(OBDA_IL_RS_STOP_NOW, obda_il_remote_tick(&hist, &veh, &cfg, now));
+    set_flag(&veh.module_running, OBDA_YES);
     obda_cmd_plan_t plan;
     EXPECT(OBDA_IL_ALLOW, obda_cmd_plan_build(cmd("ENGINE_STOP"), NULL, &veh, &cfg, now, &plan));
     TEST_ASSERT_EQUAL_INT(OBDA_PLAN_MODULE_PULSES, plan.kind);
@@ -579,6 +672,10 @@ int main(void)
     RUN_TEST(test_module_path_keeps_the_usual_conditions);
     RUN_TEST(test_no_start_pulse_when_engine_running_or_unknown);
     RUN_TEST(test_no_stop_pulse_when_engine_off_on_a_toggling_input);
+    RUN_TEST(test_status_input_wins_for_the_stop_pulse);
+    RUN_TEST(test_module_session_with_ignition_on_and_no_car_speed);
+    RUN_TEST(test_module_start_needs_a_standstill_source_for_later);
+    RUN_TEST(test_manual_needs_the_install_opt_in);
     RUN_TEST(test_transmission_unknown_refuses_start);
     RUN_TEST(test_manual_starts_only_reserved_with_handbrake);
     RUN_TEST(test_manual_needs_a_module_with_reservation_mode);

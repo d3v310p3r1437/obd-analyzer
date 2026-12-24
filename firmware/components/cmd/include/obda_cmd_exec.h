@@ -16,8 +16,15 @@
  *      plan at that step. Frames from any other id are ignored. The step's delay_ms follows;
  *   5. on a failure after a step that left an ECU outside the default session, the plan's own
  *      later "10 01" / "10 81" step for that ECU is still sent (best effort) so the ECU goes back
- *      to the default session where the plan says so. Nothing else is ever added;
+ *      to the default session where the plan says so; likewise the plan's own later 0x2F
+ *      returnControlToECU for an output a 0x2F step of this run took over. Nothing else is ever
+ *      added;
  *   6. bus->end.
+ * Between steps (review 2026-12-24, finding C): before every step after the first the optional
+ * may_continue port is asked (the device re-checks the vehicle with obda_il_continue); false stops
+ * the plan there (ABORTED, with the cleanup of step 5). A body command (LOCK, UNLOCK, MIRROR_*)
+ * plan stops once it has run OBDA_EXEC_BODY_PLAN_MAX_MS (TIME_LIMIT, cleanup as well), NRC 0x78
+ * waits included.
  * The executor has no API that takes a raw frame or an arbitrary request: the bus is reached
  * only through a plan, and plans are built only from verified profile actions (rule 2, rule 7).
  *
@@ -49,6 +56,7 @@ extern "C" {
 
 #define OBDA_EXEC_RESP_MAX 256u /* longest response kept; a longer one fails the step */
 #define OBDA_EXEC_NO_STEP 0xFFu
+#define OBDA_EXEC_BODY_PLAN_MAX_MS 10000u /* whole body-command plan, owner decision 2026-12-24 */
 
 /* All values are `unverified` defaults (bench check, docs/OWNER-ACTIONS.md). */
 typedef struct {
@@ -73,6 +81,8 @@ typedef enum {
     OBDA_EXEC_PENDING_LIMIT, /* more than max_pending NRC 0x78 */
     OBDA_EXEC_UNEXPECTED,   /* positive response that does not start with `expect` */
     OBDA_EXEC_TRANSPORT,    /* ISO-TP error (flow control, sequence, too long) */
+    OBDA_EXEC_ABORTED,      /* may_continue said stop between two steps */
+    OBDA_EXEC_TIME_LIMIT,   /* body-command plan over OBDA_EXEC_BODY_PLAN_MAX_MS */
 } obda_exec_status_t;
 
 /* Stable short name for logs ("OK", "NEGATIVE", ...). Never NULL. */
@@ -96,6 +106,9 @@ typedef struct {
     /* Optional: answers STATUS / LOCATE (kind NONE plans). NULL = UNSUPPORTED. */
     void (*report)(void *user, const obda_pipe_exec_request_t *req, obda_pipe_exec_result_t *out);
     void *report_user;
+    /* Optional: asked before each step after the first; false stops the plan (ABORTED). NULL = none. */
+    bool (*may_continue)(void *user, const obda_cmd_plan_t *plan);
+    void *guard_user;
     obda_exec_report_t last; /* report of the last run, for logs */
     uint8_t resp[OBDA_EXEC_RESP_MAX];
 } obda_cmd_exec_t;

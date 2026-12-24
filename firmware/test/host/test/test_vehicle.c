@@ -30,7 +30,7 @@ static const uint8_t k_req_ign[] = {0x01u, 0x1Fu};
 static const uint8_t k_req_locked[] = {0x22u, 0xF0u, 0x30u};
 static const uint8_t k_req_write[] = {0x2Fu, 0x00u, 0x01u, 0x03u};
 
-#define SIG(kind, ecu, req, off, bit, dec) {(kind), (ecu), (req), (uint8_t)sizeof(req), (off), (bit), (dec)}
+#define SIG(kind, ecu, req, off, bit, dec) {(kind), (ecu), (req), (uint8_t)sizeof(req), (off), (bit), (dec), true}
 
 static const obda_profile_signal_t k_signals[] = {
     SIG(OBDA_SIGNAL_GEAR_PARK, FIXTURE_ECU_ENGINE, k_req_gear, 3u, 0u, OBDA_SIGNAL_DECODE_FLAG_BIT),
@@ -412,6 +412,10 @@ static void test_entry_checks(void)
     TEST_ASSERT_FALSE(obda_vs_entry_ok(&e));
     s[0].decode = OBDA_SIGNAL_DECODE_FLAG_BIT;
     TEST_ASSERT_TRUE(obda_vs_entry_ok(&e));
+    /* the signal itself not verified (review 2026-12-24): never read, even on a verified ECU */
+    s[0].verified = false;
+    TEST_ASSERT_FALSE(obda_vs_entry_ok(&e));
+    s[0].verified = true;
     /* two signals of one kind */
     s[1] = s[0];
     e.signal_count = 2u;
@@ -779,6 +783,54 @@ static void test_wired_doors_hood_open_wins_and_handbrake(void)
     TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().hood_closed.value);
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_vs_on_wired(&V, OBDA_VS_WIRED_COUNT, OBDA_YES, g_now));
     TEST_ASSERT_EQUAL_INT(OBDA_ERR_INVALID_ARG, obda_vs_on_wired(NULL, OBDA_VS_WIRED_HANDBRAKE, OBDA_YES, g_now));
+}
+
+/* Brake switch: pressed now, a latched press between samples, and the standstill sources the
+ * interlock uses to decide whether a start could ever be stopped again (finding A). */
+static void test_wired_brake_latch_module_status_and_sources(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(0u, snap().sources);
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().brake_pressed.value);
+    TEST_ASSERT_FALSE(snap().brake_press_seen);
+    wired(OBDA_VS_WIRED_BRAKE, OBDA_NO);
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().brake_pressed.value);
+    TEST_ASSERT_EQUAL_UINT8(OBDA_IL_SRC_BRAKE, snap().sources);
+    uint64_t pressed_at = g_now;
+    wired(OBDA_VS_WIRED_BRAKE, OBDA_YES); /* e.g. the edge interrupt */
+    g_now += 100u;
+    wired(OBDA_VS_WIRED_BRAKE, OBDA_NO); /* released before the next sample */
+    obda_il_vehicle_t v = snap();
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, v.brake_pressed.value);
+    TEST_ASSERT_TRUE(v.brake_press_seen);
+    TEST_ASSERT_EQUAL_UINT64(pressed_at, v.brake_press_ms);
+    /* an older press never moves the latch back */
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_on_wired(&V, OBDA_VS_WIRED_BRAKE, OBDA_YES, pressed_at - 5u));
+    TEST_ASSERT_EQUAL_UINT64(pressed_at, snap().brake_press_ms);
+    wired(OBDA_VS_WIRED_BRAKE, OBDA_NO);
+    /* the module status output is passed on as it is (finding D) */
+    TEST_ASSERT_EQUAL_INT(OBDA_UNKNOWN, snap().module_running.value);
+    wired(OBDA_VS_WIRED_MODULE_RUNNING, OBDA_NO);
+    TEST_ASSERT_EQUAL_INT(OBDA_NO, snap().module_running.value);
+    /* GNSS: once the receiver sent anything */
+    obda_gnss_fix_t nofix;
+    memset(&nofix, 0, sizeof nofix);
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_on_gnss(&V, &nofix, g_now));
+    TEST_ASSERT_EQUAL_UINT8(OBDA_IL_SRC_BRAKE | OBDA_IL_SRC_GNSS, snap().sources);
+    /* car speed: only with CAN reads on and a speed signal in the selected profile */
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_set_profile(&V, &k_entry));
+    TEST_ASSERT_EQUAL_UINT8(0u, snap().sources & OBDA_IL_SRC_CAR_SPEED);
+    obda_vs_config_t c;
+    obda_vs_config_default(&c);
+    TEST_ASSERT_FALSE(c.can_reads);
+    c.can_reads = true;
+    obda_vs_t with_reads;
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_init(&with_reads, &c));
+    obda_il_vehicle_t out;
+    obda_vs_snapshot(&with_reads, g_now, &out);
+    TEST_ASSERT_EQUAL_UINT8(0u, out.sources); /* no profile yet */
+    TEST_ASSERT_EQUAL_INT(OBDA_OK, obda_vs_set_profile(&with_reads, &k_entry));
+    obda_vs_snapshot(&with_reads, g_now, &out);
+    TEST_ASSERT_EQUAL_UINT8(OBDA_IL_SRC_CAR_SPEED, out.sources);
 }
 
 static void test_profile_change_clears_readings(void)
@@ -1521,6 +1573,7 @@ int main(void)
     RUN_TEST(test_reads_decode_and_stamp);
     RUN_TEST(test_failed_reads_are_unknown);
     RUN_TEST(test_only_standard_obd_while_engine_runs_or_moving);
+    RUN_TEST(test_wired_brake_latch_module_status_and_sources);
     RUN_TEST(test_profile_change_clears_readings);
     RUN_TEST(test_wired_no_obd_engine_off_needs_ignition_wire_and_no_charge);
     RUN_TEST(test_wired_module_status_says_running_only);
