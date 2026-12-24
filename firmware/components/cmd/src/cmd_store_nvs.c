@@ -16,6 +16,9 @@ typedef struct {
     uint8_t next;
 } cache_blob_t;
 
+/* load_kids tells a version 2 kid table from a version 3 one by the blob size. */
+_Static_assert(sizeof(obda_pipe_kid_t) != sizeof(obda_pipe_kid_v2_t), "kid rows of store versions 2 and 3 differ in size");
+
 static RTC_NOINIT_ATTR obda_pipe_volatile_t s_rtc_vol;
 static RTC_NOINIT_ATTR uint32_t s_rtc_crc;
 
@@ -93,6 +96,32 @@ static bool load_tfloor(nvs_handle_t h, uint32_t *out)
     return err == ESP_OK;
 }
 
+/*
+ * The kid table: version 3 rows as they are, or version 2 rows converted (obda_pipe_kids_from_v2). A
+ * store whose "ver" still says 2 may already hold version 3 rows when a power loss came between the first
+ * version 3 save of "kids" and of "ver" (save_durable rewrites both): the blob size tells which.
+ */
+static bool load_kids(nvs_handle_t h, uint32_t ver, obda_pipe_kid_t out[OBDA_PIPE_MAX_KIDS])
+{
+    size_t got = 0u;
+    if (nvs_get_blob(h, "kids", NULL, &got) != ESP_OK) {
+        return false;
+    }
+    if (got == sizeof(obda_pipe_kid_t) * OBDA_PIPE_MAX_KIDS) {
+        return get_exact(h, "kids", out, got) == ESP_OK;
+    }
+    if (ver != 2u || got != sizeof(obda_pipe_kid_v2_t) * OBDA_PIPE_MAX_KIDS) {
+        return false;
+    }
+    static obda_pipe_kid_v2_t old[OBDA_PIPE_MAX_KIDS]; /* modem task only; not on its stack */
+    bool ok = get_exact(h, "kids", old, sizeof old) == ESP_OK;
+    if (ok) {
+        obda_pipe_kids_from_v2(old, out);
+    }
+    wipe(old, sizeof old);
+    return ok;
+}
+
 static obda_err_t load_durable(void *user, obda_pipe_durable_t *out)
 {
     (void)user;
@@ -119,12 +148,11 @@ static obda_err_t load_durable(void *user, obda_pipe_durable_t *out)
     }
     obda_err_t result = OBDA_ERR_PARSE;
     cache_blob_t cache;
-    if (err == ESP_OK && ver == OBDA_PIPE_STORE_VERSION &&
-        get_exact(h, "kids", out->kids, sizeof out->kids) == ESP_OK &&
+    if (err == ESP_OK && (ver == OBDA_PIPE_STORE_VERSION || ver == 2u) && load_kids(h, ver, out->kids) &&
         nvs_get_u32(h, "mctr", &out->mqtt_last_ctr) == ESP_OK &&
         get_exact(h, "cache", &cache, sizeof cache) == ESP_OK && load_kver(h, &out->kid_table_ver) &&
         load_tfloor(h, &out->time_floor)) {
-        out->version = ver;
+        out->version = OBDA_PIPE_STORE_VERSION; /* version 2 is converted; the next save writes version 3 */
         memcpy(out->cache, cache.cache, sizeof out->cache);
         out->cache_next = cache.next;
         result = OBDA_OK; /* obda_pipe_init checks the contents */
@@ -141,9 +169,12 @@ static obda_err_t save_durable(void *user, const obda_pipe_durable_t *state, uin
         return OBDA_ERR_INVALID_ARG;
     }
     uint32_t ver = 0u;
-    bool first = nvs_get_u32(h, "ver", &ver) == ESP_ERR_NVS_NOT_FOUND;
-    if (first) {
-        parts = OBDA_PIPE_SAVE_ALL; /* the first save writes everything, then "ver" */
+    esp_err_t got_ver = nvs_get_u32(h, "ver", &ver);
+    bool first = got_ver == ESP_ERR_NVS_NOT_FOUND;
+    /* First save, or a store of an older version (converted on load): everything, then "ver". */
+    bool rewrite = first || (got_ver == ESP_OK && ver != OBDA_PIPE_STORE_VERSION);
+    if (rewrite) {
+        parts = OBDA_PIPE_SAVE_ALL;
     }
     esp_err_t err = ESP_OK;
     if (err == ESP_OK && (parts & OBDA_PIPE_SAVE_KIDS) != 0u) {
@@ -165,7 +196,7 @@ static obda_err_t save_durable(void *user, const obda_pipe_durable_t *state, uin
     if (err == ESP_OK && (parts & OBDA_PIPE_SAVE_FLOOR) != 0u) {
         err = nvs_set_u32(h, "tfloor", state->time_floor);
     }
-    if (err == ESP_OK && first) {
+    if (err == ESP_OK && rewrite) {
         err = nvs_set_u32(h, "ver", OBDA_PIPE_STORE_VERSION);
     }
     if (err == ESP_OK) {

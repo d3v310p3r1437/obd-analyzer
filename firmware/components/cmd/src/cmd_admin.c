@@ -151,7 +151,17 @@ static bool parse_role(const obda_json_node_t *n, uint8_t *out)
     return true;
 }
 
-/* One kids[] element: exactly the five keys, or six with sms_to. */
+/* An optional u32 that is absent when 0: absent -> 0; present -> 1..UINT32_MAX, anything else fails. */
+static bool optional_positive_u32(const obda_json_node_t *n, uint32_t *out)
+{
+    *out = 0u;
+    if (n == NULL) {
+        return true;
+    }
+    return as_u32(n, out) && *out != 0u;
+}
+
+/* One kids[] element: exactly the five keys, plus any of sms_to, gen and ctr_floor. */
 static bool check_entry(const obda_json_doc_t *doc, uint32_t idx, obda_admin_kid_t *dst)
 {
     const obda_json_node_t *e = &doc->nodes[idx];
@@ -164,9 +174,15 @@ static bool check_entry(const obda_json_doc_t *doc, uint32_t idx, obda_admin_kid
         }
     }
     const obda_json_node_t *sms_to = member(doc, idx, "sms_to");
-    size_t expected = sizeof k_entry_keys / sizeof k_entry_keys[0] + (sms_to != NULL ? 1u : 0u);
+    const obda_json_node_t *gen = member(doc, idx, "gen");
+    const obda_json_node_t *ctr_floor = member(doc, idx, "ctr_floor");
+    size_t expected = sizeof k_entry_keys / sizeof k_entry_keys[0] + (sms_to != NULL ? 1u : 0u) +
+                      (gen != NULL ? 1u : 0u) + (ctr_floor != NULL ? 1u : 0u);
     if (e->count != expected) {
         return false; /* an unknown key */
+    }
+    if (!optional_positive_u32(gen, &dst->gen) || !optional_positive_u32(ctr_floor, &dst->ctr_floor)) {
+        return false;
     }
     const obda_json_node_t *kid = member(doc, idx, "kid");
     const obda_json_node_t *user_id = member(doc, idx, "user_id");
@@ -195,7 +211,9 @@ static bool check_entry(const obda_json_doc_t *doc, uint32_t idx, obda_admin_kid
 static bool check_schema(const obda_json_doc_t *doc, uint32_t payload, obda_admin_table_t *out)
 {
     const obda_json_node_t *p = &doc->nodes[payload];
-    if (p->count != sizeof k_payload_keys / sizeof k_payload_keys[0]) {
+    const obda_json_node_t *mqtt_floor = member(doc, payload, "mqtt_ctr_floor");
+    if (p->count != sizeof k_payload_keys / sizeof k_payload_keys[0] + (mqtt_floor != NULL ? 1u : 0u) ||
+        !optional_positive_u32(mqtt_floor, &out->mqtt_ctr_floor)) {
         return false;
     }
     for (size_t k = 0u; k < sizeof k_payload_keys / sizeof k_payload_keys[0]; k++) {
