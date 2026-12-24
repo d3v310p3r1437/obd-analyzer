@@ -6,7 +6,10 @@
  * What exists today, and what it means:
  *   - store: NVS + RTC (obda_cmd_store_nvs.h). No factory keys -> the service does not start.
  *   - clock: RTC microseconds (kept across deep sleep); wall time untrusted until
- *     obda_cmd_service_set_wall_time() is called with a GNSS/NITZ/server time.
+ *     obda_cmd_service_set_wall_time() is called with a trusted time. The vehicle-state service
+ *     feeds it from GNSS RMC (obda_nmea_rmc_time, 'A' fix only); NITZ is not wired (OWNER-ACTIONS).
+ *     obda_clock_set ignores a time that lags the signed floor or steps the clock back
+ *     (command-protocol.md section 10).
  *   - vehicle state: from the hooks of the vehicle-state service (obda_vehicle_service.h, set
  *     with obda_cmd_service_set_vehicle_hooks); without hooks all unknown until
  *     obda_cmd_service_set_vehicle() is fed, so every body/engine command is refused (fail-safe).
@@ -58,7 +61,8 @@ void obda_cmd_service_on_sms_sent(bool ok, int32_t cms_error);
 /* Latest vehicle snapshot (copied); NULL clears it to "all unknown". */
 void obda_cmd_service_set_vehicle(const obda_il_vehicle_t *vehicle);
 
-/* Wall time from a trusted source (GNSS, NITZ, server); trusted = false forgets it. */
+/* Wall time from a trusted source (GNSS today); trusted = false forgets it. Checked by obda_clock_set
+ * against the pipeline's signed lower bound: a time that lags it or steps back is ignored. */
 void obda_cmd_service_set_wall_time(uint32_t unix_s, bool trusted);
 
 /*

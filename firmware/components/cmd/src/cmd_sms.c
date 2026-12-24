@@ -195,7 +195,12 @@ obda_sms_result_t obda_sms_verify(const char *text, size_t len, const obda_sms_v
     }
     out->commit_ctr = true;
 
-    /* 5. Time window, only with a trusted clock and a known ts. */
+    /* 5. Time (command-protocol.md section 10.6): a high-risk command (UNL, EST) must carry its ts;
+     * the window applies only with a trusted clock and a known ts. Without a trusted clock the
+     * pipeline refuses UNL / EST later (CLOCK_UNTRUSTED). */
+    if (cmd->risk == OBDA_CMD_RISK_HIGH && ts == 0u) {
+        return OBDA_SMS_EXPIRED;
+    }
     if (ctx->clock_trusted && ts != 0u) {
         uint32_t diff = ctx->now > ts ? ctx->now - ts : ts - ctx->now;
         if (diff > OBDA_SMS_TS_WINDOW_S) {

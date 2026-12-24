@@ -178,6 +178,11 @@ def build_sms() -> dict:
         neg("ts window edge accepted", base, "OK", clock_trusted=True, now=1727600300),
         neg("ts ignored when clock untrusted", base, "OK", clock_trusted=False, now=1),
         neg("ts=0 accepted with trusted clock", vectors[2]["sms"], "OK", clock_trusted=True, now=1727600000, last_ctr=143),
+        # command-protocol.md section 10.6: a high-risk command (UNL, EST) must carry its ts.
+        neg("high-risk ts=0 refused with trusted clock (UNL)", sms(k_user, "UNL", KID, 145, 0), "EXPIRED",
+            clock_trusted=True, now=1727600000, last_ctr=144),
+        neg("high-risk ts=0 refused with untrusted clock (EST)", sms(k_user, "EST", KID, 148, 0), "EXPIRED",
+            clock_trusted=False, now=1727600000, last_ctr=147),
         neg("format: wrong version", "2" + base[1:], "FORMAT"),
         neg("format: unknown command", sms(k_user, "XYZ", KID, 142, 1727600000), "FORMAT"),
         neg("format: lower-case command", base.replace(".LCK.", ".lck.", 1), "FORMAT"),

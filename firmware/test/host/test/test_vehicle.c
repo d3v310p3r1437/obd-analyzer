@@ -1493,7 +1493,7 @@ static void test_pipeline_status_and_locate_bytes(void)
     (void)obda_vs_refresh(&V, &k_reader, g_now);
     g_now += 1000u;
     power(OBDA_POWER_STANDBY, 12600u, OBDA_NO);
-    g_wall = 1727600006u;
+    g_wall = 1727600100u; /* the STATUS vector's issued_at: the golden ts */
     g_wall_trusted = true;
     TEST_ASSERT_EQUAL_INT(OBDA_PIPE_EXECUTED, mqtt_in(mqtt_vector(2u), &out));
     TEST_ASSERT_EQUAL_INT(OBDA_SMS_STATUS_OK, out.status);

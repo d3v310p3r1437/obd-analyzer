@@ -9,6 +9,7 @@ import {
   type SmsReplyStatus,
   commandToSmsCode,
   encodeSms,
+  isHighRiskSmsCode,
   smsCodeToCommand,
   verifySmsReply,
 } from "@obda/protocol";
@@ -154,7 +155,10 @@ export async function reserveCounter(
   return { ok: true, ctr: next };
 }
 
-/** Earliest clock the app trusts (2024-01-01); before it the SMS says ts = 0 ("unknown", spec §3). */
+/**
+ * Earliest clock the app trusts (2024-01-01); before it the SMS says ts = 0 ("unknown", spec §3), which
+ * only the low-risk commands may send (UNLOCK is refused with `clock_unknown`, spec §10.6).
+ */
 export const MIN_TRUSTED_CLOCK_MS = Date.UTC(2024, 0, 1);
 
 export function smsTimestamp(nowMs: number): number {
@@ -166,7 +170,13 @@ export function smsTimestamp(nowMs: number): number {
 // --- signing --------------------------------------------------------------------------------------------
 
 export type SmsSignError =
-  "not_allowed" | "step_up_required" | "not_configured" | "counter_exhausted" | "counter_store" | "failed";
+  | "not_allowed"
+  | "clock_unknown"
+  | "step_up_required"
+  | "not_configured"
+  | "counter_exhausted"
+  | "counter_store"
+  | "failed";
 
 export type SmsSignResult =
   { ok: true; text: string; ctr: number; kid: string } | { ok: false; error: SmsSignError };
@@ -189,6 +199,11 @@ export function createSmsSigner(deps: SmsSignerDeps): SmsSigner {
 
   async function signOnce(deviceId: string, command: CommandCode, stepUp: StepUpProof | null) {
     if (!smsAllowed(command)) return { ok: false, error: "not_allowed" } as const;
+    // UNLOCK must carry a real time (command-protocol.md §10.6): the device answers ts = 0 with EXPIRED,
+    // so do not spend a counter or the confirmation on it.
+    if (isHighRiskSmsCode(commandToSmsCode(command)) && smsTimestamp(now()) === 0) {
+      return { ok: false, error: "clock_unknown" } as const;
+    }
     if (!consumeStepUp(stepUp, smsPurpose(deviceId, command), now())) {
       return { ok: false, error: "step_up_required" } as const;
     }

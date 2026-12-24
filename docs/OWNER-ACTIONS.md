@@ -131,6 +131,16 @@
   профайлын sha256, interlock signal-ууд `obda_profile.h`-д талбаргүй тул түр `firmware/profiles/include/obda_profile_set.h`
   -д; (4) `firmware/profiles/` ESP-IDF build-д хараахан холбогдоогүй (бодит профайл P2-03/P4-03-аар ирэхэд component
   болгоно).
+- [ ] **Командын хугацаа ба төхөөрөмжийн цаг (2026-12-23, `fix/cmd-time-trust`)** — `docs/specs/command-protocol.md §10`,
+  `firmware/components/cmd/src/cmd_clock.c`, `cmd_pipeline.c` (floor, `CLOCK_UNTRUSTED`, хадгалагдаагүй counter-ийг RTC-д),
+  `cmd_sms.c`, `firmware/components/gnss/src/gnss.c` (`obda_nmea_rmc_time`), `packages/protocol/src/sms.ts`,
+  `apps/mobile/src/remote/sms.ts`. Хянах/шийдэх зүйл: (1) **NITZ хийгдээгүй** — `+CTZV`/`*PSUTTZ`-ийг модемын URC-ээс
+  уншиж `obda_cmd_service_set_wall_time`-д өгөх эсэх (сүлжээний цаг гарын үсэггүй, 2G хуурамч суурь станцаас ирж болно;
+  floor ба 60 сек slack зөвхөн ухрахыг хязгаарлана); (2) GNSS-гүй (газар доорх гараж) үед UNLOCK/ENGINE_START
+  `CLOCK_UNTRUSTED` болно — серверээс гарын үсэгтэй цагийн мессеж нэмэх эсэх; (3) slack 60 сек, RTC drift 2%, ирээдүйн
+  `issued_at` хязгаар 300 сек — bench дээр RTC-ийн бодит зөрүүг хэмжиж батлах; (4) counter хадгалж чадаагүй үед тэжээл
+  бүрэн тасарвал (cold boot) бага эрсдэлтэй команд дахин гүйцэтгэгдэж болох үлдэх эрсдэл (§10.7). Бодит GNSS/модем/
+  төхөөрөмж дээр туршаагүй.
 
 ## 2. Утсан дээрх туршилт (блок) — P1-ийг бодитоор шалгах
 

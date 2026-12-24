@@ -18,7 +18,8 @@
  *   WRONG_DEVICE  payload.device_id is another device
  *   STALE         table_ver < the device's current version (a replayed old table)
  *   CURRENT       table_ver = the device's current version (a resend: nothing changes, ack again)
- *   EXPIRED       trusted clock and now > expires_at
+ *   EXPIRED       clock_trusted and now > expires_at (now: a trusted time or a lower bound of it,
+ *                 command-protocol.md section 10.4)
  * Applying the table (sticky revocation, carried counters, storage) and the ack are the pipeline's
  * job (obda_cmd_pipeline.h); obda_admin_ack_json writes the ack bytes.
  *
@@ -88,6 +89,7 @@ typedef struct {
     size_t server_pk_count;
     const char *device_id; /* NUL-terminated */
     uint32_t current_ver;  /* version of the table the device holds (0 = none yet) */
+    /* True when now is known: a trusted time or a lower bound of real time (obda_mqtt_verify_ctx_t). */
     bool clock_trusted;
     uint32_t now; /* unix seconds */
 } obda_admin_verify_ctx_t;

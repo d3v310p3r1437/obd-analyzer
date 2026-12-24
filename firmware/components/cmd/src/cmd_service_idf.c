@@ -9,6 +9,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "obda_cmd_clock.h"
 #include "obda_cmd_pipeline.h"
 #include "obda_cmd_store_nvs.h"
 #include "obda_modem_port.h"
@@ -96,9 +97,8 @@ static SemaphoreHandle_t s_lock;
 static obda_pipe_t s_pipe;
 static obda_il_config_t s_config;
 static obda_il_vehicle_t s_vehicle;
-static bool s_wall_trusted;
-static uint32_t s_wall_base;
-static uint64_t s_wall_at_ms;
+static obda_clock_t s_clock; /* trusted wall time (GNSS), command-protocol.md section 10.3 */
+static obda_clock_update_t s_clock_last = OBDA_CLOCK_FORGOTTEN; /* logged only when it changes */
 static outbox_msg_t s_outbox[OUTBOX_LEN];
 static size_t s_out_head;
 static size_t s_out_count;
@@ -114,13 +114,7 @@ static uint64_t mono_ms(void *user)
 
 static bool wall_s(void *user, uint32_t *now)
 {
-    if (!s_wall_trusted) {
-        *now = 0u;
-        return false;
-    }
-    uint64_t elapsed = (mono_ms(user) - s_wall_at_ms) / 1000u;
-    *now = s_wall_base + (uint32_t)elapsed;
-    return true;
+    return obda_clock_now(&s_clock, mono_ms(user), now);
 }
 
 static obda_cmd_vehicle_hooks_t s_hooks; /* vehicle-state service; all NULL = none */
@@ -600,10 +594,15 @@ void obda_cmd_service_set_wall_time(uint32_t unix_s, bool trusted)
         return;
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    s_wall_trusted = trusted;
-    s_wall_base = unix_s;
-    s_wall_at_ms = mono_ms(NULL);
+    uint64_t now = mono_ms(NULL);
+    /* The signed floor's lower bound rules out a time that lags it (spoofed or broken receiver). */
+    obda_clock_update_t u = obda_clock_set(&s_clock, unix_s, trusted, now, obda_pipe_time_lower_bound(&s_pipe, now));
+    bool changed = u != s_clock_last;
+    s_clock_last = u;
     xSemaphoreGive(s_lock);
+    if (changed) {
+        ESP_LOGI(TAG, "wall clock: %s", obda_clock_update_name(u)); /* never the time itself: no tracking data */
+    }
 }
 
 void obda_cmd_service_set_vehicle_hooks(const obda_cmd_vehicle_hooks_t *hooks)

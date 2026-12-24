@@ -136,7 +136,7 @@ static void test_negative_vectors(void)
         TEST_ASSERT_EQUAL_MESSAGE(r == OBDA_SMS_OK || r == OBDA_SMS_EXPIRED, req.commit_ctr, message);
         seen++;
     }
-    TEST_ASSERT_EQUAL_UINT(35u, seen);
+    TEST_ASSERT_EQUAL_UINT(37u, seen);
     vec_free(&g_v);
 }
 

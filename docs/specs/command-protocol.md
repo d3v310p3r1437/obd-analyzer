@@ -30,7 +30,7 @@ kid     = богино ID (≤ 8 тэмдэгт [0-9a-z]), сервер оноо
 ver = "1"
 cmd = STA|GPS|LCK|UNL|MFD|MUF|EST|ESP
 ctr = аравтын бүхэл тоо, kid тус бүрд хатуу өсөх
-ts  = unix секунд (апп-ын цаг); 0 = тодорхойгүй
+ts  = unix секунд (апп-ын цаг); 0 = тодорхойгүй (UNL, EST-д хориотой — §10.6)
 mac = base64url( HMAC-SHA256(K_user, "OBDA-SMS|" + device_id + "|" + body)[0:16] ), padding-гүй (22 тэмдэгт)
 body = "<ver>.<cmd>.<kid>.<ctr>.<ts>"
 ```
@@ -39,8 +39,8 @@ body = "<ver>.<cmd>.<kid>.<ctr>.<ts>"
 2. `kid` бүртгэлтэй, хүчингүй болоогүй эсэх.
 3. MAC шалгах.
 4. `ctr > last_ctr` эсэх → `last_ctr`-ийг шинэчилж NVS-д commit хийх (гүйцэтгэхээс өмнө).
-5. Төхөөрөмжийн цаг найдвартай бөгөөд `ts ≠ 0` бол `|now − ts| ≤ 300` эсэх.
-6. Эрх (role) болон interlock шалгах → гүйцэтгэх.
+5. Цаг (§10.6): UNL, EST-д `ts = 0` → `EXPIRED`. Төхөөрөмжийн цаг итгэмжтэй (§10.3) бөгөөд `ts ≠ 0` бол `|now − ts| ≤ 300` эсэх.
+6. Эрх (role), UNL/EST-д итгэмжтэй цаг (§10.5, үгүй бол `PRECOND`/`CLOCK_UNTRUSTED`), interlock шалгах → гүйцэтгэх.
 
 **Хариу SMS** (илгээгч дугаар руу биш, kid-д бүртгэлтэй дугаар руу):
 ```
@@ -67,7 +67,8 @@ v1/dev/{device_id}/admin      server → device   QoS1  (kid sync, revoke, ota)
  "expires_at":1727600030,"issued_at":1727600000,"kid":"7f3a1","params":{},"v":1}
 ```
 Гарын үсэг: `sig = ECDSA-P256-SHA256(server_sk, canonical_json)`, `r || s` (64 байт, `s ≤ n/2`) → `{"payload": <above>, "sig": "<base64url>"}`. Дэлгэрэнгүй: §6 дүгнэлт 7, 10.
-Төхөөрөмж: гарын үсэг → device_id → server counter → хугацаа → interlock гэсэн дарааллаар шалгана.
+Төхөөрөмж: гарын үсэг → device_id → server counter → хугацаа (§10.4) → interlock гэсэн дарааллаар шалгана.
+UNLOCK, ENGINE_START-д итгэмжтэй цаг заавал (§10.5).
 `cmd_id`-ийн сүүлийн 64-ийг санаж, давхар ирвэл өмнөх үр дүнг дахин илгээнэ.
 
 ## 5. Test vectors (Python stdlib + `cryptography`-оор шалгасан)
@@ -87,6 +88,7 @@ K_user   = 5c179a568f4edc81b67a2329375fffd8f9dc0a096ea013ab3628078adb72876d
 - `sms-v1.json`: 8 командын вектор, `key_derivation` (epoch 2, өөр user), `reply_vectors`, `negative_vectors` (context + хүлээгдэх `expect` код), `negative_reply_vectors`.
 - `mqtt-v1.json`: canonical JSON, ECDSA P-256 гарын үсэг (RFC 6979 A.2.5-ийн **туршилтын** түлхүүр), сөрөг векторууд (high-S, r/s хүрээнээс гадуур г.м.).
 - `expect` кодууд — SMS: `OK FORMAT UNKNOWN_KID REVOKED BAD_MAC REPLAY EXPIRED`; MQTT: `OK FORMAT BAD_SIGNATURE SCHEMA WRONG_DEVICE REPLAY EXPIRED`.
+- 2026-12-23 (§10.6): `sms-v1.json` `negative_vectors`-д `ts = 0`-тэй UNL (итгэмжтэй цаг) ба EST (итгэмжгүй цаг) → `EXPIRED` гэсэн 2 вектор нэмсэн. Формат өөрчлөгдөөгүй.
 
 ## 6. v1 тодруулга — САНАЛ (P0-05, `SECURITY-REVIEW` хүлээгдэж буй)
 Spec-д тодорхойгүй байсан, TS хэрэгжүүлэлт болон векторуудад дараах шийдлийг баримталсан. Хүн хянаж батлах хэрэгтэй.
@@ -189,7 +191,8 @@ result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{"<key>":<int|bool>,...}
 - `data`: зөвхөн `OK` ба ≥ 1 талбартай үед. 1…8 түлхүүр `[a-z0-9_]{1,32}` (давхардалгүй), утга нь ±(2⁵³−1) доторх
   бүхэл тоо эсвэл `true`/`false`. Өөр төрөл (мөр, бутархай, объект), хоосон объект, 8-аас олон түлхүүр → `schema`.
 - `reason`: зөвхөн `OK` биш үед, `^[A-Z][A-Z0-9_]{0,31}$`: interlock-ийн нэр (`SPEED_NOT_ZERO` г.м.), `EXPIRED`, `REPLAY`,
-  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `ROLE`, `RATE_LIMITED`, `STORAGE`, `EXEC_FAILED`, `EXEC_BUSY`, `EXEC_UNSUPPORTED`.
+  `WRONG_DEVICE`, `UNKNOWN_KID`, `REVOKED`, `ROLE`, `RATE_LIMITED`, `STORAGE`, `EXEC_FAILED`, `EXEC_BUSY`, `EXEC_UNSUPPORTED`,
+  `CLOCK_UNTRUSTED` (`PRECOND`-той, §10.5).
 - `replay: true`: firmware-ийн сүүлийн 64 `cmd_id`-ийн cache-аас дахин илгээсэн result (data-гүй — байршлыг flash-д
   хадгалахгүй). Backend үүнийг энгийн result шиг шалгана: эцсийн төлөвтэй командад `duplicate`.
 
@@ -209,7 +212,7 @@ result: {"cmd":"LOCK","cmd_id":"<uuid>","ctr":N[,"data":{"<key>":<int|bool>,...}
 - **Ack**: гарын үсэг, device, counter, хугацаа шалгагдсан шинэ команд, counter flash-д бичигдсэн, kid мэдэгдэж байгаа ба
   цуцлагдаагүй үед, rate limit/interlock-оос **өмнө** нэг удаа. `EXPIRED`, `REPLAY`, `WRONG_DEVICE`, `UNKNOWN_KID`,
   `REVOKED`, `STORAGE`-д ack илгээхгүй (шууд result).
-- **Result**: гүйцэтгэлийн үр дүн, эсвэл `DENIED`/`WRONG_DEVICE`, `DENIED`/`EXPIRED`, `ERROR`/`STORAGE`,
+- **Result**: гүйцэтгэлийн үр дүн (итгэмжтэй цаггүй UNLOCK/ENGINE_START → `PRECOND`/`CLOCK_UNTRUSTED`, §10.5), эсвэл `DENIED`/`WRONG_DEVICE`, `DENIED`/`EXPIRED`, `ERROR`/`STORAGE`,
   `DENIED`/`UNKNOWN_KID`, `DENIED`/`REVOKED`, counter давтагдсан ба cache-д байхгүй бол `DENIED`/`REPLAY`.
 - Хариугүй: `FORMAT`, `BAD_SIGNATURE`, `SCHEMA`, дотоод алдаа (баталгаажаагүй мессеж).
 
@@ -291,7 +294,8 @@ Topic `v1/dev/{device_id}/admin` (§4), QoS1, **retain-гүй**. Envelope нь �
 3. `SCHEMA` — §9.2-ын хэлбэр биш (илүү/дутуу талбар, 8-аас олон мөр, давхардсан kid, `table_ver = 0`, үл мэдэгдэх role г.м.).
 4. `WRONG_DEVICE` — `device_id` өөр.
 5. Хувилбар: `table_ver < cur_ver` → `STALE`; `table_ver = cur_ver` → `CURRENT` (юу ч өөрчлөхгүй, дахин ack).
-6. `EXPIRED` — цаг итгэмжтэй (GNSS/NITZ/сервер) ба `now > expires_at`. Цаг итгэмжгүй бол алгасна (хувилбар хамгаална).
+6. `EXPIRED` — `now > expires_at`, `now` нь §10.4-ийнх (итгэмжтэй цаг эсвэл гарын үсэгтэй floor-оос гаргасан доод хязгаар).
+   Аль аль нь байхгүй бол алгасна (хувилбар хамгаална). `issued_at` нь floor-ыг өсгөнө (§10.1).
 7. Хэрэгжүүлэхийн өмнөх шалгалт: хадгалсан хүснэгтэд `revoked` байсан kid шинэд `revoked: false` → `UNREVOKE`
    (хүчингүй болголт буцаагдахгүй); ижил kid өөр `user_id`/`epoch`-тэй → `KID_CHANGED` (kid нь тэдгээрээс гардаг тул
    серверийн алдаа). Аль алинд нь хүснэгт өөрчлөгдөхгүй.
@@ -355,7 +359,7 @@ Golden байт: `kid-table-v1.json` → `acks`.
 | Хадгалсан `kver`-ээс хойш тэжээл тасарсан | 9.3-ын 9: зөвхөн ижил хувилбар дахин |
 | Төхөөрөмжийн NVS арчигдсан | Хүснэгт хоосон, `kver = 0`; командын `UNKNOWN_KID` result → сервер дахин илгээнэ |
 | Сервер дахин эхэлсэн (санах ойн store) | Төлөв алдагдана; дараагийн тулгалт шинэ хувилбар (`unix_now`) илгээнэ; хүчингүй мөрийн жагсаалт алдагдсан ч тэдгээр kid хүснэгтэд байхгүй = мөн татгалзана |
-| Төхөөрөмжийн цаг итгэмжгүй | Хугацааг алгасна; хувилбар replay-аас хамгаална |
+| Төхөөрөмжийн цаг итгэмжгүй | Гарын үсэгтэй floor-оос гаргасан доод хязгаараар хугацааг шалгана (§10.4); floor ч байхгүй бол алгасна, хувилбар replay-аас хамгаална |
 | Хоёр backend instance | Санах ойн store instance тутамд тул **нэг instance** (PostgreSQL store хүртэл) |
 
 ### 9.7 Аюулгүй байдлын тэмдэглэл
@@ -377,3 +381,53 @@ Golden байт: `kid-table-v1.json` → `acks`.
 4. PostgreSQL store ба олон instance; аудитын хадгалах хугацаа (командын аудиттай хамт).
 5. Модем provisioning-той асахад төхөөрөмж өөрөө (reconnect үед) `cur_ver`-ээ мэдээлэх эсэх.
 6. Нэг kid-ийг (алдсан утас) epoch-гүйгээр хүчингүй болгох — одоо epoch +1 нь бүх kid-ийг сольдог.
+
+## 10. Төхөөрөмжийн цаг ба командын хугацаа — `SECURITY-REVIEW` (2026-12-23, эзэмшигч баталсан засвар)
+
+> Өмнө нь firmware-д итгэмжтэй цаг огт ирдэггүй байсан (`obda_cmd_service_set_wall_time`-ийг хэн ч дууддаггүй), тиймээс
+> MQTT-ийн `expires_at`, SMS-ийн ±300 сек, kid хүснэгтийн хугацаа хэзээ ч шалгагддаггүй байв: саатсан SMS UNL эсвэл
+> барьж байгаад илгээсэн гарын үсэгтэй команд хэзээ ирсэн ч гүйцэтгэгдэх боломжтой байсан. Хэрэгжүүлэлт:
+> `firmware/components/cmd` (`obda_cmd_clock.h`, `cmd_clock.c`, `cmd_pipeline.c`, `cmd_sms.c`, `cmd_service_idf.c`),
+> `firmware/components/gnss` (`obda_nmea_rmc_time`), `packages/protocol` (`sms.ts`), `apps/mobile` (`remote/sms.ts`).
+
+1. **Гарын үсэгтэй цагийн доод хязгаар (floor).** Гарын үсэг, schema, `device_id` шалгалтыг давсан мессежийн
+   `issued_at`-ийн хамгийн их утгыг төхөөрөмж NVS-д хадгална (`tfloor`, u32; байхгүй = 0, store-ийн хувилбар 2 хэвээр):
+   MQTT команд (`OK`, `EXPIRED`, `REPLAY`) ба kid хүснэгт (`OK`, `CURRENT`, `STALE`, `EXPIRED`). MQTT-д шинэ
+   counter-той нэг commit-оор, kid хүснэгтэд тусдаа commit-оор (хүснэгтээс өмнө) бичнэ. Хадгалж чадаагүй бол RAM-д өссөн
+   хэвээр үлдэнэ (зөвхөн хатуурна). **Гарын үсэггүй эх үүсвэр (SMS-ийн `ts`, GNSS, NITZ) floor-ыг хэзээ ч хөдөлгөхгүй.**
+   Итгэмжтэй цагтай үед `issued_at > now + 300` бол floor хөдөлгөхгүй (серверийн цаг урагшаа алдаатай бол бүх командыг
+   удаан хугацаагаар хаахаас сэргийлнэ); мессеж өөрөө ердийнхөөрөө шалгагдана.
+2. **Доод хязгаар `lb`.** RAM-д anchor = (утга, түүнийг тавьсан monotonic ms) хадгална: асахад (хадгалсан floor, асах
+   үеийн ms); дээрх мессежийн `issued_at` одоогийн `lb`-ээс их бол (`issued_at`, одоо). `lb = anchor + e − ⌊e/50⌋`,
+   `e` = anchor-оос хойш өнгөрсөн секунд (RTC цаг 2% хүртэл түргэн явж болохыг тооцож бууруулсан); floor = 0 бол
+   `lb = 0` (мэдээлэл байхгүй). Бодит цаг ≥ `lb` үргэлж (сервер `issued_at`-ийг илгээхээс өмнө тавьдаг).
+3. **Итгэмжтэй цаг.** Одоогоор зөвхөн GNSS: RMC, checksum зөв, статус `A`, NMEA 2.3+ горим `A` эсвэл `D` (талбар
+   байхгүй бол статус `A` хангалттай), цаг ба огноо бүтэн (`hhmmss[.ss]`, `ddmmyy` → 2000–2099 он). Горим `E`
+   (тооцоолсон), `M`, `S`, `N` эсвэл статус `V` → цаг өгөхгүй. Төхөөрөмж (`obda_clock_set`) дараахыг хүлээн авахгүй:
+   2025-01-01-ээс өмнөх цаг; `lb`-ээс 60 сек-ээс илүү хоцорсон цаг; итгэмжтэй цагийг 60 сек + сүүлд тавьснаас хойш
+   өнгөрсөн хугацааны 2%-иас илүү ухраах цаг. Pipeline өөрөө ч `lb`-ээс 60 сек-ээс илүү хоцорсон цагийг итгэмжгүй гэж
+   үзнэ. Итгэмжтэй цаг зөвхөн RAM-д (cold boot ба restart-д алдагдана). NITZ (`+CTZV`, `*PSUTTZ`) холбогдоогүй —
+   `OWNER-ACTIONS.md`. Серверийн цаг зөвхөн floor-оор (гарын үсэгтэй) ирнэ.
+4. **Хугацаа (MQTT команд, kid хүснэгт).** `now > expires_at` → `EXPIRED`. `now` = итгэмжтэй цагтай бол
+   `max(цаг, lb)`, эс бөгөөс `lb`; `lb = 0` ба итгэмжтэй цаггүй бол шалгахгүй. `lb` нь зөвхөн **татгалзахад** хэрэглэгдэнэ,
+   "итгэмжтэй цаг" биш (5-ыг хангахгүй). Иймд floor өссөний дараа хуучин гарын үсэгтэй команд (жишээ нь барьж байгаад
+   илгээсэн) GNSS-гүй байсан ч `EXPIRED` болно. Хариуны `ts` (§8.1, §9.4) = итгэмжтэй цагтай бол `now`, эс бөгөөс 0.
+5. **Эрсдэл өндөр команд (UNLOCK, ENGINE_START), MQTT ба SMS.** Итгэмжтэй цаггүй бол `PRECOND` / `CLOCK_UNTRUSTED`:
+   role шалгалтын дараа, interlock-оос өмнө; rate limit-д тооцогдоно; MQTT-д ack илгээгдсэн байна (§8.3). STATUS, LOCATE,
+   LOCK, MIRROR_*, ENGINE_STOP итгэмжтэй цаггүй ч явна (4-ийн шалгалт хэвээр).
+6. **SMS.** UNL, EST: `ts = 0` → `EXPIRED` (цаг итгэмжтэй эсэхээс үл хамааран; counter commit хийгдэж, `DENIED.EXPIRED`
+   хариу); итгэмжтэй цагтай бол `|now − ts| ≤ 300`; цаг итгэмжгүй бол 5 (`PRECOND.CLOCK_UNTRUSTED`). Бусад SMS команд
+   хуучнаараа (итгэмжтэй цаг ба `ts ≠ 0` үед л ±300 сек). SMS-ийн `ts` floor-д нөлөөлөхгүй. `@obda/protocol` `encodeSms`
+   UNL/EST-д `ts = 0`-ийг `RangeError`-оор татгалзаж, `verifySms` ч `EXPIRED` өгнө; апп утасны цаг тодорхойгүй
+   (< 2024-01-01) үед UNL SMS бэлдэхгүй (`clock_unknown`; EST-ийг SMS-ээр илгээдэггүй).
+7. **Counter хадгалж чадаагүй (`ERROR`/`STORAGE`).** RAM дахь counter өссөн хэвээр (энэ сесст дахин хүргэлт `REPLAY`)
+   ба хадгалагдаагүй утгыг RTC санах ойд (`obda_pipe_volatile_t`: MQTT counter, kid тутмын SMS counter) тэмдэглэнэ.
+   RTC хадгалагдсан дахин асалтад (deep sleep, software reset, watchdog, panic) init энэ утга NVS-ийнхээс их бол RAM-д
+   сэргээж, дахин хадгалахыг оролдоно, тиймээс сервер `failed STORAGE` гэж бүртгэсэн командыг дахин хүргэвэл `REPLAY`
+   болж гүйцэтгэгдэхгүй. Тухайн хэсгийн дараагийн амжилттай хадгалалт тэмдэглэгээг арилгана. **Үлдэх эрсдэл:** тэжээл
+   бүрэн тасарсан (cold boot — RTC алдагдана) бөгөөд тэр хооронд ямар ч хадгалалт амжилтгүй байсан үед л. Тэр үед
+   UNLOCK/ENGINE_START итгэмжтэй цаг шаардах тул 30 сек-ийн хугацаа нь өнгөрсөн команд `EXPIRED` болно; бага эрсдэлтэй
+   команд (LOCK г.м.) дахин гүйцэтгэгдэж болно. Flash бичигдэхгүй байгаа үед өөр найдвартай газар байхгүй.
+8. **Нээлттэй асуулт.** NITZ-ийг итгэмжтэй цагт тооцох эсэх (сүлжээ/хуурамч суурь станцаас ирэх, гарын үсэггүй);
+   серверээс гарын үсэгтэй тусдаа цагийн мессеж (`type: "time"`) хэрэгтэй эсэх (GNSS-гүй газар доорх гаражид UNLOCK
+   ажиллахгүй); 60 сек slack ба 2% drift-ийн утга (bench дээр RTC-ийн бодит зөрүүг хэмжих).

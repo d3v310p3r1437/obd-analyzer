@@ -990,6 +990,7 @@
       "REVOKED": "Your SMS key was revoked.",
       "BAD_MAC": "The SMS check code did not match.",
       "INTERNAL": "Internal device error.",
+      "CLOCK_UNTRUSTED": "The device has no trusted clock (no GPS time yet), so it refused this high-risk command. Try again once the car has a GPS fix.",
       "DENIED": "Not permitted.",
       "PRECOND": "A safety condition is not met.",
       "UNSUPPORTED": "This car or device does not support the command.",
@@ -1079,6 +1080,7 @@
       },
       "error": {
         "not_allowed": "This command is not sent over SMS.",
+        "clock_unknown": "The phone's clock is not set, so an unlock SMS cannot be prepared.",
         "step_up_required": "The confirmation is missing.",
         "not_configured": "SMS key not set up.",
         "counter_exhausted": "The SMS counter is used up: the key must be renewed.",

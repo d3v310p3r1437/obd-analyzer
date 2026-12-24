@@ -82,6 +82,17 @@ static bool load_kver(nvs_handle_t h, uint32_t *out)
     return err == ESP_OK;
 }
 
+/* Signed time floor (command-protocol.md section 10.1): absent on a store written before it = 0. */
+static bool load_tfloor(nvs_handle_t h, uint32_t *out)
+{
+    esp_err_t err = nvs_get_u32(h, "tfloor", out);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        *out = 0u;
+        return true;
+    }
+    return err == ESP_OK;
+}
+
 static obda_err_t load_durable(void *user, obda_pipe_durable_t *out)
 {
     (void)user;
@@ -111,7 +122,8 @@ static obda_err_t load_durable(void *user, obda_pipe_durable_t *out)
     if (err == ESP_OK && ver == OBDA_PIPE_STORE_VERSION &&
         get_exact(h, "kids", out->kids, sizeof out->kids) == ESP_OK &&
         nvs_get_u32(h, "mctr", &out->mqtt_last_ctr) == ESP_OK &&
-        get_exact(h, "cache", &cache, sizeof cache) == ESP_OK && load_kver(h, &out->kid_table_ver)) {
+        get_exact(h, "cache", &cache, sizeof cache) == ESP_OK && load_kver(h, &out->kid_table_ver) &&
+        load_tfloor(h, &out->time_floor)) {
         out->version = ver;
         memcpy(out->cache, cache.cache, sizeof out->cache);
         out->cache_next = cache.next;
@@ -149,6 +161,9 @@ static obda_err_t save_durable(void *user, const obda_pipe_durable_t *state, uin
     /* After "kids" (and committed separately by the pipeline): never a version for an older table. */
     if (err == ESP_OK && (parts & OBDA_PIPE_SAVE_KVER) != 0u) {
         err = nvs_set_u32(h, "kver", state->kid_table_ver);
+    }
+    if (err == ESP_OK && (parts & OBDA_PIPE_SAVE_FLOOR) != 0u) {
+        err = nvs_set_u32(h, "tfloor", state->time_floor);
     }
     if (err == ESP_OK && first) {
         err = nvs_set_u32(h, "ver", OBDA_PIPE_STORE_VERSION);

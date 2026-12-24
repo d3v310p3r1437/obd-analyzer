@@ -305,6 +305,12 @@ void obda_vehicle_service_gnss_rmc(const char *sentence)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     (void)obda_vs_on_gnss(&s_vs, &fix, mono_ms(NULL));
     xSemaphoreGive(s_lock);
+    /* Trusted wall time for command expiry (command-protocol.md section 10.3): only a real 'A' fix.
+     * Outside s_lock: the command service takes its own lock and calls back into our hooks. */
+    uint32_t unix_s;
+    if (obda_nmea_rmc_time(sentence, &unix_s) == OBDA_OK) {
+        obda_cmd_service_set_wall_time(unix_s, true);
+    }
 }
 
 obda_err_t obda_vehicle_service_start(void)
