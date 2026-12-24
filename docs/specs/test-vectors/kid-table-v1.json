@@ -205,6 +205,122 @@
       "canonical": "{\"device_id\":\"OBDA0000000001\",\"expires_at\":1765000800,\"issued_at\":1765000500,\"kids\":[{\"epoch\":1,\"kid\":\"k0\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_0\"},{\"epoch\":1,\"kid\":\"k1\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_1\"},{\"epoch\":1,\"kid\":\"k2\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_2\"},{\"epoch\":1,\"kid\":\"k3\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_3\"},{\"epoch\":1,\"kid\":\"k4\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_4\"},{\"epoch\":1,\"kid\":\"k5\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_5\"},{\"epoch\":1,\"kid\":\"k6\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_6\"},{\"epoch\":1,\"kid\":\"k7\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_7\"}],\"table_ver\":1765000500,\"type\":\"kid_table\",\"v\":1}",
       "sig": "5fMAU-Azj2XyggbZt38CXRzHSDjdsvWM_SRS9tytX_Rj-rVIi6THhGJm_cSnxId9luieg0YIoWmp78yRCOgDBw",
       "envelope": "{\"payload\":{\"device_id\":\"OBDA0000000001\",\"expires_at\":1765000800,\"issued_at\":1765000500,\"kids\":[{\"epoch\":1,\"kid\":\"k0\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_0\"},{\"epoch\":1,\"kid\":\"k1\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_1\"},{\"epoch\":1,\"kid\":\"k2\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_2\"},{\"epoch\":1,\"kid\":\"k3\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_3\"},{\"epoch\":1,\"kid\":\"k4\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_4\"},{\"epoch\":1,\"kid\":\"k5\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_5\"},{\"epoch\":1,\"kid\":\"k6\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_6\"},{\"epoch\":1,\"kid\":\"k7\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_7\"}],\"table_ver\":1765000500,\"type\":\"kid_table\",\"v\":1},\"sig\":\"5fMAU-Azj2XyggbZt38CXRzHSDjdsvWM_SRS9tytX_Rj-rVIi6THhGJm_cSnxId9luieg0YIoWmp78yRCOgDBw\"}"
+    },
+    {
+      "name": "lost phone: new generation, old kid revoked, counter floors",
+      "payload": {
+        "device_id": "OBDA0000000001",
+        "expires_at": 1765000900,
+        "issued_at": 1765000600,
+        "kids": [
+          {
+            "epoch": 1,
+            "kid": "m4q0p",
+            "revoked": false,
+            "role": "owner",
+            "user_id": "u_7f3a",
+            "gen": 1,
+            "ctr_floor": 1765000590
+          },
+          {
+            "epoch": 1,
+            "kid": "7f3a1",
+            "revoked": true,
+            "role": "owner",
+            "user_id": "u_7f3a"
+          }
+        ],
+        "table_ver": 1765000600,
+        "type": "kid_table",
+        "v": 1,
+        "mqtt_ctr_floor": 1765000555
+      },
+      "canonical": "{\"device_id\":\"OBDA0000000001\",\"expires_at\":1765000900,\"issued_at\":1765000600,\"kids\":[{\"ctr_floor\":1765000590,\"epoch\":1,\"gen\":1,\"kid\":\"m4q0p\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_7f3a\"},{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}],\"mqtt_ctr_floor\":1765000555,\"table_ver\":1765000600,\"type\":\"kid_table\",\"v\":1}",
+      "sig": "_2E_vy1cfYAEceE59_rUS8a3Bugvhu7mDBC1ShnWJlsyp5xsDVNYbIgy8ernJbfGU9Fn0NyCHViZLTsZzYyISg",
+      "envelope": "{\"payload\":{\"device_id\":\"OBDA0000000001\",\"expires_at\":1765000900,\"issued_at\":1765000600,\"kids\":[{\"ctr_floor\":1765000590,\"epoch\":1,\"gen\":1,\"kid\":\"m4q0p\",\"revoked\":false,\"role\":\"owner\",\"user_id\":\"u_7f3a\"},{\"epoch\":1,\"kid\":\"7f3a1\",\"revoked\":true,\"role\":\"owner\",\"user_id\":\"u_7f3a\"}],\"mqtt_ctr_floor\":1765000555,\"table_ver\":1765000600,\"type\":\"kid_table\",\"v\":1},\"sig\":\"_2E_vy1cfYAEceE59_rUS8a3Bugvhu7mDBC1ShnWJlsyp5xsDVNYbIgy8ernJbfGU9Fn0NyCHViZLTsZzYyISg\"}"
+    },
+    {
+      "name": "counter floors and generation at the u32 limit",
+      "payload": {
+        "device_id": "OBDA0000000001",
+        "expires_at": 1765001000,
+        "issued_at": 1765000700,
+        "kids": [
+          {
+            "epoch": 4294967295,
+            "kid": "z9",
+            "revoked": false,
+            "role": "owner",
+            "user_id": "u_max",
+            "sms_to": "+97699112233",
+            "gen": 4294967295,
+            "ctr_floor": 4294967295
+          },
+          {
+            "epoch": 1,
+            "kid": "r0",
+            "revoked": true,
+            "role": "viewer",
+            "user_id": "u_0",
+            "gen": 1
+          },
+          {
+            "epoch": 1,
+            "kid": "r1",
+            "revoked": true,
+            "role": "viewer",
+            "user_id": "u_1",
+            "gen": 2
+          },
+          {
+            "epoch": 1,
+            "kid": "r2",
+            "revoked": true,
+            "role": "viewer",
+            "user_id": "u_2",
+            "gen": 3
+          },
+          {
+            "epoch": 1,
+            "kid": "r3",
+            "revoked": true,
+            "role": "viewer",
+            "user_id": "u_3",
+            "gen": 4
+          },
+          {
+            "epoch": 1,
+            "kid": "r4",
+            "revoked": true,
+            "role": "viewer",
+            "user_id": "u_4",
+            "gen": 5
+          },
+          {
+            "epoch": 1,
+            "kid": "r5",
+            "revoked": true,
+            "role": "viewer",
+            "user_id": "u_5",
+            "gen": 6
+          },
+          {
+            "epoch": 1,
+            "kid": "r6",
+            "revoked": true,
+            "role": "viewer",
+            "user_id": "u_6",
+            "gen": 7
+          }
+        ],
+        "table_ver": 1765000700,
+        "type": "kid_table",
+        "v": 1,
+        "mqtt_ctr_floor": 4294967295
+      },
+      "canonical": "{\"device_id\":\"OBDA0000000001\",\"expires_at\":1765001000,\"issued_at\":1765000700,\"kids\":[{\"ctr_floor\":4294967295,\"epoch\":4294967295,\"gen\":4294967295,\"kid\":\"z9\",\"revoked\":false,\"role\":\"owner\",\"sms_to\":\"+97699112233\",\"user_id\":\"u_max\"},{\"epoch\":1,\"gen\":1,\"kid\":\"r0\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_0\"},{\"epoch\":1,\"gen\":2,\"kid\":\"r1\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_1\"},{\"epoch\":1,\"gen\":3,\"kid\":\"r2\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_2\"},{\"epoch\":1,\"gen\":4,\"kid\":\"r3\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_3\"},{\"epoch\":1,\"gen\":5,\"kid\":\"r4\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_4\"},{\"epoch\":1,\"gen\":6,\"kid\":\"r5\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_5\"},{\"epoch\":1,\"gen\":7,\"kid\":\"r6\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_6\"}],\"mqtt_ctr_floor\":4294967295,\"table_ver\":1765000700,\"type\":\"kid_table\",\"v\":1}",
+      "sig": "sX8jiHtT4KDIm4z8YqCzJxJ8LiBntZ3I1Ttx_watgJlA9ytChqiyLJX1Jz6rkgFMzsqXm4TZlUCpwZ7eitsgtA",
+      "envelope": "{\"payload\":{\"device_id\":\"OBDA0000000001\",\"expires_at\":1765001000,\"issued_at\":1765000700,\"kids\":[{\"ctr_floor\":4294967295,\"epoch\":4294967295,\"gen\":4294967295,\"kid\":\"z9\",\"revoked\":false,\"role\":\"owner\",\"sms_to\":\"+97699112233\",\"user_id\":\"u_max\"},{\"epoch\":1,\"gen\":1,\"kid\":\"r0\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_0\"},{\"epoch\":1,\"gen\":2,\"kid\":\"r1\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_1\"},{\"epoch\":1,\"gen\":3,\"kid\":\"r2\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_2\"},{\"epoch\":1,\"gen\":4,\"kid\":\"r3\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_3\"},{\"epoch\":1,\"gen\":5,\"kid\":\"r4\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_4\"},{\"epoch\":1,\"gen\":6,\"kid\":\"r5\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_5\"},{\"epoch\":1,\"gen\":7,\"kid\":\"r6\",\"revoked\":true,\"role\":\"viewer\",\"user_id\":\"u_6\"}],\"mqtt_ctr_floor\":4294967295,\"table_ver\":1765000700,\"type\":\"kid_table\",\"v\":1},\"sig\":\"sX8jiHtT4KDIm4z8YqCzJxJ8LiBntZ3I1Ttx_watgJlA9ytChqiyLJX1Jz6rkgFMzsqXm4TZlUCpwZ7eitsgtA\"}"
     }
   ],
   "negative_vectors": [
@@ -287,6 +403,68 @@
           "table_ver": 1765000000,
           "type": "kid_table",
           "v": 1
+        },
+        "sig": "rQR_QkmkAjBn-_4DGe0nLDu798I-r2ZFmN3A-npG48kRXp6TG6VHhkrOYyoTn_Ve2aYgqMnS5EGUtO1sfJ-wRw"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "BAD_SIGNATURE"
+    },
+    {
+      "name": "tampered: generation added, original signature",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a",
+              "gen": 1
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1
+        },
+        "sig": "rQR_QkmkAjBn-_4DGe0nLDu798I-r2ZFmN3A-npG48kRXp6TG6VHhkrOYyoTn_Ve2aYgqMnS5EGUtO1sfJ-wRw"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "BAD_SIGNATURE"
+    },
+    {
+      "name": "tampered: counter floor lowered, original signature",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a"
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1,
+          "mqtt_ctr_floor": 1
         },
         "sig": "rQR_QkmkAjBn-_4DGe0nLDu798I-r2ZFmN3A-npG48kRXp6TG6VHhkrOYyoTn_Ve2aYgqMnS5EGUtO1sfJ-wRw"
       },
@@ -1013,6 +1191,254 @@
           "v": 1
         },
         "sig": "lXUvt_8Y49Gp-8DM59TLPGRCdliLr6uCMauNsCNApO5Bti1F1V_-eWUkLptU5soBtMeh1G1Ow8TNzqNaOtRWqQ"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "gen 0 written out (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a",
+              "gen": 0
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1
+        },
+        "sig": "-xeoQp5pPEB7FnQbfwxTa5pT-FuhIQJjV6gQo9d5Tslh5E0Zat8bKZxfHuETyRrftotr9qVDtuvLns5zbL325Q"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "gen negative (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a",
+              "gen": -1
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1
+        },
+        "sig": "mOg66ZlnjUMaYkDEhAyo-lhwN91xqiYP85Iu9pjhN48Ti_39jubVyaPDl1nDnNMgSaqxlEH4ciywO2BHOcuJ3A"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "gen above u32 (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a",
+              "gen": 4294967296
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1
+        },
+        "sig": "dWUT83ntcgotDbl-l_GiERfGEGXUxDVLW6OHkIAG3ZVzDCKdLII5c09OrvlIGDDllWi8qSX9cvKyu2iNsRGCaA"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "gen not a number (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a",
+              "gen": "1"
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1
+        },
+        "sig": "isohqOd5VBumgPMC9bD5z3_7UhaMnT5C_b28KLW6qndkjzIKsPhOJhUAXV9uvs_Cx7SCpMQyazHb5m3s9kGBMg"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "ctr_floor 0 written out (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a",
+              "ctr_floor": 0
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1
+        },
+        "sig": "bCql4BRivIDrkvnLzKE7A79uLyH53kY7Swt130uHblkwS0Lyq1OKL9-BZDlccC5BvK6Mxvf3OO7CdKQV7Xd8rw"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "ctr_floor above u32 (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a",
+              "ctr_floor": 4294967296
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1
+        },
+        "sig": "DdK_E-s4qNwTAR-hWwRnN_E2ciBagDBR-FBF8iVIDakzgVUjwMfSap25kc2FU47bCdUugnKjpXZWA7wgcs8Y6g"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "mqtt_ctr_floor 0 written out (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a"
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1,
+          "mqtt_ctr_floor": 0
+        },
+        "sig": "l78hxZO0TE4gmNlDISkdho_TIIpl6H5BZrigc1hoFYtPVhDlgiIBsQQcFzbfl9N64rKJSz12XO-TSDIyc3giiA"
+      },
+      "context": {
+        "device_id": "OBDA0000000001",
+        "cur_ver": 1764999999,
+        "clock_trusted": false,
+        "now": 1765000000
+      },
+      "expect": "SCHEMA"
+    },
+    {
+      "name": "mqtt_ctr_floor not a number (validly signed)",
+      "envelope": {
+        "payload": {
+          "device_id": "OBDA0000000001",
+          "expires_at": 1765000300,
+          "issued_at": 1765000000,
+          "kids": [
+            {
+              "epoch": 1,
+              "kid": "7f3a1",
+              "revoked": false,
+              "role": "owner",
+              "user_id": "u_7f3a"
+            }
+          ],
+          "table_ver": 1765000000,
+          "type": "kid_table",
+          "v": 1,
+          "mqtt_ctr_floor": true
+        },
+        "sig": "fZ2WAqDATEcz6X6J3a0a3G2jvYoM-vuWM94vCPzlmO4C49AXZTnPU7DNoPExpI19gAMijVepfIUs4auwC4PwkQ"
       },
       "context": {
         "device_id": "OBDA0000000001",
