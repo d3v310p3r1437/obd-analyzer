@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import type { CommandEnvelope, KidTableEnvelope } from "@obda/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MAX_KEY_SLOTS } from "../src/access/access-service.js";
-import { memberSubject } from "../src/access/org-service.js";
+import { memberSubject, orgKeySubject } from "../src/access/org-service.js";
 import {
   ORG_ASSIGNABLE,
   ORG_KIND_ROLES,
@@ -21,7 +21,7 @@ import { PgOrgAuditStore, PgOrgStore } from "../src/adapters/postgres/orgs.js";
 import { pgTransactional } from "../src/adapters/postgres/pool.js";
 import type { AuthContext } from "../src/auth/session-service.js";
 import { userKid } from "../src/commands/schema.js";
-import { DEFAULT_ORG_POLICY, loadConfig } from "../src/config.js";
+import { DEFAULT_ACCESS_POLICY, DEFAULT_ORG_POLICY, loadConfig } from "../src/config.js";
 import { normalizeClaimCode } from "../src/devices/claim-code.js";
 import type {
   OrgAuditStore,
@@ -140,6 +140,12 @@ function lastCommand(s: Setup): CommandEnvelope {
   return JSON.parse(m.payload) as CommandEnvelope;
 }
 
+/** The fleet's two possible keys on the car (one per role class, SECURITY-REVIEW area 4). */
+async function fleetKeys(s: Setup, orgId: string): Promise<{ base: string; engine: string }> {
+  const { linkId } = await s.app.api.getOrgDevice(s.boss, orgId, DEVICE);
+  return { base: orgKeySubject(linkId, "base"), engine: orgKeySubject(linkId, "engine") };
+}
+
 const activeKids = (s: Setup) =>
   lastTable(s)
     .payload.kids.filter((k) => !k.revoked)
@@ -204,22 +210,24 @@ describe("organization roles (docs/specs/access-control.md §6)", () => {
 });
 
 describe("a fleet", () => {
-  it("gives a driver of the car's group their own key; engine only with the car owner's switch", async () => {
+  it("gives the drivers of the car's group the fleet's key; engine only with the car owner's switch", async () => {
     const s = await setup();
     const { orgId, groupId } = await fleet(s);
     const manager = await join(s, orgId, s.boss, "fleet_manager", [groupId]);
     const driver = await join(s, orgId, manager.auth, "driver", [groupId]);
+    const keys = await fleetKeys(s, orgId);
 
     expect((await command(s, driver.auth, "LOCK")).status).toBe("sent");
-    expect(lastCommand(s).payload.kid).toBe(
-      userKid(s.app.services.keys, DEVICE, memberSubject(driver.memberId), 1),
-    );
+    expect(lastCommand(s).payload.kid).toBe(userKid(s.app.services.keys, DEVICE, keys.base, 1));
     expect(await errorCode(command(s, driver.auth, "ENGINE_START"))).toBe("403 role_not_allowed");
+    // One key for the whole fleet's members without engine start, however many there are.
     expect(activeKids(s)).toEqual([
       { user_id: s.boss.userId, role: "owner" },
-      { user_id: memberSubject(manager.memberId), role: "driver" },
-      { user_id: memberSubject(driver.memberId), role: "driver" },
+      { user_id: keys.base, role: "driver" },
     ]);
+    // The server still names who sent it: the command record and its audit carry the member.
+    const audit = await s.app.repos.commandAudit.listForDevice(DEVICE, 5);
+    expect(audit.find((e) => e.event === "created")?.userId).toBe(driver.auth.userId);
 
     // Only the car's owner turns engine start on, for one member.
     expect(
@@ -232,8 +240,13 @@ describe("a fleet", () => {
       allowed: true,
     });
     expect(view.engineMemberIds).toEqual([driver.memberId]);
-    expect(activeKids(s)).toContainEqual({ user_id: memberSubject(driver.memberId), role: "owner" });
+    expect(activeKids(s)).toEqual([
+      { user_id: s.boss.userId, role: "owner" },
+      { user_id: keys.base, role: "driver" },
+      { user_id: keys.engine, role: "owner" },
+    ]);
     expect((await command(s, driver.auth, "ENGINE_START")).status).toBe("sent");
+    expect(lastCommand(s).payload.kid).toBe(userKid(s.app.services.keys, DEVICE, keys.engine, 1));
     expect((await s.app.api.getOrgDevice(driver.auth, orgId, DEVICE)).commands).toContain("ENGINE_START");
 
     const supervisor = await join(s, orgId, s.boss, "supervisor", [groupId]);
@@ -275,14 +288,17 @@ describe("a fleet", () => {
     const seen = await s.app.api.getOrgDevice(viewer.auth, orgId, DEVICE);
     expect(seen).toMatchObject({ deviceId: DEVICE, groupId, commands: ["STATUS", "LOCATE"], keySlot: true });
     expect(seen.vehicle).toEqual({ make: "Hyundai", model: "Porter", year: 2019 });
-    expect(seen.latest).toEqual({
-      ts: sampledAt,
-      speedKmh: 42,
-      motion: true,
-      dtcs: ["P0420"],
+    // No live position in a viewer's list view: they read it with an audited LOCATE.
+    expect(seen.latest).toEqual({ ts: sampledAt, speedKmh: 42, motion: true, dtcs: ["P0420"] });
+    const driver = await join(s, orgId, s.boss, "driver", [groupId]);
+    expect((await s.app.api.getOrgDevice(driver.auth, orgId, DEVICE)).latest).toMatchObject({
       latE7: 479_000_000,
       lonE7: 1_069_000_000,
     });
+    expect((await s.app.api.listOrgDevices(driver.auth, orgId))[0]?.latest?.latE7).toBe(479_000_000);
+    const forBoss = (await s.app.api.listOrgDevices(s.boss, orgId))[0]?.latest;
+    expect(forBoss?.latE7).toBeUndefined();
+    expect((await command(s, viewer.auth, "LOCATE")).status).toBe("sent");
     expect(seen.engineMemberIds).toBeUndefined();
     expect(await s.app.api.listOrgDevices(elsewhere.auth, orgId)).toEqual([]);
     expect(await errorCode(s.app.api.getOrgDevice(elsewhere.auth, orgId, DEVICE))).toBe("404 not_found");
@@ -294,6 +310,7 @@ describe("a fleet", () => {
     const adminView = await s.app.api.getOrgDevice(admin.auth, orgId, DEVICE);
     expect(adminView.commands).toEqual([]);
     expect(adminView.latest?.batteryMv).toBe(12600);
+    expect(adminView.latest?.latE7).toBeUndefined();
     expect(await errorCode(command(s, admin.auth, "LOCK"))).toBe("404 not_found");
     await s.app.api.updateOrgMember(s.boss, orgId, admin.memberId, { groupIds: [groupId] });
     expect((await command(s, admin.auth, "LOCK")).status).toBe("sent");
@@ -401,19 +418,27 @@ describe("a fleet", () => {
     );
   });
 
-  it("takes a member's key off the car when they leave or are removed; the last owner cannot leave", async () => {
+  it("stops a member who leaves or is removed at once; a class key leaves the car with its last member", async () => {
     const s = await setup();
     const { orgId, groupId } = await fleet(s);
     const driver = await join(s, orgId, s.boss, "driver", [groupId]);
     const viewer = await join(s, orgId, s.boss, "viewer", [groupId]);
     await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
+    const keys = await fleetKeys(s, orgId);
+    expect(activeKids(s).map((k) => k.user_id)).toEqual([s.boss.userId, keys.base, keys.engine]);
 
+    // The engine key's only member goes: that key is revoked on the car; the viewer keeps the base key.
     await s.app.api.removeOrgMember(s.boss, orgId, driver.memberId);
-    expect(activeKids(s).map((k) => k.user_id)).not.toContain(memberSubject(driver.memberId));
+    expect(activeKids(s)).toEqual([
+      { user_id: s.boss.userId, role: "owner" },
+      { user_id: keys.base, role: "viewer" },
+    ]);
     expect(lastTable(s).payload.kids).toContainEqual(
-      expect.objectContaining({ user_id: memberSubject(driver.memberId), revoked: true }),
+      expect.objectContaining({ user_id: keys.engine, revoked: true }),
     );
+    // The server refuses the removed member at once, whichever key their commands would use.
     expect(await errorCode(command(s, driver.auth, "LOCK"))).toBe("404 not_found");
+    expect(memberSubject(driver.memberId)).not.toBe(keys.base);
     expect((await s.app.api.getOrgDevice(s.boss, orgId, DEVICE)).engineMemberIds).toEqual([]);
 
     await s.app.api.removeOrgMember(viewer.auth, orgId, viewer.memberId);
@@ -427,32 +452,55 @@ describe("a fleet", () => {
     );
   });
 
-  it("shares the car's key slots with the owner's family shares; members past them get no_key_slot", async () => {
+  it("holds at most two of the car's key slots however big the fleet is", async () => {
     const s = await setup();
     const { orgId, groupId } = await fleet(s);
     const family = await s.user();
     const invite = await s.app.step.createAccessInvite(s.boss, DEVICE, { role: "driver" });
     await s.app.api.acceptAccessInvite(family, { token: invite.token });
     const drivers = [];
-    for (let i = 0; i < MAX_KEY_SLOTS; i++) drivers.push(await join(s, orgId, s.boss, "driver", [groupId]));
+    for (let i = 0; i < 2 * MAX_KEY_SLOTS; i++) {
+      drivers.push(await join(s, orgId, s.boss, "driver", [groupId]));
+    }
+    for (const d of drivers.slice(0, 3)) {
+      await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: d.memberId, allowed: true });
+    }
+    // Owner, the family share, the fleet's base key and its engine key.
+    expect(activeKids(s)).toHaveLength(4);
+    for (const d of [drivers[0]!, drivers.at(-1)!]) {
+      s.app.clock.advance(10 * 60_000); // past the car's command rate limit
+      expect((await command(s, d.auth, "LOCK")).status).toBe("sent");
+    }
+  });
 
-    // The family share came first; five drivers fit, the sixth does not.
-    expect(activeKids(s)).toHaveLength(1 + MAX_KEY_SLOTS);
-    const last = drivers.at(-1);
-    if (last === undefined) throw new Error("no driver");
-    expect(await errorCode(command(s, last.auth, "LOCK"))).toBe("409 no_key_slot");
-    expect(await s.app.api.getOrgDevice(last.auth, orgId, DEVICE)).toMatchObject({
+  it("gives members no_key_slot when their class key does not fit next to the family shares", async () => {
+    const s = await setup();
+    const family = [];
+    for (let i = 0; i < DEFAULT_ACCESS_POLICY.maxSharesPerDevice; i++) {
+      s.app.clock.advance(1);
+      const who = await s.user();
+      const invite = await s.app.step.createAccessInvite(s.boss, DEVICE, { role: "viewer" });
+      family.push((await s.app.api.acceptAccessInvite(who, { token: invite.token })).grantId);
+    }
+    const { orgId, groupId } = await fleet(s);
+    const driver = await join(s, orgId, s.boss, "driver", [groupId]);
+    await join(s, orgId, s.boss, "viewer", [groupId]);
+    // Five family shares and the fleet's base key fill the six slots.
+    expect((await command(s, driver.auth, "LOCK")).status).toBe("sent");
+    await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
+    // The engine key does not fit: the driver (now on that key) gets no_key_slot.
+    s.app.clock.advance(10 * 60_000);
+    expect(await errorCode(command(s, driver.auth, "LOCK"))).toBe("409 no_key_slot");
+    expect(await s.app.api.getOrgDevice(driver.auth, orgId, DEVICE)).toMatchObject({
       keySlot: false,
       commands: [],
     });
-    expect((await command(s, drivers[0]!.auth, "LOCK")).status).toBe("sent");
     expect(await errorCode(s.app.step.createAccessInvite(s.boss, DEVICE, { role: "viewer" }))).toBe(
       "409 too_many_shares",
     );
-    // A slot frees up: the next driver gets the key.
-    await s.app.api.removeOrgMember(s.boss, orgId, drivers[0]!.memberId);
-    s.app.clock.advance(10 * 60_000); // past the car's command rate limit
-    expect((await command(s, last.auth, "LOCK")).status).toBe("sent");
+    // A family share ends: the engine key fits.
+    await s.app.api.endAccessGrant(s.boss, DEVICE, family[0]!);
+    expect((await command(s, driver.auth, "ENGINE_START")).status).toBe("sent");
   });
 
   it("stops counting when the car leaves the fleet, changes hands or the fleet closes", async () => {
@@ -579,11 +627,15 @@ describe("a fleet after the security review (area 4)", () => {
     const { orgId, groupId } = await fleet(s);
     const driver = await join(s, orgId, s.boss, "driver", [groupId]);
     await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
-    expect(activeKids(s)).toContainEqual({ user_id: memberSubject(driver.memberId), role: "owner" });
+    expect(activeKids(s)).toContainEqual({ user_id: (await fleetKeys(s, orgId)).engine, role: "owner" });
 
     await s.app.api.updateOrgMember(s.boss, orgId, driver.memberId, { role: "fleet_manager" });
     expect((await s.app.api.getOrgDevice(s.boss, orgId, DEVICE)).engineMemberIds).toEqual([]);
-    expect(activeKids(s)).toContainEqual({ user_id: memberSubject(driver.memberId), role: "driver" });
+    const keys = await fleetKeys(s, orgId);
+    expect(activeKids(s)).toEqual([
+      { user_id: s.boss.userId, role: "owner" },
+      { user_id: keys.base, role: "driver" },
+    ]);
     expect(await errorCode(command(s, driver.auth, "ENGINE_START"))).toBe("403 role_not_allowed");
     // Back to driver: still off until the car's owner turns it on again.
     await s.app.api.updateOrgMember(s.boss, orgId, driver.memberId, { role: "driver" });
@@ -675,6 +727,63 @@ describe("a fleet after the security review (area 4)", () => {
       }),
     );
     expect(await s.app.repos.orgs.listOpenLinksForDevice(DEVICE)).toEqual([]);
+  });
+});
+
+describe("fleet policy (owner's decisions, SECURITY-REVIEW area 4)", () => {
+  it("the owner hands the organization to an admin with a step-up; the old owner becomes admin", async () => {
+    const s = await setup();
+    const { orgId, groupId } = await fleet(s);
+    const admin = await join(s, orgId, s.boss, "admin");
+    const driver = await join(s, orgId, s.boss, "driver", [groupId]);
+    // The old owner's invite for an admin: an admin cannot hand that out, so it goes with the transfer.
+    const adminInvite = await s.app.step.createOrgInvite(s.boss, orgId, { role: "admin" });
+    const driverInvite = await s.app.step.createOrgInvite(s.boss, orgId, {
+      role: "driver",
+      groupIds: [groupId],
+    });
+
+    expect(await errorCode(s.app.api.transferOrg(s.boss, orgId, { memberId: admin.memberId }))).toBe(
+      "403 step_up_required",
+    );
+    expect(await errorCode(s.app.step.transferOrg(s.boss, orgId, driver.memberId))).toBe("400 not_an_admin");
+    expect(await errorCode(s.app.step.transferOrg(admin.auth, orgId, admin.memberId))).toBe(
+      "403 role_not_allowed",
+    );
+    const after = await s.app.step.transferOrg(s.boss, orgId, admin.memberId);
+    expect(after.role).toBe("admin");
+    expect((await s.app.api.getOrg(admin.auth, orgId)).role).toBe("owner");
+    // The car stays in the fleet: its owner is still an admin there.
+    expect((await s.app.api.listDeviceOrgs(s.boss, DEVICE)).map((o) => o.yourRole)).toEqual(["admin"]);
+    expect(await errorCode(s.app.api.closeOrg(s.boss, orgId))).toBe("403 role_not_allowed");
+    expect(await errorCode(s.app.api.acceptOrgInvite(await s.user(), { token: adminInvite.token }))).toBe(
+      "404 not_found",
+    );
+    await s.app.api.acceptOrgInvite(await s.user(), { token: driverInvite.token });
+    expect(await s.app.api.orgAudit(admin.auth, orgId)).toContainEqual(
+      expect.objectContaining({ event: "ownership_transferred", memberId: admin.memberId, role: "owner" }),
+    );
+    // The new owner can close it.
+    await s.app.api.closeOrg(admin.auth, orgId);
+  });
+
+  it("member invites last 24 hours, like family invites", async () => {
+    expect(DEFAULT_ORG_POLICY.inviteTtlMs).toBe(DAY);
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "test",
+        SERVER_SECRET: TEST_SECRET,
+        ORGS_INVITE_TTL_SECONDS: String(8 * 86_400),
+      }),
+    ).toThrow(/ORGS_INVITE_TTL_SECONDS/);
+    const s = await setup();
+    const { orgId } = await fleet(s);
+    const invite = await s.app.step.createOrgInvite(s.boss, orgId, { role: "admin" });
+    expect(invite.expiresAt - invite.createdAt).toBe(DAY);
+    s.app.clock.advance(DAY);
+    expect(await errorCode(s.app.api.acceptOrgInvite(await s.user(), { token: invite.token }))).toBe(
+      "404 not_found",
+    );
   });
 });
 

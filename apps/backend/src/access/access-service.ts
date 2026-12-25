@@ -52,7 +52,15 @@ export const createInviteSchema = z.strictObject({
   durationHours: z.number().int().min(1).max(8760).optional(),
   /** The owner's own name for the person ("Bat", "Ээж"); shown only to the owner. */
   label: z.string().trim().min(1).max(40).optional(),
+  /** May see the car's position (LOCATE). Default: drivers yes, viewers and guests no. */
+  locationAllowed: z.boolean().optional(),
 });
+export const setLocationSchema = z.strictObject({ allowed: z.boolean() });
+
+/** The "may see the position" default of a role (owner's decision, SECURITY-REVIEW area 4). */
+export function defaultLocationAllowed(role: ShareRole): boolean {
+  return role === "driver";
+}
 export const acceptInviteSchema = z.strictObject({ token: z.string().min(1).max(128) });
 
 /**
@@ -65,6 +73,12 @@ export interface EffectiveAccess {
   kidRole: KidRole;
   keySubject: string;
   engineAllowed: boolean;
+  /**
+   * May see the car's position: LOCATE and location fields of results (the car's location consent applies
+   * on top). Always for the owner and fleet members (their roles read the position; list views are separate);
+   * the owner's switch for a family share.
+   */
+  locationAllowed: boolean;
   /** The share behind it; null for the owner and organization members. */
   grant: AccessGrantRecord | null;
   /**
@@ -101,6 +115,9 @@ export interface GrantView {
   grantId: string;
   role: ShareRole;
   engineAllowed: boolean;
+  locationAllowed: boolean;
+  /** Waiting for the owner to approve who joined (engine-enabled invites): no key, no command yet. */
+  pending: boolean;
   label: string | null;
   createdAt: number;
   expiresAt: number | null;
@@ -110,6 +127,7 @@ export interface InviteView {
   inviteId: string;
   role: ShareRole;
   engineAllowed: boolean;
+  locationAllowed: boolean;
   label: string | null;
   /** Length of the share once accepted, in hours; null = until revoked. */
   durationHours: number | null;
@@ -129,6 +147,9 @@ export interface SharedDeviceView {
   deviceId: string;
   role: ShareRole;
   engineAllowed: boolean;
+  locationAllowed: boolean;
+  /** Waiting for the owner's approval: no command yet. */
+  pending: boolean;
   /** The commands this share may send (whitelist order). */
   commands: CommandCode[];
   createdAt: number;
@@ -165,12 +186,20 @@ export interface AccessServiceDeps {
 
 const COMMANDS: readonly CommandCode[] = Object.keys(COMMAND_PERMISSION) as CommandCode[];
 
-/** True when this access may send the command (role matrix + the per-share engine switch). */
+/**
+ * True when this access may send the command (role matrix, the per-share engine switch and, for LOCATE, the
+ * per-share position switch).
+ */
 export function accessAllowsCommand(access: EffectiveAccess, command: CommandCode): boolean {
   const permission = COMMAND_PERMISSION[command];
   if (!roleAllows(access.role, permission)) return false;
+  if (command === "LOCATE" && !access.locationAllowed) return false;
   return permission !== "remote.engine" || access.engineAllowed;
 }
+
+/** An open share the owner has approved (engine-enabled invites wait for it): it holds a key. */
+const isActiveGrant = (g: AccessGrantRecord, bindingId: string, now: number) =>
+  isOpenGrant(g, bindingId, now) && g.approvedAt !== null;
 
 const isOpenGrant = (g: AccessGrantRecord, bindingId: string, now: number) =>
   g.bindingId === bindingId && g.endedAt === null && (g.expiresAt === null || g.expiresAt > now);
@@ -214,11 +243,19 @@ export class AccessService implements AccessResolver {
     const binding = device.binding;
     if (binding === null) return null;
     if (binding.userId === userId) {
-      return { role: "owner", kidRole: "owner", keySubject: userId, engineAllowed: true, grant: null };
+      return {
+        role: "owner",
+        kidRole: "owner",
+        keySubject: userId,
+        engineAllowed: true,
+        locationAllowed: true,
+        grant: null,
+      };
     }
     const now = this.deps.clock.now();
     const grants = await this.deps.store.listOpenGrantsForGrantee(userId);
-    const grant = grants.find((g) => g.deviceId === device.id && isOpenGrant(g, binding.id, now));
+    // A share waiting for the owner's approval gives nothing yet.
+    const grant = grants.find((g) => g.deviceId === device.id && isActiveGrant(g, binding.id, now));
     if (grant === undefined) return this.resolveOrg(userId, device);
     const engineAllowed = this.engineAllowed(grant);
     const access: EffectiveAccess = {
@@ -226,6 +263,7 @@ export class AccessService implements AccessResolver {
       kidRole: kidRoleForShare(grant.role, engineAllowed),
       keySubject: grantSubject(grant.id),
       engineAllowed,
+      locationAllowed: grant.locationAllowed,
       grant,
     };
     // Family shares come first in the car's table, so this only bites if the limits ever let more shares
@@ -239,7 +277,7 @@ export class AccessService implements AccessResolver {
     if (binding === null) return [];
     const now = this.deps.clock.now();
     const shares = (await this.deps.store.listGrants(device.id, binding.id))
-      .filter((g) => isOpenGrant(g, binding.id, now))
+      .filter((g) => isActiveGrant(g, binding.id, now))
       .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
       .map((g) => ({
         keySubject: grantSubject(g.id),
@@ -318,6 +356,7 @@ export class AccessService implements AccessResolver {
       acceptedAt: null,
       acceptedBy: null,
       cancelledAt: null,
+      locationAllowed: input.locationAllowed ?? defaultLocationAllowed(input.role),
     };
     // Audited before the invite exists: no token is handed out without its audit line.
     await this.audit(
@@ -390,6 +429,46 @@ export class AccessService implements AccessResolver {
     await this.deps.kidSync?.deviceChanged(device.id, "share");
   }
 
+  /**
+   * The owner approves the person who accepted an engine-enabled invite (they see who it is first): only now
+   * does the share get its key and its commands. The route asks for a step-up made for this share.
+   */
+  async approveGrant(auth: AuthContext, rawDeviceId: string, rawGrantId: string): Promise<GrantView> {
+    const { device, grant } = await this.ownedGrant(auth.userId, rawDeviceId, rawGrantId);
+    if (grant.approvedAt !== null) throw conflict("already_approved");
+    const now = this.deps.clock.now();
+    if (!(await this.deps.store.approveGrant(grant.id, now))) throw notFound();
+    await this.auditGrant("grant_approved", auth, grant, null);
+    this.deps.logger.info("access share approved", { grantId: grant.id, deviceId: device.id });
+    await this.deps.kidSync?.deviceChanged(device.id, "share");
+    const approved = { ...grant, approvedAt: now };
+    return grantView(approved, this.engineAllowed(approved));
+  }
+
+  /**
+   * The owner's "may see the position" switch for one share. Turning it on asks for a step-up made for this
+   * share (at the route); turning it off never does.
+   */
+  async setLocation(
+    auth: AuthContext,
+    rawDeviceId: string,
+    rawGrantId: string,
+    input: z.output<typeof setLocationSchema>,
+  ): Promise<GrantView> {
+    const { grant } = await this.ownedGrant(auth.userId, rawDeviceId, rawGrantId);
+    if (grant.locationAllowed !== input.allowed) {
+      if (!(await this.deps.store.setLocationAllowed(grant.id, input.allowed))) throw notFound();
+      await this.auditGrant(
+        "grant_location_changed",
+        auth,
+        grant,
+        `location=${input.allowed ? "on" : "off"}`,
+      );
+    }
+    const next = { ...grant, locationAllowed: input.allowed };
+    return grantView(next, this.engineAllowed(next));
+  }
+
   // --- invitee -------------------------------------------------------------------------------------------
 
   async accept(auth: AuthContext, input: z.output<typeof acceptInviteSchema>): Promise<SharedDeviceView> {
@@ -428,6 +507,9 @@ export class AccessService implements AccessResolver {
       endedAt: null,
       endReason: null,
       inviteId: invite.id,
+      locationAllowed: invite.locationAllowed,
+      // Engine start goes to whoever holds the code: the owner first sees and approves who that is.
+      approvedAt: invite.engineAllowed && policy.engineForShares ? null : now,
     };
     // The store re-checks the invite's end and the number of open shares and stores in one step.
     if (!(await store.accept(invite.id, grant, maxOpen))) {
@@ -442,7 +524,7 @@ export class AccessService implements AccessResolver {
     }
     await this.audit("invite_accepted", auth, invite, grant.id, auth.userId, grant.expiresAt);
     logger.info("access invite accepted", { inviteId: invite.id, grantId: grant.id, deviceId: device.id });
-    await this.deps.kidSync?.deviceChanged(device.id, "share");
+    if (grant.approvedAt !== null) await this.deps.kidSync?.deviceChanged(device.id, "share");
     return this.sharedView(grant, device);
   }
 
@@ -584,6 +666,22 @@ export class AccessService implements AccessResolver {
     );
   }
 
+  /** An open share of the caller's own device (current ownership period); 404 otherwise. */
+  private async ownedGrant(
+    userId: string,
+    rawDeviceId: string,
+    rawGrantId: string,
+  ): Promise<{ device: DeviceRecord; grant: AccessGrantRecord }> {
+    const device = await this.owned(userId, rawDeviceId);
+    const grantId = uuidSchema.safeParse(rawGrantId);
+    if (!grantId.success) throw badRequest("invalid_id");
+    const grant = await this.deps.store.getGrant(grantId.data);
+    const binding = device.binding;
+    if (!grant || binding === null || grant.deviceId !== device.id) throw notFound();
+    if (!isOpenGrant(grant, binding.id, this.deps.clock.now())) throw notFound();
+    return { device, grant };
+  }
+
   /** The caller's own device (current owner); 404 otherwise. */
   private async owned(userId: string, rawId: string): Promise<DeviceRecord> {
     const parsed = deviceIdSchema.safeParse(rawId);
@@ -604,8 +702,10 @@ export class AccessService implements AccessResolver {
       kidRole: kidRoleForShare(g.role, engineAllowed),
       keySubject: grantSubject(g.id),
       engineAllowed,
+      locationAllowed: g.locationAllowed,
       grant: g,
     };
+    const pending = g.approvedAt === null;
     let vehicle: SharedDeviceView["vehicle"] = null;
     const binding = device.binding;
     if (binding !== null) {
@@ -617,7 +717,9 @@ export class AccessService implements AccessResolver {
       deviceId: device.id,
       role: g.role,
       engineAllowed,
-      commands: COMMANDS.filter((c) => accessAllowsCommand(access, c)),
+      locationAllowed: g.locationAllowed,
+      pending,
+      commands: pending ? [] : COMMANDS.filter((c) => accessAllowsCommand(access, c)),
       createdAt: g.createdAt,
       expiresAt: g.expiresAt,
       vehicle,
@@ -697,6 +799,8 @@ function grantView(g: AccessGrantRecord, engineAllowed: boolean): GrantView {
     grantId: g.id,
     role: g.role,
     engineAllowed,
+    locationAllowed: g.locationAllowed,
+    pending: g.approvedAt === null,
     label: g.label,
     createdAt: g.createdAt,
     expiresAt: g.expiresAt,
@@ -708,6 +812,7 @@ function inviteView(i: AccessInviteRecord): InviteView {
     inviteId: i.id,
     role: i.role,
     engineAllowed: i.engineAllowed,
+    locationAllowed: i.locationAllowed,
     label: i.label,
     durationHours: i.grantTtlMs === null ? null : i.grantTtlMs / HOUR,
     createdAt: i.createdAt,

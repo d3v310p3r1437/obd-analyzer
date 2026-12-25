@@ -4,6 +4,7 @@ import {
   stepUpAccountPurpose,
   stepUpCommandPurpose,
   stepUpOrgInvitePurpose,
+  stepUpOrgTransferPurpose,
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
   stepUpSharePurpose,
@@ -134,6 +135,24 @@ function steppedApi(app: TestApp) {
         body,
         await proof(auth, stepUpSharePurpose(deviceId, { kind: "invite" })),
       ),
+    approveAccessGrant: async (auth: AuthContext, deviceId: string, grantId: string) =>
+      api().approveAccessGrant(
+        auth,
+        deviceId,
+        grantId,
+        await proof(auth, stepUpSharePurpose(deviceId, { kind: "approve", grantId })),
+      ),
+    /** With a proof made for turning the position on (turning it off needs none). */
+    setAccessGrantLocation: async (auth: AuthContext, deviceId: string, grantId: string, allowed: boolean) =>
+      api().setAccessGrantLocation(
+        auth,
+        deviceId,
+        grantId,
+        { allowed },
+        allowed ? await proof(auth, stepUpSharePurpose(deviceId, { kind: "locate", grantId })) : undefined,
+      ),
+    transferOrg: async (auth: AuthContext, orgId: string, memberId: string) =>
+      api().transferOrg(auth, orgId, { memberId }, await proof(auth, stepUpOrgTransferPurpose(orgId))),
     createOrgInvite: async (auth: AuthContext, orgId: string, body: unknown) =>
       api().createOrgInvite(auth, orgId, body, await proof(auth, stepUpOrgInvitePurpose(orgId))),
     addOrgDevice: async (auth: AuthContext, orgId: string, body: { deviceId: string; groupId?: string }) =>

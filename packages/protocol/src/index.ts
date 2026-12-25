@@ -54,6 +54,7 @@ export {
   stepUpAccountPurpose,
   stepUpCommandPurpose,
   stepUpOrgInvitePurpose,
+  stepUpOrgTransferPurpose,
   stepUpSharePurpose,
   stepUpUnbindPurpose,
   stepUpMessage,

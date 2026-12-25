@@ -194,6 +194,7 @@ export const ORG_AUDIT_EVENTS = [
   "service_started",
   "service_ended",
   "service_expired",
+  "ownership_transferred",
 ] as const;
 export type OrgAuditEvent = (typeof ORG_AUDIT_EVENTS)[number];
 

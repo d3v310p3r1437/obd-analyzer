@@ -10,6 +10,7 @@ import {
   stepUpCommandPurpose,
   stepUpMessage,
   stepUpOrgInvitePurpose,
+  stepUpOrgTransferPurpose,
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
   stepUpSharePurpose,
@@ -103,6 +104,13 @@ describe("step-up signatures", () => {
       `share:OBDA0000000001:org:${member}`,
     );
     expect(stepUpOrgInvitePurpose(member)).toBe(`org:${member}:invite`);
+    expect(stepUpOrgTransferPurpose(member)).toBe(`org:${member}:transfer`);
+    expect(stepUpSharePurpose("OBDA0000000001", { kind: "approve", grantId: member })).toBe(
+      `share:OBDA0000000001:approve:${member}`,
+    );
+    expect(stepUpSharePurpose("OBDA0000000001", { kind: "locate", grantId: member })).toBe(
+      `share:OBDA0000000001:locate:${member}`,
+    );
     expect(stepUpAccountPurpose("delete")).toBe("account:delete");
     expect(stepUpAccountPurpose("export")).toBe("account:export");
     expect(stepUpAccountPurpose("logout_all")).toBe("account:logout_all");
@@ -113,6 +121,9 @@ describe("step-up signatures", () => {
       stepUpSharePurpose("OBDA0000000001", { kind: "engine", memberId: member }),
       stepUpSharePurpose("OBDA0000000001", { kind: "org", orgId: member }),
       stepUpOrgInvitePurpose(member),
+      stepUpOrgTransferPurpose(member),
+      stepUpSharePurpose("OBDA0000000001", { kind: "approve", grantId: member }),
+      stepUpSharePurpose("OBDA0000000001", { kind: "locate", grantId: member }),
       stepUpAccountPurpose("delete"),
       stepUpAccountPurpose("export"),
       stepUpAccountPurpose("logout_all"),
@@ -127,6 +138,8 @@ describe("step-up signatures", () => {
     expect(isStepUpPurpose("share:OBDA|1:invite")).toBe(false);
     expect(isStepUpPurpose("share:OBDA:1:invite")).toBe(false);
     expect(isStepUpPurpose("account:delete_all")).toBe(false);
+    expect(isStepUpPurpose(`org:${member}:everything`)).toBe(false);
+    expect(isStepUpPurpose("share:OBDA0000000001:approve")).toBe(false);
     expect(isStepUpPurpose("device:unbind:OBDA|1")).toBe(false);
     expect(stepUpSmsKeyRevokePurpose("OBDA0000000001")).toBe("smskey-revoke:OBDA0000000001");
     expect(isStepUpPurpose(stepUpSmsKeyRevokePurpose("OBDA0000000001"))).toBe(true);

@@ -1,4 +1,5 @@
-import { base64urlEncode, hexToBytes } from "@obda/core";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base64urlEncode, hexToBytes, utf8Encode } from "@obda/core";
 import type { CommandCode } from "@obda/protocol";
 import { z } from "zod";
 import type { AuthContext } from "../auth/session-service.js";
@@ -34,6 +35,7 @@ import {
   ORG_ROLES,
   ORG_SEES_ALL,
   type OrgKind,
+  type KidRole,
   type OrgRole,
   type Permission,
   kidRoleForOrg,
@@ -70,25 +72,49 @@ export const addOrgDeviceSchema = z.strictObject({
 });
 export const moveOrgDeviceSchema = z.strictObject({ groupId: uuidSchema.nullable() });
 export const setEngineSchema = z.strictObject({ memberId: uuidSchema, allowed: z.boolean() });
+export const transferOrgSchema = z.strictObject({ memberId: uuidSchema });
 export const createServiceTokenSchema = z.strictObject({
   durationHours: z.number().int().min(1).max(8760).optional(),
 });
 
-/** The kid-table `user_id` of a membership: `m_` and the member's 16 UUID bytes in base64url (24 characters). */
+/**
+ * The kid-table `user_id` of one membership as earlier versions gave each member their own key: `m_` and the
+ * member's 16 UUID bytes in base64url. No longer on cars (fleets hold one key per role class, `orgKeySubject`);
+ * kept so tests and old tables can name a revoked member row.
+ */
 export function memberSubject(memberId: string): string {
   return `m_${base64urlEncode(hexToBytes(memberId.replaceAll("-", "")))}`;
 }
 
-/** One member's possible key on one car, before the per-car key slots are counted. */
+/** The two keys a fleet holds on a car: commands without engine start, and engine start. */
+export type OrgKeyClass = "base" | "engine";
+
+/**
+ * The kid-table `user_id` of a fleet's key of one class on one car link: `ob` (base) or `oe` (engine) and the
+ * first 16 bytes of SHA-256 over the link id and class, in base64url (24 characters, like `g_…`). A new link
+ * (the car taken out and put back) gets new keys: the device never un-revokes a kid.
+ */
+export function orgKeySubject(linkId: string, cls: OrgKeyClass): string {
+  const digest = sha256(utf8Encode(`obda-org-kid|${linkId}|${cls}`)).slice(0, 16);
+  return `${cls === "engine" ? "oe" : "ob"}${base64urlEncode(digest)}`;
+}
+
+/** One of a fleet's (at most two) keys on one car, before the per-car key slots are counted. */
 export interface OrgKeyCandidate extends ActiveShareKey {
-  memberId: string;
+  keyClass: OrgKeyClass;
+  /** The members who sign with it (the server still decides and audits each of them per command). */
+  memberIds: string[];
 }
 
 /** What the access service needs from organizations to decide a command and fill the kid table. */
 export interface OrgAccessSource {
   /** The caller's remote access to the car through an organization, or null. */
   resolveMember(userId: string, device: DeviceRecord): Promise<OrgCarAccess | null>;
-  /** Members who hold a key on the car (fleet link, assigned group, a role that sends commands), oldest first. */
+  /**
+   * The fleet's keys on the car: one for the members who send commands without engine start (role `driver`
+   * when any of them may lock/unlock, else `viewer`), one for those the car's owner allowed engine start
+   * (`owner`); each only while it has a member.
+   */
   deviceKeys(device: DeviceRecord): Promise<OrgKeyCandidate[]>;
 }
 
@@ -268,6 +294,7 @@ export class OrgService implements OrgAccessSource {
       kidRole: key.kidRole,
       keySubject: key.keySubject,
       engineAllowed: key.engineAllowed,
+      locationAllowed: roleAllows(orgMatrixRole(member.role), "location.read"),
       grant: null,
       memberId: member.id,
     };
@@ -277,11 +304,36 @@ export class OrgService implements OrgAccessSource {
     if (!this.enabled) return [];
     const link = await this.fleetLink(device);
     if (link === null || !(await this.orgOpen(link.orgId))) return [];
-    const out: OrgKeyCandidate[] = [];
+    const base: string[] = [];
+    const engine: string[] = [];
+    let baseRole: KidRole = "viewer";
     for (const m of await this.deps.store.listMembers(link.orgId)) {
       if (m.endedAt !== null) continue;
       const key = this.keyFor(m, link);
-      if (key !== null) out.push({ keySubject: key.keySubject, kidRole: key.kidRole, memberId: m.id });
+      if (key === null) continue;
+      if (key.keyClass === "engine") {
+        engine.push(m.id);
+      } else {
+        base.push(m.id);
+        if (key.kidRole === "driver") baseRole = "driver";
+      }
+    }
+    const out: OrgKeyCandidate[] = [];
+    if (base.length > 0) {
+      out.push({
+        keySubject: orgKeySubject(link.id, "base"),
+        kidRole: baseRole,
+        keyClass: "base",
+        memberIds: base,
+      });
+    }
+    if (engine.length > 0) {
+      out.push({
+        keySubject: orgKeySubject(link.id, "engine"),
+        kidRole: "owner",
+        keyClass: "engine",
+        memberIds: engine,
+      });
     }
     return out;
   }
@@ -352,6 +404,40 @@ export class OrgService implements OrgAccessSource {
       throw forbidden();
     }
     return this.deps.audit.listForOrg(org.id, AUDIT_PAGE);
+  }
+
+  /**
+   * The owner hands the organization to one of its admins: the admin becomes owner, the caller admin. The
+   * route asks for a step-up made for `org:<org>:transfer`. Audited (`ownership_transferred`). Invites the
+   * caller made that an admin may not hand out are cancelled; cars the caller owns stay (an admin may hold
+   * cars in the fleet).
+   */
+  async transferOwnership(
+    auth: AuthContext,
+    rawOrgId: string,
+    input: z.output<typeof transferOrgSchema>,
+  ): Promise<OrgDetailView> {
+    const { org, member: me } = await this.membership(auth.userId, rawOrgId);
+    if (me.role !== "owner") throw forbidden();
+    const target = await this.memberOf(org.id, input.memberId);
+    if (target.id === me.id) throw badRequest("not_an_admin");
+    if (target.role !== "admin") throw badRequest("not_an_admin");
+    // Audited before anything changes: no ownership moves without its audit line.
+    await this.append(
+      true,
+      this.entry("ownership_transferred", auth, org.id, {
+        memberId: target.id,
+        role: "owner",
+        detail: `from=${me.id}`,
+      }),
+    );
+    // The new owner first: a failure in between leaves two owners, never none.
+    if (!(await this.deps.store.updateMember(target.id, "owner", target.groupIds))) throw notFound();
+    if (!(await this.deps.store.updateMember(me.id, "admin", me.groupIds))) throw notFound();
+    const demoted: OrgMemberRecord = { ...me, role: "admin" };
+    await this.afterAuthorityChange(auth, org.id, demoted, false, []);
+    this.deps.logger.info("organization ownership transferred", { orgId: org.id });
+    return this.detail({ org, member: demoted });
   }
 
   // --- members -------------------------------------------------------------------------------------------
@@ -1138,7 +1224,8 @@ export class OrgService implements OrgAccessSource {
     link: OrgDeviceLinkRecord,
   ): {
     keySubject: string;
-    kidRole: NonNullable<ReturnType<typeof kidRoleForOrg>>;
+    keyClass: OrgKeyClass;
+    kidRole: KidRole;
     engineAllowed: boolean;
   } | null {
     if (link.kind !== "fleet" || link.groupId === null || !member.groupIds.includes(link.groupId))
@@ -1146,8 +1233,10 @@ export class OrgService implements OrgAccessSource {
     const engineAllowed = this.deps.policy.engineForMembers && link.engineMemberIds.includes(member.id);
     const kidRole = kidRoleForOrg(member.role, engineAllowed);
     if (kidRole === null) return null;
+    const keyClass: OrgKeyClass = kidRole === "owner" ? "engine" : "base";
     return {
-      keySubject: memberSubject(member.id),
+      keySubject: orgKeySubject(link.id, keyClass),
+      keyClass,
       kidRole,
       engineAllowed: engineAllowed && kidRole === "owner",
     };
@@ -1370,7 +1459,14 @@ export class OrgService implements OrgAccessSource {
         latest.coolantC = point.coolantC;
       }
       if (may("diagnostics.read")) latest.dtcs = point.dtcs;
-      if (link.kind === "fleet" && may("location.read") && binding?.locationConsent === true) {
+      // Live position in list views only for a driver (their assigned cars: they see no others); everyone else
+      // reads it through an audited LOCATE (owner's decision, SECURITY-REVIEW area 4).
+      if (
+        link.kind === "fleet" &&
+        member?.role === "driver" &&
+        may("location.read") &&
+        binding?.locationConsent === true
+      ) {
         latest.latE7 = point.latE7;
         latest.lonE7 = point.lonE7;
       }

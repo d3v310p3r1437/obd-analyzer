@@ -18,7 +18,7 @@ import {
 } from "../src/adapters/postgres/migrations.js";
 import { type PoolLike, pgTransactional } from "../src/adapters/postgres/pool.js";
 import { SESSION_HARDENING_SQL, STEP_UP_SQL } from "../src/adapters/postgres/step-up.js";
-import { ACCESS_SQL } from "../src/adapters/postgres/access.js";
+import { ACCESS_SQL, SHARING_POLICY_SQL } from "../src/adapters/postgres/access.js";
 import { ORGS_SQL } from "../src/adapters/postgres/orgs.js";
 import { RATE_LIMITS_SQL } from "../src/adapters/postgres/rate-limit.js";
 import { KID_SYNC_SQL } from "../src/adapters/postgres/kid-sync.js";
@@ -254,6 +254,7 @@ describe("SQL migrations", () => {
       KID_SYNC_SQL,
       SMS_KEY_STATE_SQL,
       SESSION_HARDENING_SQL,
+      SHARING_POLICY_SQL,
     ]);
   });
 
@@ -320,6 +321,7 @@ describe("SQL migrations", () => {
         "009_kid_sync",
         "010_sms_key_state",
         "011_session_hardening",
+        "012_sharing_policy",
       ],
       alreadyApplied: [first.id],
       withoutExtension: [],
