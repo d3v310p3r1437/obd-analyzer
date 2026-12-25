@@ -7,7 +7,7 @@
 import { stepUpSharePurpose } from "@obda/protocol";
 import type { AccessApi } from "../api/endpoints";
 import { ApiError } from "../api/http";
-import type { CreatedInvite, ShareRole } from "../api/schemas";
+import type { ActivityActor, ActivityEntry, CreatedInvite, ShareRole } from "../api/schemas";
 import type { ServerStepUp } from "../remote/server-step-up";
 import type { StepUpAuthenticator } from "../remote/step-up";
 
@@ -151,4 +151,78 @@ export async function createInvite(
   } catch (err) {
     return { ok: false, error: accessErrorOf(err) };
   }
+}
+
+// --- the owner's activity feed (SECURITY-REVIEW area 4) -----------------------------------------------------
+
+/** i18next-style translate function: a key and its values. */
+export type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+const ACCESS_EVENTS = new Set([
+  "invite_created",
+  "invite_cancelled",
+  "invite_accepted",
+  "grant_revoked",
+  "grant_left",
+  "grant_expired",
+  "grant_ended",
+]);
+const FLEET_EVENTS = new Set([
+  "device_added",
+  "device_moved",
+  "device_removed",
+  "device_ended",
+  "engine_changed",
+  "service_token_created",
+  "service_token_cancelled",
+  "service_started",
+  "service_ended",
+  "service_expired",
+]);
+const RESULT_STATUSES = new Set(["succeeded", "rejected", "failed", "expired"]);
+
+/** Who did it, in words: "You", the owner's own name for a share, or the fleet member's role and fleet. */
+export function activityActor(actor: ActivityActor, t: Translate): string {
+  switch (actor.kind) {
+    case "you":
+      return t("access.activity.actor.you");
+    case "share":
+      return actor.label ?? t(`access.role.${actor.role}`);
+    case "member":
+      return t("access.activity.actor.member", {
+        name: actor.label ?? t(`orgs.role.${actor.role}`),
+        org: actor.orgName,
+      });
+    case "system":
+      return t("access.activity.actor.system");
+    case "other":
+      return t("access.activity.actor.other");
+  }
+}
+
+/** What happened, in words: the command and its result, or the share or fleet change. */
+export function activityWhat(e: ActivityEntry, t: Translate): string {
+  if (e.source === "command") {
+    const command = e.command ?? "?";
+    if (e.event === "denied") return t("access.activity.denied", { command, reason: e.reason ?? "" });
+    if (e.event === "created") return t("access.activity.sent", { command });
+    if (e.event === "expired") return t("access.activity.noAnswer", { command });
+    const result =
+      e.status !== undefined && RESULT_STATUSES.has(e.status)
+        ? t(`access.activity.result.${e.status}`)
+        : t("access.activity.result.other");
+    return e.reason === undefined
+      ? t("access.activity.done", { command, result })
+      : t("access.activity.doneReason", { command, result, reason: e.reason });
+  }
+  if (e.source === "access") {
+    const role = e.shareRole === undefined ? "" : t(`access.role.${e.shareRole}`);
+    return ACCESS_EVENTS.has(e.event)
+      ? t(`access.activity.access.${e.event}`, { role })
+      : t("access.activity.access.other", { role });
+  }
+  const org = e.orgName ?? "";
+  return FLEET_EVENTS.has(e.event)
+    ? t(`access.activity.fleet.${e.event}`, { org })
+    : t("access.activity.fleet.other", { org });
 }

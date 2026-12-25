@@ -1214,6 +1214,70 @@
       "no_session": "Sign in again.",
       "failed": "Something went wrong. Try again.",
       "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again."
+    },
+    "fleets": {
+      "title": "Fleets",
+      "intro": "The fleet your car is in and the people of it who hold a key to the car. Engine switches are set on the fleet's screen.",
+      "group": "Group: {{name}}",
+      "noGroup": "No group yet: only the fleet's owners and admins see it",
+      "yourRole": "Your role there: {{role}}",
+      "notMember": "You are not a member of this fleet",
+      "keyHolders": "Key holders ({{count}})",
+      "nobody": "Nobody in this fleet holds a key to the car.",
+      "engineOn": "may start the engine",
+      "noSlot": "no key slot left on the car",
+      "leave": "Take the car out",
+      "leaveTitle": "Take the car out of this fleet?",
+      "leaveText": "Every member of the fleet loses access to the car at once."
+    },
+    "activity": {
+      "open": "Activity",
+      "openHint": "What the people you shared the car with did, and when",
+      "title": "Activity",
+      "intro": "Commands, shares and fleet changes of this car since you claimed it, newest first.",
+      "empty": "Nothing yet.",
+      "pushNote": "Phone notifications for these are not set up yet: check here.",
+      "actor": {
+        "you": "You",
+        "member": "{{name}} ({{org}})",
+        "system": "Automatic",
+        "other": "Someone who no longer has access"
+      },
+      "sent": "{{command}} sent",
+      "denied": "{{command}} refused: {{reason}}",
+      "noAnswer": "{{command}}: the car did not answer",
+      "done": "{{command}}: {{result}}",
+      "doneReason": "{{command}}: {{result}} ({{reason}})",
+      "result": {
+        "succeeded": "done",
+        "rejected": "refused by the car",
+        "failed": "failed",
+        "expired": "timed out",
+        "other": "finished"
+      },
+      "access": {
+        "invite_created": "Invite made ({{role}})",
+        "invite_cancelled": "Invite cancelled ({{role}})",
+        "invite_accepted": "Invite accepted ({{role}})",
+        "grant_revoked": "Share revoked ({{role}})",
+        "grant_left": "Left the share ({{role}})",
+        "grant_expired": "Share ended by itself ({{role}})",
+        "grant_ended": "Share ended ({{role}})",
+        "other": "Share changed ({{role}})"
+      },
+      "fleet": {
+        "device_added": "Car added to {{org}}",
+        "device_moved": "Car moved to another group in {{org}}",
+        "device_removed": "Car taken out of {{org}}",
+        "device_ended": "Car left {{org}}",
+        "engine_changed": "Engine switch changed in {{org}}",
+        "service_token_created": "Workshop code made",
+        "service_token_cancelled": "Workshop code cancelled",
+        "service_started": "{{org}} started looking at the car",
+        "service_ended": "{{org}} stopped looking at the car",
+        "service_expired": "{{org}}'s look at the car ended",
+        "other": "Fleet change ({{org}})"
+      }
     }
   },
   "orgs": {
