@@ -15,8 +15,28 @@ export class MemoryAccessStore implements AccessStore {
   private readonly invites = new Map<string, AccessInviteRecord>();
   private readonly grants = new Map<string, AccessGrantRecord>();
 
-  async putInvite(invite: AccessInviteRecord): Promise<void> {
+  async putInvite(invite: AccessInviteRecord, maxOpen?: number): Promise<boolean> {
+    if (maxOpen !== undefined) {
+      const now = invite.createdAt;
+      const grants = [...this.grants.values()].filter(
+        (g) =>
+          g.deviceId === invite.deviceId &&
+          g.bindingId === invite.bindingId &&
+          g.endedAt === null &&
+          (g.expiresAt === null || g.expiresAt > now),
+      ).length;
+      const invites = [...this.invites.values()].filter(
+        (i) =>
+          i.deviceId === invite.deviceId &&
+          i.bindingId === invite.bindingId &&
+          i.acceptedAt === null &&
+          i.cancelledAt === null &&
+          i.expiresAt > now,
+      ).length;
+      if (grants + invites >= maxOpen) return false;
+    }
     this.invites.set(invite.id, { ...invite });
+    return true;
   }
 
   async getInvite(id: string): Promise<AccessInviteRecord | null> {
@@ -36,14 +56,17 @@ export class MemoryAccessStore implements AccessStore {
       .map((i) => ({ ...i }));
   }
 
-  async accept(inviteId: string, grant: AccessGrantRecord): Promise<boolean> {
+  async accept(inviteId: string, grant: AccessGrantRecord, maxOpen?: number): Promise<boolean> {
     const invite = this.invites.get(inviteId);
     if (!invite || invite.acceptedAt !== null || invite.cancelledAt !== null) return false;
+    if (invite.expiresAt <= grant.createdAt) return false;
+    let open = 0;
     for (const g of this.grants.values()) {
-      if (g.bindingId === grant.bindingId && g.granteeUserId === grant.granteeUserId && g.endedAt === null) {
-        return false;
-      }
+      if (g.bindingId !== grant.bindingId || g.endedAt !== null) continue;
+      if (g.granteeUserId === grant.granteeUserId) return false;
+      if (g.expiresAt === null || g.expiresAt > grant.createdAt) open += 1;
     }
+    if (maxOpen !== undefined && open >= maxOpen) return false;
     this.invites.set(inviteId, { ...invite, acceptedAt: grant.createdAt, acceptedBy: grant.granteeUserId });
     this.grants.set(grant.id, { ...grant });
     return true;

@@ -221,13 +221,17 @@ export class AccessService implements AccessResolver {
     const grant = grants.find((g) => g.deviceId === device.id && isOpenGrant(g, binding.id, now));
     if (grant === undefined) return this.resolveOrg(userId, device);
     const engineAllowed = this.engineAllowed(grant);
-    return {
+    const access: EffectiveAccess = {
       role: grant.role,
       kidRole: kidRoleForShare(grant.role, engineAllowed),
       keySubject: grantSubject(grant.id),
       engineAllowed,
       grant,
     };
+    // Family shares come first in the car's table, so this only bites if the limits ever let more shares
+    // than key slots exist: the device would refuse a key it does not hold, so the server refuses first.
+    const keys = await this.activeShareKeys(device);
+    return keys.some((k) => k.keySubject === access.keySubject) ? access : { ...access, noKeySlot: true };
   }
 
   async activeShareKeys(device: DeviceRecord): Promise<ActiveShareKey[]> {
@@ -263,6 +267,14 @@ export class AccessService implements AccessResolver {
     return ((await this.deps.orgs?.deviceKeys(device)) ?? []).length;
   }
 
+  /** How many open family shares (with open invites) the car may hold now: the policy and the free key slots. */
+  private async maxOpenShares(device: DeviceRecord): Promise<number> {
+    return Math.max(
+      0,
+      Math.min(this.deps.policy.maxSharesPerDevice, MAX_KEY_SLOTS - (await this.memberKeyCount(device))),
+    );
+  }
+
   // --- owner ---------------------------------------------------------------------------------------------
 
   async createInvite(
@@ -287,10 +299,8 @@ export class AccessService implements AccessResolver {
     );
     if (!rate.allowed) throw tooManyRequests(rate.retryAfterMs / 1000);
     const now = clock.now();
-    const inUse = await this.sharesInUse(device.id, binding.id, now);
-    if (inUse >= policy.maxSharesPerDevice || inUse + (await this.memberKeyCount(device)) >= MAX_KEY_SLOTS) {
-      throw conflict("too_many_shares");
-    }
+    const maxOpen = await this.maxOpenShares(device);
+    if ((await this.sharesInUse(device.id, binding.id, now)) >= maxOpen) throw conflict("too_many_shares");
 
     const token = randomToken("inv");
     const invite: AccessInviteRecord = {
@@ -319,7 +329,11 @@ export class AccessService implements AccessResolver {
       grantTtlMs === null ? null : now + grantTtlMs,
       true,
     );
-    await store.putInvite(invite);
+    // The store counts again and stores in one step: two requests racing for the last slot get one invite.
+    if (!(await store.putInvite(invite, maxOpen))) {
+      await this.audit("invite_cancelled", auth, invite, null, null, null);
+      throw conflict("too_many_shares");
+    }
     logger.info("access invite created", { inviteId: invite.id, deviceId: device.id, role: invite.role });
     return { ...inviteView(invite), token };
   }
@@ -397,12 +411,8 @@ export class AccessService implements AccessResolver {
       isOpenGrant(g, binding.id, now),
     );
     if (openGrants.some((g) => g.granteeUserId === auth.userId)) throw conflict("already_shared");
-    if (
-      openGrants.length >= policy.maxSharesPerDevice ||
-      openGrants.length + (await this.memberKeyCount(device)) >= MAX_KEY_SLOTS
-    ) {
-      throw conflict("too_many_shares");
-    }
+    const maxOpen = await this.maxOpenShares(device);
+    if (openGrants.length >= maxOpen) throw conflict("too_many_shares");
 
     const grant: AccessGrantRecord = {
       id: randomUuid(),
@@ -419,10 +429,16 @@ export class AccessService implements AccessResolver {
       endReason: null,
       inviteId: invite.id,
     };
-    if (!(await store.accept(invite.id, grant))) {
+    // The store re-checks the invite's end and the number of open shares and stores in one step.
+    if (!(await store.accept(invite.id, grant, maxOpen))) {
       const again = await store.getInvite(invite.id);
-      if (again?.acceptedAt === null && again.cancelledAt === null) throw conflict("already_shared");
-      throw notFound();
+      const later = clock.now();
+      if (again === null || !isOpenInvite(again, again.bindingId, later)) throw notFound();
+      const open = (await store.listGrants(device.id, binding.id)).filter((g) =>
+        isOpenGrant(g, binding.id, later),
+      );
+      if (open.some((g) => g.granteeUserId === auth.userId)) throw conflict("already_shared");
+      throw conflict("too_many_shares");
     }
     await this.audit("invite_accepted", auth, invite, grant.id, auth.userId, grant.expiresAt);
     logger.info("access invite accepted", { inviteId: invite.id, grantId: grant.id, deviceId: device.id });
@@ -504,11 +520,40 @@ export class AccessService implements AccessResolver {
     for (const deviceId of touched) await this.deps.kidSync?.deviceChanged(deviceId, "share");
   }
 
-  /** Shares the user holds, for the data export. */
+  /**
+   * The car's ownership period ended (unbind, the owner's account deleted): its open shares end with
+   * `owner_changed` (or `account_deleted`) and its open invites are cancelled, so the rows say what the
+   * binding check already enforces and the audit shows when the shares stopped. The device service syncs the
+   * kid table itself.
+   */
+  async ownershipEnded(
+    deviceId: string,
+    bindingId: string,
+    reason: "owner_changed" | "account_deleted",
+  ): Promise<void> {
+    const { store, clock } = this.deps;
+    for (const g of await store.listGrants(deviceId, bindingId)) {
+      if (g.endedAt === null && (await store.endGrant(g.id, clock.now(), reason))) {
+        await this.auditGrant("grant_ended", null, g, reason);
+      }
+    }
+    for (const i of await store.listInvites(deviceId, bindingId)) {
+      if (i.acceptedAt === null && i.cancelledAt === null && (await store.cancelInvite(i.id, clock.now()))) {
+        await this.audit("invite_cancelled", null, i, null, null, null);
+      }
+    }
+  }
+
+  /** Shares the user holds now, for the data export (not those of an ownership period that has ended). */
   async exportFor(userId: string): Promise<GrantView[]> {
-    return (await this.deps.store.listOpenGrantsForGrantee(userId)).map((g) =>
-      grantView({ ...g, label: null }, this.engineAllowed(g)),
-    );
+    const now = this.deps.clock.now();
+    const out: GrantView[] = [];
+    for (const g of await this.deps.store.listOpenGrantsForGrantee(userId)) {
+      const binding = (await this.deps.devices.get(g.deviceId))?.binding ?? null;
+      if (binding === null || !isOpenGrant(g, binding.id, now)) continue;
+      out.push(grantView({ ...g, label: null }, this.engineAllowed(g)));
+    }
+    return out;
   }
 
   // --- internals ----------------------------------------------------------------------------------------

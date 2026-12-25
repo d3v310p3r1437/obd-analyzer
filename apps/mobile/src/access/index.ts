@@ -11,6 +11,8 @@ export {
   GUEST_DURATIONS,
   type InviteDraft,
   accessErrorOf,
+  activityActor,
+  activityWhat,
   createInvite,
   inviteBody,
   parseInviteCode,

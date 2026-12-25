@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type CreateInviteDeps,
   accessErrorOf,
+  activityActor,
+  activityWhat,
   createInvite,
   inviteBody,
   parseInviteCode,
@@ -163,5 +165,112 @@ describe("access API", () => {
       method: "DELETE",
       url: `https://api.example.mn/v1/devices/OBDA1/access/grants/${INVITE.inviteId}`,
     });
+  });
+});
+
+describe("the owner's fleet view and activity feed (SECURITY-REVIEW area 4)", () => {
+  const GRANT = "0d3f8c3a-1f2b-4c5d-8e9f-0a1b2c3d4e5f";
+  const ORG = "1d3f8c3a-1f2b-4c5d-8e9f-0a1b2c3d4e5f";
+
+  it("calls the owner's fleet and activity routes and checks what comes back", async () => {
+    const calls: { url: string; method: string }[] = [];
+    const replies = [
+      json(200, [
+        {
+          linkId: GRANT,
+          orgId: ORG,
+          orgName: "Hurdan",
+          groupId: null,
+          groupName: null,
+          createdAt: 1,
+          yourRole: "owner",
+          keyHolders: [
+            {
+              memberId: GRANT,
+              role: "driver",
+              label: null,
+              commands: ["LOCK"],
+              engineAllowed: false,
+              engineEligible: true,
+              keySlot: true,
+            },
+          ],
+        },
+      ]),
+      json(204, null),
+      json(200, [
+        {
+          at: 5,
+          source: "command",
+          event: "denied",
+          actor: { kind: "share", grantId: GRANT, role: "viewer", label: "Bat" },
+          command: "UNLOCK",
+          reason: "role_not_allowed",
+        },
+      ]),
+      json(200, [{ at: 5, source: "command", event: "denied", actor: { kind: "share", userId: "x" } }]),
+    ];
+    const fetch: HttpFetch = async (url, init) => {
+      calls.push({ url, method: init.method });
+      return replies.shift() ?? json(500, null);
+    };
+    const api = createAccessApi(
+      createApiClient({
+        apiUrl: "https://api.example.mn",
+        fetch,
+        tokens: { getAccessToken: () => Promise.resolve(AT) },
+      }),
+    );
+    const [fleet] = await api.carOrgs("OBDA1");
+    expect(fleet?.keyHolders[0]?.role).toBe("driver");
+    expect(calls[0]).toEqual({ url: "https://api.example.mn/v1/devices/OBDA1/orgs", method: "GET" });
+    await api.leaveOrg("OBDA1", ORG);
+    expect(calls[1]).toEqual({
+      url: `https://api.example.mn/v1/devices/OBDA1/orgs/${ORG}`,
+      method: "DELETE",
+    });
+    expect((await api.activity("OBDA1"))[0]?.reason).toBe("role_not_allowed");
+    expect(calls[2]?.url).toBe("https://api.example.mn/v1/devices/OBDA1/activity");
+    // A malformed entry is refused, not shown.
+    await expect(api.activity("OBDA1")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("puts each entry in words: who, which command, what came of it", () => {
+    const t = (key: string, values?: Record<string, string | number>) =>
+      values === undefined ? key : `${key}${JSON.stringify(values)}`;
+    expect(activityActor({ kind: "you" }, t)).toBe("access.activity.actor.you");
+    expect(activityActor({ kind: "share", grantId: GRANT, role: "guest", label: "Ээж" }, t)).toBe("Ээж");
+    expect(activityActor({ kind: "share", grantId: GRANT, role: "guest", label: null }, t)).toBe(
+      "access.role.guest",
+    );
+    expect(
+      activityActor({ kind: "member", orgId: ORG, orgName: "Hurdan", role: "driver", label: null }, t),
+    ).toBe('access.activity.actor.member{"name":"orgs.role.driver","org":"Hurdan"}');
+
+    const base = { at: 1, actor: { kind: "you" as const } };
+    expect(activityWhat({ ...base, source: "command", event: "created", command: "LOCATE" }, t)).toBe(
+      'access.activity.sent{"command":"LOCATE"}',
+    );
+    expect(
+      activityWhat(
+        {
+          ...base,
+          source: "command",
+          event: "completed",
+          command: "UNLOCK",
+          status: "rejected",
+          reason: "PRECOND",
+        },
+        t,
+      ),
+    ).toBe(
+      'access.activity.doneReason{"command":"UNLOCK","result":"access.activity.result.rejected","reason":"PRECOND"}',
+    );
+    expect(
+      activityWhat({ ...base, source: "access", event: "invite_accepted", shareRole: "driver" }, t),
+    ).toBe('access.activity.access.invite_accepted{"role":"access.role.driver"}');
+    expect(activityWhat({ ...base, source: "fleet", event: "something_new", orgName: "Hurdan" }, t)).toBe(
+      'access.activity.fleet.other{"org":"Hurdan"}',
+    );
   });
 });

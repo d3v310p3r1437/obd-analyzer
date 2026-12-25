@@ -2,8 +2,12 @@
 
 import { type ApiClient, pathSegment } from "./http";
 import {
+  type ActivityEntry,
+  type CarOrg,
   type CreatedInvite,
   type DeviceAccess,
+  activityListSchema,
+  carOrgListSchema,
   type ShareRole,
   type SharedDevice,
   type SharedDeviceDetail,
@@ -449,6 +453,12 @@ export interface AccessApi {
   listShared(o?: CallOptions): Promise<SharedDevice[]>;
   /** One car shared with the caller, for its remote screen. */
   sharedDetail(deviceId: string, o?: CallOptions): Promise<SharedDeviceDetail>;
+  /** Owner: the fleet the car is in, who of it holds a key and whose engine switch is on. */
+  carOrgs(deviceId: string, o?: CallOptions): Promise<CarOrg[]>;
+  /** Owner: takes the car out of that fleet. */
+  leaveOrg(deviceId: string, orgId: string, o?: CallOptions): Promise<void>;
+  /** Owner: what shared users and fleet members did with the car, newest first. */
+  activity(deviceId: string, o?: CallOptions): Promise<ActivityEntry[]>;
 }
 
 export function createAccessApi(client: ApiClient): AccessApi {
@@ -509,6 +519,29 @@ export function createAccessApi(client: ApiClient): AccessApi {
         path: `/v1/access/shared/${pathSegment(deviceId)}`,
         auth: true,
         schema: sharedDeviceDetailSchema,
+        ...sig(o),
+      }),
+    carOrgs: (deviceId, o) =>
+      client.request({
+        method: "GET",
+        path: `/v1/devices/${pathSegment(deviceId)}/orgs`,
+        auth: true,
+        schema: carOrgListSchema,
+        ...sig(o),
+      }),
+    leaveOrg: (deviceId, orgId, o) =>
+      client.requestNoContent({
+        method: "DELETE",
+        path: `/v1/devices/${pathSegment(deviceId)}/orgs/${pathSegment(orgId)}`,
+        auth: true,
+        ...sig(o),
+      }),
+    activity: (deviceId, o) =>
+      client.request({
+        method: "GET",
+        path: `/v1/devices/${pathSegment(deviceId)}/activity`,
+        auth: true,
+        schema: activityListSchema,
         ...sig(o),
       }),
   };

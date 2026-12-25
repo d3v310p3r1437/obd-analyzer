@@ -175,6 +175,35 @@ export interface ServiceAccessView {
   tokens: { tokenId: string; durationHours: number; createdAt: number; expiresAt: number }[];
 }
 
+/** One person of a fleet who holds a key on the car, as its owner sees them. */
+export interface CarKeyHolderView {
+  memberId: string;
+  role: OrgRole;
+  /** The organization's own name for the person. */
+  label: string | null;
+  /** What they may send to this car (role and the owner's engine switch). */
+  commands: CommandCode[];
+  /** The owner's engine switch is on for them. */
+  engineAllowed: boolean;
+  /** Their role can get the engine switch (fleet managers and drivers). */
+  engineEligible: boolean;
+  /** False when the car's key slots are full (their commands answer `no_key_slot`). */
+  keySlot: boolean;
+}
+
+/** The car owner's view of the fleet their car is in (docs/specs/access-control.md §6.8). */
+export interface CarOrgView {
+  linkId: string;
+  orgId: string;
+  orgName: string;
+  groupId: string | null;
+  groupName: string | null;
+  createdAt: number;
+  /** The car owner's own role in the organization; null when they are not a member. */
+  yourRole: OrgRole | null;
+  keyHolders: CarKeyHolderView[];
+}
+
 export interface OrgMembershipExport {
   orgId: string;
   kind: OrgKind;
@@ -412,6 +441,10 @@ export class OrgService implements OrgAccessSource {
     const org = await store.getOrg(invite.orgId);
     if (!org || org.closedAt !== null) throw notFound();
     const members = (await store.listMembers(org.id)).filter((m) => m.endedAt === null);
+    // The invite speaks for whoever made it: it holds only while they are still a member who may hand out
+    // this role for these groups (someone removed or demoted since cannot still let people in).
+    const creator = members.find((m) => m.userId === invite.createdBy);
+    if (creator === undefined || !this.mayHandOut(creator, invite.role, invite.groupIds)) throw notFound();
     if (members.some((m) => m.userId === auth.userId)) throw conflict("already_member");
     if (members.length >= policy.maxMembersPerOrg) throw conflict("too_many_members");
     const live = new Set((await store.listGroups(org.id)).map((g) => g.id));
@@ -427,7 +460,14 @@ export class OrgService implements OrgAccessSource {
       endReason: null,
       inviteId: invite.id,
     };
-    if (!(await store.acceptMemberInvite(invite.id, member))) throw conflict("already_member");
+    // The store re-checks the invite's end and the member count and stores in one step.
+    if (!(await store.acceptMemberInvite(invite.id, member, policy.maxMembersPerOrg))) {
+      const again = await store.getMemberInvite(invite.id);
+      if (again === null || !isOpenInvite(again, clock.now())) throw notFound();
+      const open = (await store.listMembers(org.id)).filter((m) => m.endedAt === null);
+      if (open.some((m) => m.userId === auth.userId)) throw conflict("already_member");
+      throw conflict("too_many_members");
+    }
     await this.append(
       false,
       this.entry("member_joined", auth, org.id, { memberId: member.id, role: member.role }),
@@ -457,8 +497,12 @@ export class OrgService implements OrgAccessSource {
         detail: `from=${target.role};groups=${groupIds.length}`,
       }),
     );
-    await this.syncDevices(await this.devicesOfGroups(org.id, [...target.groupIds, ...groupIds]));
-    return memberView({ ...target, role, groupIds }, auth.userId);
+    const updated: OrgMemberRecord = { ...target, role, groupIds };
+    const touched = await this.devicesOfGroups(org.id, [...target.groupIds, ...groupIds]);
+    // A new role starts without the car owners' engine switches: they chose them for the old one.
+    if (role !== target.role) touched.push(...(await this.removeEngineFor(org.id, target.id)));
+    await this.afterAuthorityChange(auth, org.id, updated, false, touched);
+    return memberView(updated, auth.userId);
   }
 
   /** Someone who manages the member removes them, or the member leaves. The last owner cannot leave. */
@@ -482,8 +526,9 @@ export class OrgService implements OrgAccessSource {
         role: target.role,
       }),
     );
-    await this.removeEngineFor(org.id, target.id);
-    await this.syncDevices(await this.devicesOfGroups(org.id, target.groupIds));
+    const touched = await this.devicesOfGroups(org.id, target.groupIds);
+    touched.push(...(await this.removeEngineFor(org.id, target.id)));
+    await this.afterAuthorityChange(auth, org.id, target, true, touched);
   }
 
   // --- groups --------------------------------------------------------------------------------------------
@@ -695,6 +740,96 @@ export class OrgService implements OrgAccessSource {
     return this.deviceView(org, null, { ...link, engineMemberIds: next }, device, auth.userId);
   }
 
+  /**
+   * The car's owner: the fleet their car is in, who of it holds a key on the car and whose engine switch is
+   * on. They take the car out with `removeDevice` (also without being a member).
+   */
+  async listForCarOwner(userId: string, rawDeviceId: string): Promise<CarOrgView[]> {
+    if (!this.enabled) return [];
+    const device = await this.ownedDevice(userId, rawDeviceId);
+    const { store } = this.deps;
+    const out: CarOrgView[] = [];
+    for (const link of await store.listOpenLinksForDevice(device.id)) {
+      if (link.kind !== "fleet" || !this.isOpenLink(link, device)) continue;
+      const org = await store.getOrg(link.orgId);
+      if (!org || org.closedAt !== null) continue;
+      const groups = await store.listGroups(org.id);
+      const members = (await store.listMembers(org.id)).filter((m) => m.endedAt === null);
+      const slots = await this.deps.slots.activeShareKeys(device);
+      const keyHolders: CarKeyHolderView[] = [];
+      for (const m of members) {
+        const key = this.keyFor(m, link);
+        if (key === null) continue;
+        const role = orgMatrixRole(m.role);
+        keyHolders.push({
+          memberId: m.id,
+          role: m.role,
+          label: m.label,
+          commands: COMMANDS.filter((c) => {
+            const p = COMMAND_PERMISSION[c];
+            return roleAllows(role, p) && (p !== "remote.engine" || key.engineAllowed);
+          }),
+          engineAllowed: key.engineAllowed,
+          engineEligible: roleAllows(role, "remote.engine"),
+          keySlot: slots.some((k) => k.keySubject === key.keySubject),
+        });
+      }
+      out.push({
+        linkId: link.id,
+        orgId: org.id,
+        orgName: org.name,
+        groupId: link.groupId,
+        groupName: groups.find((g) => g.id === link.groupId)?.name ?? null,
+        createdAt: link.createdAt,
+        yourRole: members.find((m) => m.userId === userId)?.role ?? null,
+        keyHolders,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * The car's ownership period ended (unbind, the owner's account deleted): its fleet and workshop links end
+   * and its unused workshop codes are cancelled. The device service syncs the kid table itself.
+   */
+  async ownershipEnded(
+    deviceId: string,
+    bindingId: string,
+    reason: "owner_changed" | "account_deleted",
+  ): Promise<void> {
+    const { store, clock } = this.deps;
+    for (const l of await store.listOpenLinksForDevice(deviceId)) {
+      if (l.bindingId !== bindingId) continue;
+      const linkReason: DeviceLinkEndReason = reason === "account_deleted" ? "account_deleted" : "removed";
+      if (await store.endDeviceLink(l.id, clock.now(), linkReason)) {
+        await this.append(
+          false,
+          this.entry(l.kind === "fleet" ? "device_ended" : "service_ended", null, l.orgId, {
+            deviceId,
+            bindingId,
+            detail: `reason=${reason}`,
+          }),
+        );
+      }
+    }
+    for (const t of await store.listServiceTokens(deviceId, bindingId)) {
+      if (
+        t.redeemedAt === null &&
+        t.cancelledAt === null &&
+        (await store.cancelServiceToken(t.id, clock.now()))
+      ) {
+        await this.append(
+          false,
+          this.entry("service_token_cancelled", null, null, {
+            deviceId,
+            bindingId,
+            detail: `token=${t.id};reason=${reason}`,
+          }),
+        );
+      }
+    }
+  }
+
   // --- workshop service access ---------------------------------------------------------------------------
 
   /** The car's owner makes a single-use code that lets one workshop look at the car for a while. */
@@ -895,7 +1030,8 @@ export class OrgService implements OrgAccessSource {
       if (await store.endMember(m.id, clock.now(), "account_deleted")) {
         await this.append(false, this.entry("member_ended", null, m.orgId, { memberId: m.id, role: m.role }));
         for (const d of await this.devicesOfGroups(m.orgId, m.groupIds)) touched.add(d);
-        await this.removeEngineFor(m.orgId, m.id);
+        for (const d of await this.removeEngineFor(m.orgId, m.id)) touched.add(d);
+        for (const d of await this.dropAuthorityOf(null, m.orgId, m, true)) touched.add(d);
       }
     }
     await this.syncDevices([...touched]);
@@ -1065,8 +1201,12 @@ export class OrgService implements OrgAccessSource {
       .map((l) => l.deviceId);
   }
 
-  /** A member left: the car owners' engine switches for them go too (a new membership starts without). */
-  private async removeEngineFor(orgId: string, memberId: string): Promise<void> {
+  /**
+   * A member left or changed role: the car owners' engine switches for them go too (a new membership or role
+   * starts without). Returns the cars whose switches changed (kid tables to resync).
+   */
+  private async removeEngineFor(orgId: string, memberId: string): Promise<string[]> {
+    const touched: string[] = [];
     for (const l of await this.deps.store.listDeviceLinks(orgId)) {
       if (l.endedAt === null && l.engineMemberIds.includes(memberId)) {
         await this.deps.store.updateDeviceLink(
@@ -1074,8 +1214,78 @@ export class OrgService implements OrgAccessSource {
           l.groupId,
           l.engineMemberIds.filter((m) => m !== memberId),
         );
+        await this.append(
+          false,
+          this.entry("engine_changed", null, orgId, {
+            memberId,
+            deviceId: l.deviceId,
+            bindingId: l.bindingId,
+            detail: "engine=off;reason=member_changed",
+          }),
+        );
+        touched.push(l.deviceId);
       }
     }
+    return touched;
+  }
+
+  /** After a member's role or groups changed or they left: what they handed out or brought in follows. */
+  private async afterAuthorityChange(
+    auth: AuthContext,
+    orgId: string,
+    member: OrgMemberRecord,
+    ended: boolean,
+    touched: string[],
+  ): Promise<void> {
+    touched.push(...(await this.dropAuthorityOf(auth, orgId, member, ended)));
+    await this.syncDevices(touched);
+  }
+
+  /**
+   * A member left (`ended`) or now holds `member`'s role and groups:
+   * - their open invites that they could no longer hand out are cancelled (accept checks this again);
+   * - cars they own leave the fleet once they are no longer its owner or admin: the car owner must be able to
+   *   see and manage who works with their car (fail-safe: the link ends rather than staying unmanaged).
+   * Returns the cars whose fleet link ended.
+   */
+  private async dropAuthorityOf(
+    auth: AuthContext | null,
+    orgId: string,
+    member: OrgMemberRecord,
+    ended: boolean,
+  ): Promise<string[]> {
+    const { store, clock } = this.deps;
+    const now = clock.now();
+    for (const i of await store.listMemberInvites(orgId)) {
+      if (i.createdBy !== member.userId || !isOpenInvite(i, now)) continue;
+      if (!ended && this.mayHandOut(member, i.role, i.groupIds)) continue;
+      if (await store.cancelMemberInvite(i.id, now)) {
+        await this.append(
+          false,
+          this.entry("member_invite_cancelled", auth, orgId, {
+            role: i.role,
+            detail: `invite=${i.id};reason=creator_changed`,
+          }),
+        );
+      }
+    }
+    if (!ended && ORG_SEES_ALL.has(member.role)) return [];
+    const touched: string[] = [];
+    for (const l of await store.listDeviceLinks(orgId)) {
+      if (l.endedAt !== null || l.kind !== "fleet" || l.ownerUserId !== member.userId) continue;
+      if (await store.endDeviceLink(l.id, now, "removed")) {
+        await this.append(
+          false,
+          this.entry("device_ended", auth, orgId, {
+            deviceId: l.deviceId,
+            bindingId: l.bindingId,
+            detail: "reason=owner_not_admin",
+          }),
+        );
+        touched.push(l.deviceId);
+      }
+    }
+    return touched;
   }
 
   /** Ends every membership and car link of a closed organization; returns the fleet cars to resync. */

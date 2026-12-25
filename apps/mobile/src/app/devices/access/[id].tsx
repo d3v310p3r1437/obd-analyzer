@@ -1,4 +1,4 @@
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Share, Text, View } from "react-native";
@@ -11,7 +11,7 @@ import {
   createInvite,
   inviteDeps,
 } from "../../../access";
-import type { CreatedInvite, DeviceAccess, ShareRole } from "../../../api/schemas";
+import type { CarOrg, CreatedInvite, DeviceAccess, ShareRole } from "../../../api/schemas";
 import { SHARE_ROLES } from "../../../api/schemas";
 import { BACKEND_CONFIGURED, useSession } from "../../../auth";
 import { ErrorCard, Field, NotConfiguredCard, SignInCard } from "../../../components/telematics-ui";
@@ -40,6 +40,7 @@ export default function DeviceAccessScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const session = useSession((s) => s.status);
   const [access, setAccess] = useState<DeviceAccess | null>(null);
+  const [fleets, setFleets] = useState<CarOrg[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<AccessErrorKey | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,6 +57,7 @@ export default function DeviceAccessScreen() {
     setLoading(true);
     try {
       setAccess(await accessApi.listForDevice(id));
+      setFleets(await accessApi.carOrgs(id));
       setError(null);
     } catch (err) {
       setError(accessErrorOf(err));
@@ -131,10 +133,30 @@ export default function DeviceAccessScreen() {
       onConfirm: () => void run(() => accessApi.endGrant(id, grantId)),
     });
 
+  const leaveFleet = (orgId: string) =>
+    confirmAction({
+      title: t("access.fleets.leaveTitle"),
+      message: t("access.fleets.leaveText"),
+      cancelLabel: t("access.cancel"),
+      confirmLabel: t("access.fleets.leave"),
+      destructive: true,
+      onConfirm: () => void run(() => accessApi.leaveOrg(id, orgId)),
+    });
+
   return (
     <Screen title={t("access.title")} subtitle={id} back="back">
       <Label muted>{t("access.intro")}</Label>
       {error !== null && <ErrorCard>{t(`access.error.${error}`)}</ErrorCard>}
+
+      <Button
+        variant="outline"
+        icon="list-outline"
+        title={t("access.activity.open")}
+        onPress={() => router.push({ pathname: "/devices/activity/[id]", params: { id } })}
+      />
+      <Label variant="caption" muted>
+        {t("access.activity.openHint")}
+      </Label>
 
       {created !== null && (
         <Notice
@@ -216,6 +238,55 @@ export default function DeviceAccessScreen() {
           </Card>
         </>
       )}
+
+      {fleets.map((f) => (
+        <View key={f.linkId} style={{ gap: theme.spacing.xs }}>
+          <SectionTitle>{`${t("access.fleets.title")}: ${f.orgName}`}</SectionTitle>
+          <Label variant="caption" muted>
+            {t("access.fleets.intro")}
+          </Label>
+          <Label variant="caption" muted>
+            {[
+              f.groupName === null
+                ? t("access.fleets.noGroup")
+                : t("access.fleets.group", { name: f.groupName }),
+              f.yourRole === null
+                ? t("access.fleets.notMember")
+                : t("access.fleets.yourRole", { role: t(`orgs.role.${f.yourRole}`) }),
+            ].join(" · ")}
+          </Label>
+          <Label variant="caption" muted>
+            {t("access.fleets.keyHolders", { count: f.keyHolders.length })}
+          </Label>
+          {f.keyHolders.length === 0 ? (
+            <Label muted>{t("access.fleets.nobody")}</Label>
+          ) : (
+            <Card padded={false}>
+              {f.keyHolders.map((k, i) => (
+                <ListRow
+                  key={k.memberId}
+                  divider={i > 0}
+                  icon={k.engineAllowed ? "flash-outline" : "person-outline"}
+                  title={k.label ?? t(`orgs.role.${k.role}`)}
+                  subtitle={[
+                    t(`orgs.role.${k.role}`),
+                    k.commands.join(", "),
+                    ...(k.engineAllowed ? [t("access.fleets.engineOn")] : []),
+                    ...(k.keySlot ? [] : [t("access.fleets.noSlot")]),
+                  ].join(" · ")}
+                />
+              ))}
+            </Card>
+          )}
+          <Button
+            variant="outline"
+            icon="exit-outline"
+            title={t("access.fleets.leave")}
+            disabled={busy}
+            onPress={() => leaveFleet(f.orgId)}
+          />
+        </View>
+      ))}
 
       <SectionTitle>{t("access.create")}</SectionTitle>
       <Card>

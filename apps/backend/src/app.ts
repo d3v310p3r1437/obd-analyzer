@@ -1,6 +1,7 @@
 import type { LlmClient } from "@obda/diag-ai";
 import { AnthropicLlm } from "@obda/diag-ai/anthropic";
 import { AccessService } from "./access/access-service.js";
+import { ActivityService } from "./access/activity-service.js";
 import { OrgService } from "./access/org-service.js";
 import { createMemoryRepositories } from "./adapters/memory.js";
 import type { DataStores } from "./adapters/postgres/core.js";
@@ -76,6 +77,8 @@ export interface AppServices {
   access: AccessService;
   /** Fleets and workshops (docs/specs/access-control.md §6). */
   orgs: OrgService;
+  /** The car owner's activity feed: what shared users and fleet members did with the car. */
+  activity: ActivityService;
   /** Every service's rate limiter (the retention job drops ended windows). */
   rateLimiter: RateLimiter;
 }
@@ -287,6 +290,12 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     logger,
     policy: config.devices,
     ...(kidSync === null ? {} : { kidSync }),
+    ownership: {
+      ownershipEnded: async (deviceId, bindingId, reason) => {
+        await access.ownershipEnded(deviceId, bindingId, reason);
+        await orgs.ownershipEnded(deviceId, bindingId, reason);
+      },
+    },
   });
   const alerts = new AlertService({ alerts: repos.alerts, devices: repos.devices, notifier, clock, logger });
   const telemetry = new TelemetryService({
@@ -386,6 +395,14 @@ export function createServices(config: AppConfig, options: CreateServicesOptions
     kidSync,
     access,
     orgs,
+    activity: new ActivityService({
+      devices: repos.devices,
+      commandAudit: repos.commandAudit,
+      accessAudit: repos.accessAudit,
+      orgAudit: repos.orgAudit,
+      access: repos.access,
+      orgs: repos.orgs,
+    }),
     rateLimiter: repos.rateLimiter,
   };
 }

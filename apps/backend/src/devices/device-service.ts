@@ -94,6 +94,20 @@ export interface DeviceServiceDeps {
    * table follows. Optional; its failures are logged by it and never fail the claim or unbind.
    */
   kidSync?: Pick<KidSyncHooks, "deviceChanged">;
+  /**
+   * Shares and fleet links of an ownership period: told when it ends, so their rows end too (the binding check
+   * already stops them counting). Optional; failures are logged and never fail the unbind.
+   */
+  ownership?: OwnershipHooks;
+}
+
+/** Told after an ownership period ended (unbind, account deletion). */
+export interface OwnershipHooks {
+  ownershipEnded(
+    deviceId: string,
+    bindingId: string,
+    reason: "owner_changed" | "account_deleted",
+  ): Promise<void>;
 }
 
 const HOUR = 60 * 60 * 1000;
@@ -331,6 +345,18 @@ export class DeviceService {
     await this.deps.alerts.deleteBinding(device.id, binding.id);
     await this.deps.commands.deleteBinding(device.id, binding.id);
     this.deps.logger.info("device unbound", { deviceId: device.id });
+    try {
+      await this.deps.ownership?.ownershipEnded(
+        device.id,
+        binding.id,
+        trigger === "unbind" ? "owner_changed" : "account_deleted",
+      );
+    } catch (err) {
+      this.deps.logger.error("ending shares of an ownership period failed", {
+        deviceId: device.id,
+        error: err instanceof Error ? err.name : typeof err,
+      });
+    }
     // The new epoch revokes the old kid on the device (SECURITY.md §4), before any new owner's kid exists.
     await this.deps.kidSync?.deviceChanged(device.id, trigger);
   }

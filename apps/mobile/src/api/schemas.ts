@@ -307,6 +307,43 @@ export type SharedDeviceDetail = z.infer<typeof sharedDeviceDetailSchema>;
 
 // --- fleets and workshops (docs/specs/access-control.md §6) ------------------------------------------------
 
+/** Who did something with the owner's car (`GET /v1/devices/:id/activity`): never an account id or phone. */
+export const activityActorSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("you") }),
+  z.object({ kind: z.literal("share"), grantId: id, role: shareRole, label }),
+  z.object({
+    kind: z.literal("member"),
+    orgId: id,
+    orgName: z.string().min(1).max(80),
+    role: z.string().regex(/^[a-z_]{1,32}$/),
+    label,
+  }),
+  z.object({ kind: z.literal("system") }),
+  z.object({ kind: z.literal("other") }),
+]);
+export type ActivityActor = z.infer<typeof activityActorSchema>;
+
+export const activityEntrySchema = z.object({
+  at: epochMs,
+  source: z.enum(["command", "access", "fleet"]),
+  event: z.string().regex(/^[a-z_]{1,40}$/),
+  actor: activityActorSchema,
+  command: z
+    .string()
+    .regex(/^[A-Z_]{1,32}$/)
+    .optional(),
+  status: z
+    .string()
+    .regex(/^[a-z_]{1,32}$/)
+    .optional(),
+  reason: z.string().max(64).optional(),
+  shareRole: shareRole.optional(),
+  orgName: z.string().min(1).max(80).optional(),
+  detail: z.string().max(200).optional(),
+});
+export type ActivityEntry = z.infer<typeof activityEntrySchema>;
+export const activityListSchema = z.array(activityEntrySchema).max(200);
+
 export const ORG_KINDS = ["fleet", "workshop"] as const;
 export type OrgKind = (typeof ORG_KINDS)[number];
 export const ORG_ROLES = [
@@ -439,3 +476,28 @@ export const serviceAccessSchema = z.object({
     .max(100),
 });
 export type ServiceAccess = z.infer<typeof serviceAccessSchema>;
+
+/** The car owner's view of the fleet their car is in (`GET /v1/devices/:id/orgs`). */
+export const carKeyHolderSchema = z.object({
+  memberId: uuidString,
+  role: orgRole,
+  label,
+  commands: z.array(z.string().regex(/^[A-Z_]{1,32}$/)).max(16),
+  engineAllowed: z.boolean(),
+  engineEligible: z.boolean(),
+  keySlot: z.boolean(),
+});
+export type CarKeyHolder = z.infer<typeof carKeyHolderSchema>;
+
+export const carOrgSchema = z.object({
+  linkId: uuidString,
+  orgId: uuidString,
+  orgName,
+  groupId: uuidString.nullable(),
+  groupName: orgName.nullable(),
+  createdAt: epochMs,
+  yourRole: orgRole.nullable(),
+  keyHolders: z.array(carKeyHolderSchema).max(500),
+});
+export type CarOrg = z.infer<typeof carOrgSchema>;
+export const carOrgListSchema = z.array(carOrgSchema).max(10);

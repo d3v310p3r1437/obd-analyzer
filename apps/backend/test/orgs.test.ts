@@ -512,6 +512,172 @@ describe("a fleet", () => {
   });
 });
 
+/** A second owner of the fleet (as an ownership transfer or a direct database change would make one). */
+async function coOwnerOf(s: Setup, orgId: string): Promise<AuthContext> {
+  const coOwner = await s.user();
+  const invite = await s.app.step.createOrgInvite(s.boss, orgId, { role: "admin" });
+  const joined = await s.app.api.acceptOrgInvite(coOwner, { token: invite.token });
+  await s.app.repos.orgs.updateMember(joined.memberId, "owner", []);
+  return coOwner;
+}
+
+describe("a fleet after the security review (area 4)", () => {
+  it("an invite holds only while its creator may still hand it out; removing or demoting them cancels it", async () => {
+    const s = await setup();
+    const { orgId, groupId } = await fleet(s);
+    const manager = await join(s, orgId, s.boss, "fleet_manager", [groupId]);
+    const kept = await s.app.step.createOrgInvite(manager.auth, orgId, {
+      role: "driver",
+      groupIds: [groupId],
+    });
+    const other = await s.app.api.createOrgGroup(s.boss, orgId, { name: "Erdenet" });
+
+    // Moving the manager to another group: the invite for the old group is cancelled at once.
+    await s.app.api.updateOrgMember(s.boss, orgId, manager.memberId, { groupIds: [other.groupId] });
+    expect((await s.app.api.listOrgInvites(s.boss, orgId)).map((i) => i.inviteId)).not.toContain(
+      kept.inviteId,
+    );
+    expect(await errorCode(s.app.api.acceptOrgInvite(await s.user(), { token: kept.token }))).toBe(
+      "404 not_found",
+    );
+    const audit = await s.app.api.orgAudit(s.boss, orgId);
+    expect(audit).toContainEqual(
+      expect.objectContaining({
+        event: "member_invite_cancelled",
+        detail: `invite=${kept.inviteId};reason=creator_changed`,
+      }),
+    );
+
+    // Removed: every open invite they made is cancelled.
+    const later = await s.app.step.createOrgInvite(manager.auth, orgId, {
+      role: "viewer",
+      groupIds: [other.groupId],
+    });
+    await s.app.api.removeOrgMember(s.boss, orgId, manager.memberId);
+    expect(await errorCode(s.app.api.acceptOrgInvite(await s.user(), { token: later.token }))).toBe(
+      "404 not_found",
+    );
+  });
+
+  it("refuses at accept an invite whose creator lost the right, even if it was not cancelled", async () => {
+    const s = await setup();
+    const { orgId, groupId } = await fleet(s);
+    const admin = await join(s, orgId, s.boss, "admin");
+    const invite = await s.app.step.createOrgInvite(admin.auth, orgId, {
+      role: "driver",
+      groupIds: [groupId],
+    });
+    // The store-level change (no service hook ran): the admin is now a viewer.
+    await s.app.repos.orgs.updateMember(admin.memberId, "viewer", []);
+    expect(await errorCode(s.app.api.acceptOrgInvite(await s.user(), { token: invite.token }))).toBe(
+      "404 not_found",
+    );
+  });
+
+  it("clears a member's engine switches on any role change", async () => {
+    const s = await setup();
+    const { orgId, groupId } = await fleet(s);
+    const driver = await join(s, orgId, s.boss, "driver", [groupId]);
+    await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
+    expect(activeKids(s)).toContainEqual({ user_id: memberSubject(driver.memberId), role: "owner" });
+
+    await s.app.api.updateOrgMember(s.boss, orgId, driver.memberId, { role: "fleet_manager" });
+    expect((await s.app.api.getOrgDevice(s.boss, orgId, DEVICE)).engineMemberIds).toEqual([]);
+    expect(activeKids(s)).toContainEqual({ user_id: memberSubject(driver.memberId), role: "driver" });
+    expect(await errorCode(command(s, driver.auth, "ENGINE_START"))).toBe("403 role_not_allowed");
+    // Back to driver: still off until the car's owner turns it on again.
+    await s.app.api.updateOrgMember(s.boss, orgId, driver.memberId, { role: "driver" });
+    expect(await errorCode(command(s, driver.auth, "ENGINE_START"))).toBe("403 role_not_allowed");
+    // Only a group change keeps the switch.
+    await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
+    await s.app.api.updateOrgMember(s.boss, orgId, driver.memberId, { groupIds: [groupId] });
+    expect((await s.app.api.getOrgDevice(s.boss, orgId, DEVICE)).engineMemberIds).toEqual([driver.memberId]);
+  });
+
+  it("shows the car owner the fleet, its key holders and engine switches; the owner takes the car out", async () => {
+    const s = await setup();
+    const { orgId, groupId } = await fleet(s);
+    const driver = await join(s, orgId, s.boss, "driver", [groupId]);
+    const viewer = await join(s, orgId, s.boss, "viewer", [groupId]);
+    await join(s, orgId, s.boss, "mechanic", [groupId]);
+    await s.app.step.setOrgEngine(s.boss, orgId, DEVICE, { memberId: driver.memberId, allowed: true });
+
+    const [link, ...rest] = await s.app.api.listDeviceOrgs(s.boss, DEVICE);
+    expect(rest).toEqual([]);
+    expect(link).toMatchObject({ orgId, orgName: "Hurdan Delivery", groupId, groupName: "Darkhan" });
+    expect(link?.yourRole).toBe("owner");
+    expect(link?.keyHolders).toEqual([
+      expect.objectContaining({
+        memberId: driver.memberId,
+        role: "driver",
+        engineAllowed: true,
+        engineEligible: true,
+        keySlot: true,
+        commands: expect.arrayContaining(["LOCK", "ENGINE_START"]),
+      }),
+      expect.objectContaining({
+        memberId: viewer.memberId,
+        role: "viewer",
+        engineAllowed: false,
+        engineEligible: false,
+        commands: ["STATUS", "LOCATE"],
+      }),
+    ]);
+    // Nobody else sees it.
+    expect(await errorCode(s.app.api.listDeviceOrgs(driver.auth, DEVICE))).toBe("404 not_found");
+
+    await s.app.api.removeDeviceFromOrg(s.boss, DEVICE, orgId);
+    expect(await s.app.api.listDeviceOrgs(s.boss, DEVICE)).toEqual([]);
+    expect(await errorCode(command(s, driver.auth, "LOCK"))).toBe("404 not_found");
+    expect(activeKids(s)).toEqual([{ user_id: s.boss.userId, role: "owner" }]);
+  });
+
+  it("takes a car out of the fleet when its owner is no longer an owner or admin of it", async () => {
+    const s = await setup();
+    const { orgId, groupId } = await fleet(s);
+    const driver = await join(s, orgId, s.boss, "driver", [groupId]);
+    expect((await command(s, driver.auth, "LOCK")).status).toBe("sent");
+    const coOwner = await coOwnerOf(s, orgId);
+
+    // Another owner of the fleet demotes the car's owner: the car leaves, its keys go (fail-safe).
+    const me = await s.app.api.getOrg(s.boss, orgId);
+    await s.app.api.updateOrgMember(coOwner, orgId, me.memberId, { role: "viewer" });
+    expect(await errorCode(command(s, driver.auth, "LOCK"))).toBe("404 not_found");
+    expect(await s.app.api.listDeviceOrgs(s.boss, DEVICE)).toEqual([]);
+    expect(activeKids(s)).toEqual([{ user_id: s.boss.userId, role: "owner" }]);
+    expect(await s.app.api.orgAudit(coOwner, orgId)).toContainEqual(
+      expect.objectContaining({ event: "device_ended", deviceId: DEVICE, detail: "reason=owner_not_admin" }),
+    );
+  });
+
+  it("ends the fleet link when the car owner leaves the fleet", async () => {
+    const s = await setup();
+    const { orgId } = await fleet(s);
+    const coOwner = await coOwnerOf(s, orgId);
+    const me = await s.app.api.getOrg(s.boss, orgId);
+    await s.app.api.removeOrgMember(s.boss, orgId, me.memberId);
+    expect(await s.app.api.listOrgDevices(coOwner, orgId)).toEqual([]);
+  });
+
+  it("ends the car's fleet and workshop links and unused codes when its ownership period ends", async () => {
+    const s = await setup();
+    const { orgId } = await fleet(s);
+    const code = await s.app.step.createServiceToken(s.boss, DEVICE, {});
+    await s.app.step.unbindDevice(s.boss, DEVICE);
+    const audit = await s.app.repos.orgAudit.listForDevice(DEVICE, 20);
+    expect(audit).toContainEqual(
+      expect.objectContaining({ event: "device_ended", orgId, detail: "reason=owner_changed" }),
+    );
+    expect(audit).toContainEqual(
+      expect.objectContaining({
+        event: "service_token_cancelled",
+        detail: `token=${code.tokenId};reason=owner_changed`,
+      }),
+    );
+    expect(await s.app.repos.orgs.listOpenLinksForDevice(DEVICE)).toEqual([]);
+  });
+});
+
 describe("a workshop", () => {
   it("sees a customer's car only through the owner's code, for a while, read-only and without its position", async () => {
     const s = await setup();
@@ -761,6 +927,96 @@ function storeContract(
       expect(await audit.listForDevice(dev, 1)).toEqual([
         expect.objectContaining({ event: "engine_changed", memberId: member.id }),
       ]);
+    });
+
+    it("re-checks an invite's or code's end and the member limit in the same step as the insert", async () => {
+      const { store, users } = await make();
+      const [boss, a, b, c] = [await users(), await users(), await users(), await users()];
+      const orgId = uuid();
+      const owner: OrgMemberRecord = {
+        id: uuid(),
+        orgId,
+        userId: boss,
+        role: "owner",
+        groupIds: [],
+        label: null,
+        createdAt: T0,
+        endedAt: null,
+        endReason: null,
+        inviteId: null,
+      };
+      await store.createOrg(
+        { id: orgId, kind: "fleet", name: "Fleet", createdBy: boss, createdAt: T0, closedAt: null },
+        owner,
+      );
+      const invite = (): OrgMemberInviteRecord => ({
+        id: uuid(),
+        orgId,
+        createdBy: boss,
+        tokenHash: hex64(),
+        role: "driver",
+        groupIds: [],
+        label: null,
+        createdAt: T0,
+        expiresAt: T0 + DAY,
+        acceptedAt: null,
+        acceptedBy: null,
+        cancelledAt: null,
+      });
+      const join = (i: OrgMemberInviteRecord, userId: string, at: number): OrgMemberRecord => ({
+        ...owner,
+        id: uuid(),
+        userId,
+        role: "driver",
+        createdAt: at,
+        inviteId: i.id,
+      });
+      const late = invite();
+      await store.putMemberInvite(late);
+      expect(await store.acceptMemberInvite(late.id, join(late, a, T0 + DAY))).toBe(false);
+      expect((await store.getMemberInvite(late.id))?.acceptedAt).toBeNull();
+
+      // Two people racing for the last place (limit 2: the owner and one more): one gets it.
+      const [i1, i2] = [invite(), invite()];
+      await store.putMemberInvite(i1);
+      await store.putMemberInvite(i2);
+      const results = await Promise.all([
+        store.acceptMemberInvite(i1.id, join(i1, b, T0 + 1), 2),
+        store.acceptMemberInvite(i2.id, join(i2, c, T0 + 1), 2),
+      ]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+
+      const token: ServiceTokenRecord = {
+        id: uuid(),
+        deviceId: deviceId(),
+        bindingId: uuid(),
+        ownerUserId: boss,
+        tokenHash: hex64(),
+        linkTtlMs: DAY,
+        createdAt: T0,
+        expiresAt: T0 + HOUR,
+        redeemedAt: null,
+        redeemedByOrg: null,
+        cancelledAt: null,
+      };
+      await store.putServiceToken(token);
+      const service: OrgDeviceLinkRecord = {
+        id: uuid(),
+        orgId,
+        kind: "service",
+        deviceId: token.deviceId,
+        bindingId: token.bindingId,
+        ownerUserId: boss,
+        groupId: null,
+        engineMemberIds: [],
+        createdBy: boss,
+        createdAt: T0 + HOUR,
+        expiresAt: T0 + HOUR + DAY,
+        endedAt: null,
+        endReason: null,
+      };
+      expect(await store.redeemServiceToken(token.id, service)).toBe(false);
+      expect(await store.redeemServiceToken(token.id, { ...service, createdAt: T0 + HOUR - 1 })).toBe(true);
     });
   });
 }

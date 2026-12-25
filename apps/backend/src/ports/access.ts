@@ -79,16 +79,23 @@ export interface AccessAuditEntry {
 }
 
 export interface AccessStore {
-  putInvite(invite: AccessInviteRecord): Promise<void>;
+  /**
+   * Stores an invite. With `maxOpen`, only while the ownership period holds fewer than `maxOpen` open shares
+   * and open invites at `invite.createdAt` (counted and stored as one step, so two owners' phones racing
+   * cannot both take the last slot): false, nothing stored, when it is full.
+   */
+  putInvite(invite: AccessInviteRecord, maxOpen?: number): Promise<boolean>;
   getInvite(id: string): Promise<AccessInviteRecord | null>;
   getInviteByTokenHash(tokenHash: string): Promise<AccessInviteRecord | null>;
   /** Invites of one ownership period, newest first. */
   listInvites(deviceId: string, bindingId: string): Promise<AccessInviteRecord[]>;
   /**
    * Accepts an open invite and stores its grant in one step: false (nothing stored) when the invite was
-   * already accepted or cancelled, or when the grantee already has an open grant for this binding.
+   * already accepted, cancelled or past its end at `grant.createdAt`, when the grantee already has an open
+   * grant for this binding, or (`maxOpen`) when the binding already holds `maxOpen` open grants. The count
+   * and the insert are one step (two invitees racing cannot both take the last slot).
    */
-  accept(inviteId: string, grant: AccessGrantRecord): Promise<boolean>;
+  accept(inviteId: string, grant: AccessGrantRecord, maxOpen?: number): Promise<boolean>;
   /** Cancels an open invite; false when it was accepted or cancelled already. */
   cancelInvite(id: string, at: number): Promise<boolean>;
   getGrant(id: string): Promise<AccessGrantRecord | null>;

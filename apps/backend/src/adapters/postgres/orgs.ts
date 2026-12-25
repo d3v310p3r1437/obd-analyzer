@@ -372,6 +372,8 @@ const TOKEN_SELECT = `SELECT id, device_id, binding_id, owner_user_id, token_has
 /** Thrown inside a transaction to roll it back. */
 class Refused extends Error {}
 
+const countRow = z.object({ open: z.coerce.number().int().nonnegative() });
+
 const isUniqueViolation = (err: unknown) =>
   typeof err === "object" && err !== null && "code" in err && (err as { code: unknown }).code === "23505";
 
@@ -530,13 +532,23 @@ export class PgOrgStore implements OrgStore {
     return (result.rowCount ?? 0) === 1;
   }
 
-  async acceptMemberInvite(inviteId: string, member: OrgMemberRecord): Promise<boolean> {
+  async acceptMemberInvite(inviteId: string, member: OrgMemberRecord, maxMembers?: number): Promise<boolean> {
     if (!isUuid(inviteId)) return false;
     try {
       await this.db.transaction(async (tx) => {
+        // One join per organization at a time: the member count and the insert are one step.
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`obda-org:${member.orgId}`]);
+        if (maxMembers !== undefined) {
+          const { rows } = await tx.query(
+            "SELECT count(*) AS open FROM organization_members WHERE org_id = $1 AND ended_at IS NULL",
+            [member.orgId],
+          );
+          if (countRow.parse(rows[0]).open >= maxMembers) throw new Refused();
+        }
+        // The invite's end is checked here again: it may have passed since the service read it.
         const taken = await tx.query(
           `UPDATE organization_invites SET accepted_at = ${toTs(2)}, accepted_by = $3
-           WHERE id = $1 AND accepted_at IS NULL AND cancelled_at IS NULL`,
+           WHERE id = $1 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at > ${toTs(2)}`,
           [inviteId, member.createdAt, member.userId],
         );
         if ((taken.rowCount ?? 0) !== 1) throw new Refused();
@@ -685,7 +697,7 @@ export class PgOrgStore implements OrgStore {
       await this.db.transaction(async (tx) => {
         const taken = await tx.query(
           `UPDATE service_access_tokens SET redeemed_at = ${toTs(2)}, redeemed_by_org = $3
-           WHERE id = $1 AND redeemed_at IS NULL AND cancelled_at IS NULL`,
+           WHERE id = $1 AND redeemed_at IS NULL AND cancelled_at IS NULL AND expires_at > ${toTs(2)}`,
           [tokenId, link.createdAt, link.orgId],
         );
         if ((taken.rowCount ?? 0) !== 1) throw new Refused();
