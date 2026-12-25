@@ -572,6 +572,108 @@ const uuid = () => crypto.randomUUID();
 const hex64 = () =>
   [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+describe("sharing after the security review (area 4)", () => {
+  it("ending the ownership period ends its shares (owner_changed) and invites; the export skips old shares", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const grantId = await share(s, bat, { role: "driver" });
+    const pending = await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    await s.app.step.unbindDevice(s.owner, DEVICE);
+    const ended = await s.app.repos.access.getGrant(grantId);
+    expect(ended).toMatchObject({ endReason: "owner_changed" });
+    expect(await s.app.repos.access.getInvite(pending.inviteId)).toMatchObject({
+      cancelledAt: expect.any(Number),
+    });
+    const audit = await s.app.repos.accessAudit.listForDevice(DEVICE, 20);
+    expect(audit).toContainEqual(
+      expect.objectContaining({ event: "grant_ended", grantId, reason: "owner_changed" }),
+    );
+    expect((await s.app.services.privacy.exportData(bat.userId)).sharesReceived).toEqual([]);
+  });
+
+  it("the export leaves out a share whose ownership period ended even if its row is still open", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const grantId = await share(s, bat, { role: "viewer" });
+    // A row the end hook did not reach (e.g. it failed): the binding check still applies to the export.
+    const device = await s.app.repos.devices.get(DEVICE);
+    if (device === null || device.binding === null) throw new Error("no device");
+    await s.app.repos.devices.compareAndSet(
+      { ...device, binding: { ...device.binding, id: crypto.randomUUID() }, version: device.version + 1 },
+      device.version,
+    );
+    expect(await s.app.repos.access.getGrant(grantId)).toMatchObject({ endedAt: null });
+    expect((await s.app.services.privacy.exportData(bat.userId)).sharesReceived).toEqual([]);
+  });
+
+  it("refuses a second share when two invitees race for the last slot", async () => {
+    const s = await setup({ ACCESS_MAX_SHARES_PER_DEVICE: "1" });
+    const [a, b] = [await s.other(), await s.other()];
+    const invite = await s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" });
+    // The second invite cannot even be made while the first is open (invites count).
+    expect(await errorCode(s.app.step.createAccessInvite(s.owner, DEVICE, { role: "viewer" }))).toBe(
+      "409 too_many_shares",
+    );
+    await s.app.api.acceptAccessInvite(a, { token: invite.token });
+    expect(await errorCode(s.app.api.acceptAccessInvite(b, { token: invite.token }))).toBe("404 not_found");
+  });
+
+  it("shows the owner what the people they shared the car with did, and only the owner", async () => {
+    const s = await setup();
+    const bat = await s.other();
+    const grantId = await share(s, bat, { role: "viewer", label: "Bat" });
+    expect((await command(s, bat, "LOCATE")).status).toBe("sent");
+    expect(await errorCode(command(s, bat, "UNLOCK"))).toBe("403 role_not_allowed");
+    const feed = await s.app.api.deviceActivity(s.owner, DEVICE);
+    const actor = { kind: "share", grantId, role: "viewer", label: "Bat" };
+    expect(feed).toContainEqual(
+      expect.objectContaining({
+        source: "command",
+        event: "created",
+        command: "LOCATE",
+        status: "queued",
+        actor,
+      }),
+    );
+    expect(feed).toContainEqual(
+      expect.objectContaining({
+        source: "command",
+        event: "denied",
+        command: "UNLOCK",
+        reason: "role_not_allowed",
+        actor,
+      }),
+    );
+    expect(feed).toContainEqual(
+      expect.objectContaining({ source: "access", event: "invite_accepted", actor }),
+    );
+    expect(feed).toContainEqual(
+      expect.objectContaining({ source: "access", event: "invite_created", actor: { kind: "you" } }),
+    );
+    // Newest first; no account ids or phone numbers of anyone.
+    expect(feed.map((e) => e.at)).toEqual([...feed.map((e) => e.at)].sort((x, y) => y - x));
+    expect(JSON.stringify(feed)).not.toContain(bat.userId);
+    expect(await errorCode(s.app.api.deviceActivity(bat, DEVICE))).toBe("404 not_found");
+
+    // A new owner sees nothing of the old ownership period.
+    await s.app.step.unbindDevice(s.owner, DEVICE);
+    const car = await s.app.services.vehicles.create(bat.userId, {
+      name: "Now mine",
+      make: "Toyota",
+      model: "Prius",
+      year: 2015,
+    });
+    s.app.clock.advance(1);
+    await s.app.api.claimDevice(bat, {
+      deviceId: DEVICE,
+      claimCode: CODE,
+      vehicleId: car.id,
+      locationConsent: false,
+    });
+    expect(await s.app.api.deviceActivity(bat, DEVICE)).toEqual([]);
+  });
+});
+
 function storeContract(
   name: string,
   make: () => Promise<{ store: AccessStore; audit: AccessAuditStore; users: () => Promise<string> }>,
@@ -675,6 +777,64 @@ function storeContract(
       expect(await audit.listForDevice(deviceId, 5)).toEqual([
         expect.objectContaining({ event: "grant_expired", grantId: grant.id }),
       ]);
+    });
+
+    it("counts open shares and stores in one step, and refuses an invite past its end", async () => {
+      const { store, users } = await make();
+      const owner = await users();
+      const people = [await users(), await users(), await users()];
+      const bindingId = uuid();
+      const deviceId = `OBDA${Math.floor(Math.random() * 1e10)
+        .toString()
+        .padStart(10, "0")}`;
+      const invite = (at = T0): AccessInviteRecord => ({
+        id: uuid(),
+        deviceId,
+        bindingId,
+        ownerUserId: owner,
+        tokenHash: hex64(),
+        role: "viewer",
+        engineAllowed: false,
+        label: null,
+        grantTtlMs: null,
+        createdAt: at,
+        expiresAt: at + DAY,
+        acceptedAt: null,
+        acceptedBy: null,
+        cancelledAt: null,
+      });
+      const grantFor = (i: AccessInviteRecord, who: string, at: number): AccessGrantRecord => ({
+        id: uuid(),
+        deviceId,
+        bindingId,
+        ownerUserId: owner,
+        granteeUserId: who,
+        role: "viewer",
+        engineAllowed: false,
+        label: null,
+        createdAt: at,
+        expiresAt: null,
+        endedAt: null,
+        endReason: null,
+        inviteId: i.id,
+      });
+      // Two phones racing for the last of two slots: one invite is stored.
+      const [a, b, c] = [invite(), invite(), invite()];
+      expect(await store.putInvite(a, 2)).toBe(true);
+      const raced = await Promise.all([store.putInvite(b, 2), store.putInvite(c, 2)]);
+      expect(raced.filter(Boolean)).toHaveLength(1);
+      expect((await store.listInvites(deviceId, bindingId)).length).toBe(2);
+      const stored = raced[0] ? b : c;
+
+      // Past its end the invite is refused by the store itself.
+      expect(await store.accept(a.id, grantFor(a, people[0]!, T0 + DAY))).toBe(false);
+      // Two accepts racing for one free share (limit 1): one share.
+      const both = await Promise.all([
+        store.accept(a.id, grantFor(a, people[0]!, T0 + 1), 1),
+        store.accept(stored.id, grantFor(stored, people[1]!, T0 + 1), 1),
+      ]);
+      expect(both.filter(Boolean)).toHaveLength(1);
+      expect((await store.listGrants(deviceId, bindingId)).filter((g) => g.endedAt === null)).toHaveLength(1);
     });
   });
 }

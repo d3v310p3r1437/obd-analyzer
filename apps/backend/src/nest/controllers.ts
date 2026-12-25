@@ -20,7 +20,9 @@ import type {
   SharedDeviceDetailView,
   SharedDeviceView,
 } from "../access/access-service.js";
+import type { ActivityEntry } from "../access/activity-service.js";
 import type {
+  CarOrgView,
   MemberView,
   OrgDetailView,
   OrgDeviceView,
@@ -398,6 +400,29 @@ export class DevicesController {
     @Param("grantId") grantId: string,
   ): Promise<void> {
     await this.api.endAccessGrant(authOf(req), id, grantId);
+  }
+
+  /** Car owner: the fleet the car is in, who of it holds a key and whose engine switch is on. */
+  @Get(":id/orgs")
+  orgs(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<CarOrgView[]> {
+    return this.api.listDeviceOrgs(authOf(req), id);
+  }
+
+  /** Car owner: takes the car out of that fleet. */
+  @Delete(":id/orgs/:orgId")
+  @HttpCode(204)
+  async leaveOrg(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Param("orgId") orgId: string,
+  ): Promise<void> {
+    await this.api.removeDeviceFromOrg(authOf(req), id, orgId);
+  }
+
+  /** Car owner: what shared users and fleet members did with the car (newest first, current owner only). */
+  @Get(":id/activity")
+  activity(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<ActivityEntry[]> {
+    return this.api.deviceActivity(authOf(req), id);
   }
 
   /** Car owner: workshops that can see the car, and unused service codes. */

@@ -17,7 +17,9 @@ import {
   acceptInviteSchema,
   createInviteSchema,
 } from "../access/access-service.js";
+import type { ActivityEntry } from "../access/activity-service.js";
 import {
+  type CarOrgView,
   type MemberView,
   type OrgDetailView,
   type OrgDeviceView,
@@ -439,6 +441,21 @@ export class Api {
 
   async listDeviceAccess(auth: AuthContext, deviceId: string): Promise<DeviceAccessView> {
     return this.s.access.listForDevice(auth.userId, deviceId);
+  }
+
+  /** Car owner: the fleet the car is in, its key holders and engine switches. */
+  async listDeviceOrgs(auth: AuthContext, deviceId: string): Promise<CarOrgView[]> {
+    return this.s.orgs.listForCarOwner(auth.userId, deviceId);
+  }
+
+  /** Car owner: takes the car out of a fleet (also without being a member of it). */
+  async removeDeviceFromOrg(auth: AuthContext, deviceId: string, orgId: string): Promise<void> {
+    await this.s.orgs.removeDevice(auth, orgId, deviceId);
+  }
+
+  /** Car owner: what shared users and fleet members did with the car (current ownership period). */
+  async deviceActivity(auth: AuthContext, deviceId: string): Promise<ActivityEntry[]> {
+    return this.s.activity.forOwner(auth.userId, deviceId);
   }
 
   async cancelAccessInvite(auth: AuthContext, deviceId: string, inviteId: string): Promise<void> {

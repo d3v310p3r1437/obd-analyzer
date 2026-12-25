@@ -112,12 +112,17 @@ export class MemoryOrgStore implements OrgStore {
     return true;
   }
 
-  async acceptMemberInvite(inviteId: string, member: OrgMemberRecord): Promise<boolean> {
+  async acceptMemberInvite(inviteId: string, member: OrgMemberRecord, maxMembers?: number): Promise<boolean> {
     const i = this.invites.get(inviteId);
-    if (!i || i.acceptedAt !== null || i.cancelledAt !== null) return false;
+    if (!i || i.acceptedAt !== null || i.cancelledAt !== null || i.expiresAt <= member.createdAt)
+      return false;
+    let open = 0;
     for (const m of this.members.values()) {
-      if (m.orgId === member.orgId && m.userId === member.userId && m.endedAt === null) return false;
+      if (m.orgId !== member.orgId || m.endedAt !== null) continue;
+      if (m.userId === member.userId) return false;
+      open += 1;
     }
+    if (maxMembers !== undefined && open >= maxMembers) return false;
     this.invites.set(inviteId, { ...i, acceptedAt: member.createdAt, acceptedBy: member.userId });
     this.members.set(member.id, copyMember(member));
     return true;
@@ -217,7 +222,7 @@ export class MemoryOrgStore implements OrgStore {
 
   async redeemServiceToken(tokenId: string, link: OrgDeviceLinkRecord): Promise<boolean> {
     const t = this.tokens.get(tokenId);
-    if (!t || t.redeemedAt !== null || t.cancelledAt !== null) return false;
+    if (!t || t.redeemedAt !== null || t.cancelledAt !== null || t.expiresAt <= link.createdAt) return false;
     for (const l of this.links.values()) {
       if (l.endedAt === null && l.deviceId === link.deviceId && l.orgId === link.orgId) return false;
     }

@@ -132,9 +132,11 @@ export interface OrgStore {
   cancelMemberInvite(id: string, at: number): Promise<boolean>;
   /**
    * Accepts an open invite and stores the membership in one step: false (nothing stored) when the invite was
-   * accepted or cancelled already, or the person already has an open membership of this organization.
+   * accepted or cancelled already or is past its end at `member.createdAt`, the person already has an open
+   * membership of this organization, or (`maxMembers`) the organization already has that many open members
+   * (counted and stored as one step).
    */
-  acceptMemberInvite(inviteId: string, member: OrgMemberRecord): Promise<boolean>;
+  acceptMemberInvite(inviteId: string, member: OrgMemberRecord, maxMembers?: number): Promise<boolean>;
 
   putGroup(group: OrgGroupRecord): Promise<void>;
   /** Groups of one organization that are not deleted, oldest first. */
@@ -164,7 +166,8 @@ export interface OrgStore {
   cancelServiceToken(id: string, at: number): Promise<boolean>;
   /**
    * Marks an open token redeemed and stores its service link in one step: false (nothing stored) when the
-   * token was used or cancelled already, or the organization already has an open link to the car.
+   * token was used or cancelled already or is past its end at `link.createdAt`, or the organization already
+   * has an open link to the car.
    */
   redeemServiceToken(tokenId: string, link: OrgDeviceLinkRecord): Promise<boolean>;
 }

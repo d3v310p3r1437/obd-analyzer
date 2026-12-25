@@ -219,36 +219,65 @@ const GRANT_SELECT = `SELECT id, device_id, binding_id, owner_user_id, grantee_u
 /** Thrown inside the accept transaction to roll it back. */
 class AcceptRefused extends Error {}
 
+/**
+ * Serialises share changes of one car for the rest of the transaction (count and insert as one step): a
+ * transaction-scoped advisory lock on the device id, so no device row is needed.
+ */
+export async function lockDevice(tx: SqlClient, deviceId: string): Promise<void> {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`obda-access:${deviceId}`]);
+}
+
+const countRow = z.object({ open: z.coerce.number().int().nonnegative() });
+const countOf = (row: unknown): number => countRow.parse(row).open;
+
 const isUniqueViolation = (err: unknown) =>
   typeof err === "object" && err !== null && "code" in err && (err as { code: unknown }).code === "23505";
 
 export class PgAccessStore implements AccessStore {
   constructor(private readonly db: SqlTransactionalClient) {}
 
-  async putInvite(i: AccessInviteRecord): Promise<void> {
-    await this.db.query(
-      `INSERT INTO access_invites (id, device_id, binding_id, owner_user_id, token_hash, role, engine_allowed, label,
-         grant_ttl_ms, created_at, expires_at, accepted_at, accepted_by, cancelled_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, ${toTs(10)}, ${toTs(11)},
-         CASE WHEN $12::bigint IS NULL THEN NULL ELSE ${toTs(12)} END, $13,
-         CASE WHEN $14::bigint IS NULL THEN NULL ELSE ${toTs(14)} END)`,
-      [
-        i.id,
-        i.deviceId,
-        i.bindingId,
-        i.ownerUserId,
-        i.tokenHash,
-        i.role,
-        i.engineAllowed,
-        i.label,
-        i.grantTtlMs,
-        i.createdAt,
-        i.expiresAt,
-        i.acceptedAt,
-        i.acceptedBy,
-        i.cancelledAt,
-      ],
-    );
+  async putInvite(i: AccessInviteRecord, maxOpen?: number): Promise<boolean> {
+    const insert = async (db: SqlClient) =>
+      db.query(
+        `INSERT INTO access_invites (id, device_id, binding_id, owner_user_id, token_hash, role, engine_allowed, label,
+           grant_ttl_ms, created_at, expires_at, accepted_at, accepted_by, cancelled_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, ${toTs(10)}, ${toTs(11)},
+           CASE WHEN $12::bigint IS NULL THEN NULL ELSE ${toTs(12)} END, $13,
+           CASE WHEN $14::bigint IS NULL THEN NULL ELSE ${toTs(14)} END)`,
+        [
+          i.id,
+          i.deviceId,
+          i.bindingId,
+          i.ownerUserId,
+          i.tokenHash,
+          i.role,
+          i.engineAllowed,
+          i.label,
+          i.grantTtlMs,
+          i.createdAt,
+          i.expiresAt,
+          i.acceptedAt,
+          i.acceptedBy,
+          i.cancelledAt,
+        ],
+      );
+    if (maxOpen === undefined) {
+      await insert(this.db);
+      return true;
+    }
+    return this.db.transaction(async (tx) => {
+      await lockDevice(tx, i.deviceId);
+      const { rows } = await tx.query(
+        `SELECT (SELECT count(*) FROM access_grants WHERE device_id = $1 AND binding_id = $2 AND ended_at IS NULL
+                   AND (expires_at IS NULL OR expires_at > ${toTs(3)}))
+              + (SELECT count(*) FROM access_invites WHERE device_id = $1 AND binding_id = $2
+                   AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at > ${toTs(3)}) AS open`,
+        [i.deviceId, i.bindingId, i.createdAt],
+      );
+      if (countOf(rows[0]) >= maxOpen) return false;
+      await insert(tx);
+      return true;
+    });
   }
 
   async getInvite(id: string): Promise<AccessInviteRecord | null> {
@@ -272,13 +301,24 @@ export class PgAccessStore implements AccessStore {
     return rows.map(toInvite);
   }
 
-  async accept(inviteId: string, g: AccessGrantRecord): Promise<boolean> {
+  async accept(inviteId: string, g: AccessGrantRecord, maxOpen?: number): Promise<boolean> {
     if (!isUuid(inviteId)) return false;
     try {
       await this.db.transaction(async (tx) => {
+        // One accept per car at a time: the count of open shares below and the insert are one step.
+        await lockDevice(tx, g.deviceId);
+        if (maxOpen !== undefined) {
+          const { rows } = await tx.query(
+            `SELECT count(*) AS open FROM access_grants WHERE binding_id = $1 AND ended_at IS NULL
+               AND (expires_at IS NULL OR expires_at > ${toTs(2)})`,
+            [g.bindingId, g.createdAt],
+          );
+          if (countOf(rows[0]) >= maxOpen) throw new AcceptRefused();
+        }
+        // The invite's end is checked here again: it may have passed since the service read it.
         const taken = await tx.query(
           `UPDATE access_invites SET accepted_at = ${toTs(2)}, accepted_by = $3
-           WHERE id = $1 AND accepted_at IS NULL AND cancelled_at IS NULL`,
+           WHERE id = $1 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at > ${toTs(2)}`,
           [inviteId, g.createdAt, g.granteeUserId],
         );
         if ((taken.rowCount ?? 0) !== 1) throw new AcceptRefused();
