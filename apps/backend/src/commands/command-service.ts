@@ -163,6 +163,10 @@ export class CommandService implements CommandReplyIngest {
       throw error;
     };
 
+    // The owner's per-share position switch (SECURITY-REVIEW area 4): off by default for viewers and guests.
+    if (parsed.command === "LOCATE" && !access.locationAllowed) {
+      return denied(new ApiError(403, "location_not_allowed"));
+    }
     // The role matrix (docs/specs/access-control.md): a viewer may not unlock, only the owner and drivers
     // the owner chose may start the engine. The device checks the key's role again.
     if (!accessAllowsCommand(access, parsed.command)) return denied(new ApiError(403, "role_not_allowed"));
@@ -175,7 +179,7 @@ export class CommandService implements CommandReplyIngest {
 
     // A retried request (same key) answers with the command it created, without signing a second one.
     const existing = await commands.findByIdempotencyKey(auth.userId, device.id, input.idempotencyKey);
-    if (existing) return this.replay(existing, parsed, binding.locationConsent);
+    if (existing) return this.replay(existing, parsed, seesLocation(binding, access));
 
     const signerKeyId = signer.keyId;
     if (signerKeyId === null) return denied(new ApiError(503, "signer_not_configured"));
@@ -245,7 +249,7 @@ export class CommandService implements CommandReplyIngest {
       version: 1,
     };
     const stored = await commands.create(record);
-    if (!stored.created) return this.replay(stored.record, parsed, binding.locationConsent);
+    if (!stored.created) return this.replay(stored.record, parsed, seesLocation(binding, access));
 
     // Audited before anything leaves the server: no command is published without its audit line.
     try {
@@ -285,20 +289,20 @@ export class CommandService implements CommandReplyIngest {
       command: record.command,
       status: current.status,
     });
-    return this.view(current, binding.locationConsent);
+    return this.view(current, seesLocation(binding, access));
   }
 
   async get(userId: string, rawDeviceId: string, rawCommandId: string): Promise<CommandView> {
-    const { device, binding } = await this.owned(userId, rawDeviceId);
+    const { device, binding, access } = await this.owned(userId, rawDeviceId);
     const id = commandIdSchema.safeParse(rawCommandId);
     if (!id.success) throw badRequest("invalid_id");
     const c = await this.deps.commands.get(device.id, id.data);
     if (!c || c.bindingId !== binding.id || c.userId !== userId) throw notFound();
-    return this.view(c, binding.locationConsent);
+    return this.view(c, seesLocation(binding, access));
   }
 
   async list(userId: string, rawDeviceId: string, input: CommandListInput): Promise<CommandPage> {
-    const { device, binding } = await this.owned(userId, rawDeviceId);
+    const { device, binding, access } = await this.owned(userId, rawDeviceId);
     const limit = input.limit ?? DEFAULT_PAGE;
     let before: { createdAt: number; id: string } | null = null;
     if (input.cursor !== undefined) {
@@ -314,7 +318,7 @@ export class CommandService implements CommandReplyIngest {
     const page = rows.slice(0, limit).filter((c) => c.userId === userId);
     const last = rows.length > limit ? rows[limit - 1] : undefined;
     return {
-      items: page.map((c) => this.view(c, binding.locationConsent)),
+      items: page.map((c) => this.view(c, seesLocation(binding, access))),
       nextCursor: last === undefined ? null : `${last.createdAt}.${last.id}`,
     };
   }
@@ -436,7 +440,14 @@ export class CommandService implements CommandReplyIngest {
     if (!device || binding === null) throw notFound();
     const access: EffectiveAccess | null =
       binding.userId === userId
-        ? { role: "owner", kidRole: "owner", keySubject: userId, engineAllowed: true, grant: null }
+        ? {
+            role: "owner",
+            kidRole: "owner",
+            keySubject: userId,
+            engineAllowed: true,
+            locationAllowed: true,
+            grant: null,
+          }
         : ((await this.deps.access?.resolve(userId, device)) ?? null);
     if (access === null) throw notFound();
     return { device, binding, access };
@@ -615,6 +626,11 @@ export class CommandService implements CommandReplyIngest {
     if (result !== null && Object.keys(result).length > 0) view.result = result;
     return view;
   }
+}
+
+/** Location fields go out only with the car's consent and, for a share, the owner's position switch. */
+function seesLocation(binding: DeviceBinding, access: EffectiveAccess): boolean {
+  return binding.locationConsent && access.locationAllowed;
 }
 
 function hasLocation(data: CommandResultData | null): boolean {

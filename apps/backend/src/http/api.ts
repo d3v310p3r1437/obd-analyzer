@@ -4,6 +4,7 @@ import {
   stepUpAccountPurpose,
   stepUpCommandPurpose,
   stepUpOrgInvitePurpose,
+  stepUpOrgTransferPurpose,
   stepUpSharePurpose,
   stepUpSmsKeyRevokePurpose,
   stepUpUnbindPurpose,
@@ -11,11 +12,13 @@ import {
 import { z } from "zod";
 import {
   type DeviceAccessView,
+  type GrantView,
   type InviteView,
   type SharedDeviceDetailView,
   type SharedDeviceView,
   acceptInviteSchema,
   createInviteSchema,
+  setLocationSchema,
 } from "../access/access-service.js";
 import type { ActivityEntry } from "../access/activity-service.js";
 import {
@@ -34,6 +37,7 @@ import {
   moveOrgDeviceSchema,
   orgTokenSchema,
   setEngineSchema,
+  transferOrgSchema,
   updateMemberSchema,
 } from "../access/org-service.js";
 import type { OrgAuditEntry } from "../ports/orgs.js";
@@ -443,6 +447,40 @@ export class Api {
     return this.s.access.listForDevice(auth.userId, deviceId);
   }
 
+  /** Owner: approves who joined through an engine-enabled invite; always needs a step-up for this share. */
+  async approveAccessGrant(
+    auth: AuthContext,
+    deviceId: string,
+    grantId: string,
+    stepUpProof?: string,
+  ): Promise<GrantView> {
+    await this.s.stepUp.require(
+      auth,
+      stepUpProof,
+      stepUpSharePurpose(deviceId, { kind: "approve", grantId }),
+    );
+    return this.s.access.approveGrant(auth, deviceId, grantId);
+  }
+
+  /** Owner: a share's "may see the position" switch; turning it on always needs a step-up for this share. */
+  async setAccessGrantLocation(
+    auth: AuthContext,
+    deviceId: string,
+    grantId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<GrantView> {
+    const input = parseInput(setLocationSchema, body);
+    if (input.allowed) {
+      await this.s.stepUp.require(
+        auth,
+        stepUpProof,
+        stepUpSharePurpose(deviceId, { kind: "locate", grantId }),
+      );
+    }
+    return this.s.access.setLocation(auth, deviceId, grantId, input);
+  }
+
   /** Car owner: the fleet the car is in, its key holders and engine switches. */
   async listDeviceOrgs(auth: AuthContext, deviceId: string): Promise<CarOrgView[]> {
     return this.s.orgs.listForCarOwner(auth.userId, deviceId);
@@ -507,6 +545,18 @@ export class Api {
   }
 
   /** A single-use invite for one role and groups; always step-up for `org:<orgId>:invite`. */
+  /** Organization owner: hands ownership to an admin; always needs a step-up for `org:<org>:transfer`. */
+  async transferOrg(
+    auth: AuthContext,
+    orgId: string,
+    body: unknown,
+    stepUpProof?: string,
+  ): Promise<OrgDetailView> {
+    const input = parseInput(transferOrgSchema, body);
+    await this.s.stepUp.require(auth, stepUpProof, stepUpOrgTransferPurpose(orgId));
+    return this.s.orgs.transferOwnership(auth, orgId, input);
+  }
+
   async createOrgInvite(
     auth: AuthContext,
     orgId: string,

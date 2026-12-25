@@ -30,6 +30,7 @@ import {
   needsGroup,
   orgErrorOf,
   orgFlowDeps,
+  transferOrg,
   orgsApi,
   parseCode,
   setEngine,
@@ -236,6 +237,27 @@ export default function OrgScreen() {
     confirm(t("orgs.leaveTitle"), t("orgs.leaveText"), t("orgs.leave"), async () => {
       await orgsApi.removeMember(org.orgId, org.memberId);
       router.back();
+    });
+  /** The owner hands the organization to this admin (phone gate and `org:<org>:transfer` proof). */
+  const transfer = (memberId: string) =>
+    confirmAction({
+      title: t("orgs.transfer.title"),
+      message: t("orgs.transfer.text"),
+      cancelLabel: t("orgs.cancel"),
+      confirmLabel: t("orgs.transfer.confirm"),
+      destructive: true,
+      onConfirm: () =>
+        void (async () => {
+          setBusy(true);
+          const r = await transferOrg(orgFlowDeps, org.orgId, memberId, {
+            message: t("orgs.transfer.prompt"),
+            cancelLabel: t("orgs.cancel"),
+          });
+          setBusy(false);
+          setError(r.ok ? null : r.error);
+          if (r.ok) setEditing(null);
+          void load();
+        })(),
     });
   const closeOrg = () =>
     confirm(t("orgs.closeTitle"), t("orgs.closeText"), t("orgs.close"), async () => {
@@ -525,6 +547,20 @@ export default function OrgScreen() {
                 disabled={busy || (groupRequired && editing.groupIds.length === 0)}
                 onPress={saveMember}
               />
+              {org.role === "owner" && editedMember.role === "admin" && (
+                <>
+                  <Button
+                    variant="outline"
+                    icon="swap-horizontal-outline"
+                    title={t("orgs.transfer.open")}
+                    disabled={busy}
+                    onPress={() => transfer(editedMember.memberId)}
+                  />
+                  <Label variant="caption" muted>
+                    {t("orgs.transfer.hint")}
+                  </Label>
+                </>
+              )}
               <Button
                 variant="outline"
                 title={t("orgs.members.remove")}

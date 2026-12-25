@@ -6,6 +6,7 @@ import {
   type CarOrg,
   type CreatedInvite,
   type DeviceAccess,
+  type GrantView,
   activityListSchema,
   carOrgListSchema,
   type ShareRole,
@@ -13,6 +14,7 @@ import {
   type SharedDeviceDetail,
   createdInviteSchema,
   deviceAccessSchema,
+  grantViewSchema,
   sharedDeviceListSchema,
   sharedDeviceDetailSchema,
   sharedDeviceSchema,
@@ -449,6 +451,19 @@ export interface AccessApi {
   cancelInvite(deviceId: string, inviteId: string, o?: CallOptions): Promise<void>;
   /** The owner revokes a share, or the person it was shared with leaves it. */
   endGrant(deviceId: string, grantId: string, o?: CallOptions): Promise<void>;
+  /** Owner: approves who joined through an engine-enabled invite (needs a step-up proof). */
+  approveGrant(
+    deviceId: string,
+    grantId: string,
+    o?: CallOptions & { stepUpProof?: string },
+  ): Promise<GrantView>;
+  /** Owner: a share's "may see the position" switch (on needs a step-up proof). */
+  setGrantLocation(
+    deviceId: string,
+    grantId: string,
+    allowed: boolean,
+    o?: CallOptions & { stepUpProof?: string },
+  ): Promise<GrantView>;
   accept(token: string, o?: CallOptions): Promise<SharedDevice>;
   listShared(o?: CallOptions): Promise<SharedDevice[]>;
   /** One car shared with the caller, for its remote screen. */
@@ -495,6 +510,25 @@ export function createAccessApi(client: ApiClient): AccessApi {
         path: `${access(deviceId)}/grants/${pathSegment(grantId)}`,
         auth: true,
         ...sig(o),
+      }),
+    approveGrant: (deviceId, grantId, o) =>
+      client.request({
+        method: "POST",
+        path: `${access(deviceId)}/grants/${pathSegment(grantId)}/approve`,
+        auth: true,
+        schema: grantViewSchema,
+        ...sig(o),
+        ...(o?.stepUpProof !== undefined ? { stepUpProof: o.stepUpProof } : {}),
+      }),
+    setGrantLocation: (deviceId, grantId, allowed, o) =>
+      client.request({
+        method: "PUT",
+        path: `${access(deviceId)}/grants/${pathSegment(grantId)}/location`,
+        auth: true,
+        body: { allowed },
+        schema: grantViewSchema,
+        ...sig(o),
+        ...(o?.stepUpProof !== undefined ? { stepUpProof: o.stepUpProof } : {}),
       }),
     accept: (token, o) =>
       client.request({
@@ -570,6 +604,8 @@ export interface OrgsApi {
     o?: CallOptions & { stepUpProof?: string },
   ): Promise<CreatedOrgInvite>;
   cancelInvite(orgId: string, inviteId: string, o?: CallOptions): Promise<void>;
+  /** Owner: hands the organization to an admin (needs a step-up proof for `org:<org>:transfer`). */
+  transfer(orgId: string, memberId: string, o?: CallOptions & { stepUpProof?: string }): Promise<OrgDetail>;
   createGroup(orgId: string, name: string, o?: CallOptions): Promise<{ groupId: string; name: string }>;
   devices(orgId: string, o?: CallOptions): Promise<OrgDevice[]>;
   device(orgId: string, deviceId: string, o?: CallOptions): Promise<OrgDevice>;
@@ -673,6 +709,16 @@ export function createOrgsApi(client: ApiClient): OrgsApi {
         auth: true,
         body,
         schema: createdOrgInviteSchema,
+        ...sig(o),
+        ...proof(o),
+      }),
+    transfer: (orgId, memberId, o) =>
+      client.request({
+        method: "POST",
+        path: `${org(orgId)}/transfer`,
+        auth: true,
+        body: { memberId },
+        schema: orgDetailSchema,
         ...sig(o),
         ...proof(o),
       }),

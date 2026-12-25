@@ -4,12 +4,16 @@ import {
   accessErrorOf,
   activityActor,
   activityWhat,
+  approveShare,
+  defaultLocationAllowed,
+  setShareLocation,
   createInvite,
   inviteBody,
   parseInviteCode,
   sharePurpose,
 } from "../src/access/access-flow";
 import { createAccessApi } from "../src/api/endpoints";
+import { SHARE_ROLES } from "../src/api/schemas";
 import { ApiError, type HttpFetch, createApiClient } from "../src/api/http";
 import { AT, json } from "./telematics-fixtures";
 
@@ -18,6 +22,7 @@ const INVITE = {
   inviteId: "0d3f8c3a-1f2b-4c5d-8e9f-0a1b2c3d4e5f",
   role: "driver",
   engineAllowed: false,
+  locationAllowed: true,
   label: "Bat",
   durationHours: null,
   createdAt: 1,
@@ -54,20 +59,36 @@ describe("invite codes", () => {
 
 describe("invite body", () => {
   it("sends engine only for drivers, a length only for guests and no empty label", () => {
-    const base = { engineAllowed: true, guestHours: 24 as const, label: "  " };
-    expect(inviteBody({ ...base, role: "driver" })).toEqual({ role: "driver", engineAllowed: true });
-    expect(inviteBody({ ...base, role: "viewer" })).toEqual({ role: "viewer" });
-    expect(inviteBody({ ...base, role: "guest", label: " Ээж " })).toEqual({
+    const base = { engineAllowed: true, guestHours: 24 as const, label: "  ", locationAllowed: false };
+    expect(inviteBody({ ...base, role: "driver" })).toEqual({
+      role: "driver",
+      engineAllowed: true,
+      locationAllowed: false,
+    });
+    expect(inviteBody({ ...base, role: "viewer" })).toEqual({ role: "viewer", locationAllowed: false });
+    expect(inviteBody({ ...base, role: "guest", label: " Ээж ", locationAllowed: true })).toEqual({
       role: "guest",
       durationHours: 24,
       label: "Ээж",
+      locationAllowed: true,
     });
-    expect(inviteBody({ ...base, role: "driver", engineAllowed: false })).toEqual({ role: "driver" });
+    expect(inviteBody({ ...base, role: "driver", engineAllowed: false })).toEqual({
+      role: "driver",
+      locationAllowed: false,
+    });
+    // The position defaults the screen starts from (server: drivers on, viewers and guests off).
+    expect(SHARE_ROLES.map(defaultLocationAllowed)).toEqual([true, false, false]);
   });
 });
 
 describe("creating an invite", () => {
-  const draft = { role: "driver" as const, engineAllowed: false, guestHours: 24 as const, label: "Bat" };
+  const draft = {
+    role: "driver" as const,
+    engineAllowed: false,
+    locationAllowed: true,
+    guestHours: 24 as const,
+    label: "Bat",
+  };
 
   it("needs the phone's own gate first", async () => {
     const d = deps({
@@ -96,7 +117,11 @@ describe("creating an invite", () => {
     expect(proof).toHaveBeenCalledWith(sharePurpose("OBDA1"));
     expect(sharePurpose("OBDA1")).toBe("share:OBDA1:invite");
     expect(d.calls).toEqual([
-      { deviceId: "OBDA1", body: { role: "driver", label: "Bat" }, o: { stepUpProof: "c.sig" } },
+      {
+        deviceId: "OBDA1",
+        body: { role: "driver", locationAllowed: true, label: "Bat" },
+        o: { stepUpProof: "c.sig" },
+      },
     ]);
   });
 
@@ -272,5 +297,80 @@ describe("the owner's fleet view and activity feed (SECURITY-REVIEW area 4)", ()
     expect(activityWhat({ ...base, source: "fleet", event: "something_new", orgName: "Hurdan" }, t)).toBe(
       'access.activity.fleet.other{"org":"Hurdan"}',
     );
+  });
+});
+
+describe("approving who joined and the position switch (SECURITY-REVIEW area 4)", () => {
+  const GRANT = "0d3f8c3a-1f2b-4c5d-8e9f-0a1b2c3d4e5f";
+  const VIEW = {
+    grantId: GRANT,
+    role: "driver" as const,
+    engineAllowed: true,
+    locationAllowed: true,
+    pending: false,
+    label: null,
+    createdAt: 1,
+    expiresAt: null,
+  };
+
+  function changeDeps(gate: boolean) {
+    const calls: { kind: string; o: unknown; purpose?: string }[] = [];
+    return {
+      calls,
+      deps: {
+        api: {
+          approveGrant: async (_d: string, _g: string, o?: unknown) => {
+            calls.push({ kind: "approve", o });
+            return VIEW;
+          },
+          setGrantLocation: async (_d: string, _g: string, allowed: boolean, o?: unknown) => {
+            calls.push({ kind: `location:${String(allowed)}`, o });
+            return { ...VIEW, locationAllowed: allowed };
+          },
+        },
+        stepUp: {
+          availability: async () => "ready" as const,
+          authenticate: async () =>
+            gate ? { ok: true as const } : { ok: false as const, reason: "cancelled" as const },
+        },
+        serverStepUp: {
+          proof: async (purpose: string) => {
+            calls.push({ kind: "proof", o: null, purpose });
+            return { ok: true as const, proof: "c.sig" };
+          },
+        },
+      },
+    };
+  }
+
+  it("approves with the phone's gate and a proof made for this share", async () => {
+    const { deps: d, calls } = changeDeps(true);
+    expect(await approveShare(d, "OBDA1", GRANT, PROMPT)).toEqual({ ok: true, grant: VIEW });
+    expect(calls).toEqual([
+      { kind: "proof", o: null, purpose: `share:OBDA1:approve:${GRANT}` },
+      { kind: "approve", o: { stepUpProof: "c.sig" } },
+    ]);
+    const cancelled = changeDeps(false);
+    expect(await approveShare(cancelled.deps, "OBDA1", GRANT, PROMPT)).toEqual({
+      ok: false,
+      error: "step_up_cancelled",
+    });
+    expect(cancelled.calls).toEqual([]);
+  });
+
+  it("asks for confirmation only to turn the position on", async () => {
+    const { deps: d, calls } = changeDeps(false);
+    expect(await setShareLocation(d, "OBDA1", GRANT, false, PROMPT)).toMatchObject({ ok: true });
+    expect(calls).toEqual([{ kind: "location:false", o: {} }]);
+    expect(await setShareLocation(d, "OBDA1", GRANT, true, PROMPT)).toEqual({
+      ok: false,
+      error: "step_up_cancelled",
+    });
+    const on = changeDeps(true);
+    await setShareLocation(on.deps, "OBDA1", GRANT, true, PROMPT);
+    expect(on.calls).toEqual([
+      { kind: "proof", o: null, purpose: `share:OBDA1:locate:${GRANT}` },
+      { kind: "location:true", o: { stepUpProof: "c.sig" } },
+    ]);
   });
 });

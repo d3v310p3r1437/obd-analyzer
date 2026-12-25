@@ -33,12 +33,15 @@ const ID = "[A-Za-z0-9_-]{1,64}";
  * - `smskey-revoke:<device>`: "this phone was lost", revoking the caller's SMS key,
  * - `share:<device>:invite|workshop`, `share:<device>:engine:<member>`, `share:<device>:org:<org>`: handing out
  *   the car (family invite, workshop code, a fleet member's engine right, putting the car in a fleet),
- * - `org:<org>:invite`: a fleet member invite,
+ * - `share:<device>:approve:<grant>`: approving who joined through an engine-enabled family invite,
+ * - `share:<device>:locate:<grant>`: letting one family share see the car's position,
+ * - `org:<org>:invite`, `org:<org>:transfer`: a fleet member invite, handing the organization to an admin,
  * - `account:delete|export|logout_all`, `device:unbind:<device>`: destructive account actions.
  */
 const PURPOSE_RE = new RegExp(
-  `^(cmd:${ID}:[A-Z_]{1,32}|smskey:${ID}|smskey-revoke:${ID}|share:${ID}:(invite|workshop|engine:${ID}|org:${ID})|` +
-    `org:${ID}:invite|account:(delete|export|logout_all)|device:unbind:${ID})$`,
+  `^(cmd:${ID}:[A-Z_]{1,32}|smskey:${ID}|smskey-revoke:${ID}|` +
+    `share:${ID}:(invite|workshop|engine:${ID}|org:${ID}|approve:${ID}|locate:${ID})|` +
+    `org:${ID}:(invite|transfer)|account:(delete|export|logout_all)|device:unbind:${ID})$`,
 );
 
 export interface StepUpFields {
@@ -63,7 +66,11 @@ export type StepUpShareAction =
   | { kind: "invite" }
   | { kind: "workshop" }
   | { kind: "engine"; memberId: string }
-  | { kind: "org"; orgId: string };
+  | { kind: "org"; orgId: string }
+  /** Approving the person who accepted an engine-enabled invite (their share starts only then). */
+  | { kind: "approve"; grantId: string }
+  /** Turning on "may see the car's position" for one share. */
+  | { kind: "locate"; grantId: string };
 
 /**
  * Purpose of a step-up for "this phone was lost": revoking the caller's SMS key (K_user, kid) on one device
@@ -86,12 +93,20 @@ export function stepUpSharePurpose(deviceId: string, action: StepUpShareAction):
       return `share:${deviceId}:engine:${action.memberId}`;
     case "org":
       return `share:${deviceId}:org:${action.orgId}`;
+    case "approve":
+    case "locate":
+      return `share:${deviceId}:${action.kind}:${action.grantId}`;
   }
 }
 
 /** Purpose of a step-up for inviting a member to an organization (fleet or workshop). */
 export function stepUpOrgInvitePurpose(orgId: string): string {
   return `org:${orgId}:invite`;
+}
+
+/** Purpose of a step-up for handing an organization's ownership to one of its admins. */
+export function stepUpOrgTransferPurpose(orgId: string): string {
+  return `org:${orgId}:transfer`;
 }
 
 /** Destructive account actions that need a step-up. */

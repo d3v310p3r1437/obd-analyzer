@@ -17,6 +17,7 @@ import {
   parseCode,
   setEngine,
   showsFleetLocationNotice,
+  transferOrg,
 } from "../src/orgs/org-flow";
 import { AT, json } from "./telematics-fixtures";
 
@@ -66,6 +67,21 @@ function deps(over: Partial<OrgFlowDeps> = {}): OrgFlowDeps & { calls: unknown[]
       setEngine: async (orgId, deviceId, body, o) => {
         calls.push({ orgId, deviceId, body, o });
         return { ...CAR, kind: "fleet" as const, engineMemberIds: body.allowed ? [body.memberId] : [] };
+      },
+      transfer: async (orgId, memberId, o) => {
+        calls.push({ orgId, memberId, o });
+        return {
+          orgId,
+          kind: "fleet" as const,
+          name: "Hurdan",
+          memberId: GROUP,
+          role: "admin" as const,
+          createdAt: 1,
+          groups: [],
+          groupIds: [],
+          memberCount: 2,
+          deviceCount: 0,
+        };
       },
       createServiceToken: async (deviceId, body, o) => {
         calls.push({ deviceId, body, o });
@@ -216,6 +232,12 @@ describe("handing out access", () => {
     expect((await addCar(d, ORG, "OBDA1", null, PROMPT)).ok).toBe(true);
     expect(proof).toHaveBeenLastCalledWith(`share:OBDA1:org:${ORG}`);
     expect(d.calls[1]).toEqual({ orgId: ORG, body: { deviceId: "OBDA1" }, o: { stepUpProof: "c.sig" } });
+
+    const moved = await transferOrg(d, ORG, GROUP, PROMPT);
+    expect(moved.ok && moved.value.role).toBe("admin");
+    expect(proof).toHaveBeenLastCalledWith(`org:${ORG}:transfer`);
+    expect(d.calls.at(-1)).toEqual({ orgId: ORG, memberId: GROUP, o: { stepUpProof: "c.sig" } });
+    d.calls.pop();
 
     const code = await makeServiceCode(d, "OBDA1", 72, PROMPT);
     expect(code.ok && code.value.durationHours).toBe(72);

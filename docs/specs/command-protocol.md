@@ -297,7 +297,7 @@ Topic `v1/dev/{device_id}/admin` (§4), QoS1, **retain-гүй**. Envelope нь �
 | `kids[].epoch` | u32 — §2-ын HKDF-ийн оролт |
 | `kids[].gen` | заавал биш, u32 ≥ 1 (0 үед байхгүй; `0` гэж бичвэл `SCHEMA`) — §2-ын түлхүүрийн үе, kid-ийн нэг хэсэг |
 | `kids[].ctr_floor` | заавал биш, u32 ≥ 1 (0 үед байхгүй): SMS counter-ийн доод хязгаар (доорх "Counter floor") |
-| `kids[].role` | `"viewer"` (STATUS, LOCATE) · `"driver"` (+ LOCK, UNLOCK, MIRROR_*) · `"owner"` (+ ENGINE_*) — firmware 1/2/3 (OWNER-ACTIONS P4-02 санал 1). Хуваалцалтын мөрүүд (`user_id = g_…`): `access-control.md §3` |
+| `kids[].role` | `"viewer"` (STATUS, LOCATE) · `"driver"` (+ LOCK, UNLOCK, MIRROR_*) · `"owner"` (+ ENGINE_*) — firmware 1/2/3 (OWNER-ACTIONS P4-02 санал 1). Хуваалцалтын мөрүүд (`user_id = g_…`): `access-control.md §3`; флотын үүргийн ангиллын мөрүүд (`ob…` мотор асаахгүй, `oe…` мотор асаах; машин тутам ≤ 2): `access-control.md §6.2` |
 | `kids[].revoked` | bool |
 | `kids[].sms_to` | заавал биш, `^\+[1-9][0-9]{6,14}$` (E.164): хариу SMS-ийн дугаар. Байхгүй = энэ kid-д хариу SMS илгээхгүй |
 

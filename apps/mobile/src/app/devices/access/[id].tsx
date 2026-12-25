@@ -8,8 +8,12 @@ import {
   type InviteDraft,
   accessApi,
   accessErrorOf,
+  approveShare,
   createInvite,
+  defaultLocationAllowed,
   inviteDeps,
+  setShareLocation,
+  shareChangeDeps,
 } from "../../../access";
 import type { CarOrg, CreatedInvite, DeviceAccess, ShareRole } from "../../../api/schemas";
 import { SHARE_ROLES } from "../../../api/schemas";
@@ -48,6 +52,7 @@ export default function DeviceAccessScreen() {
   const [draft, setDraft] = useState<InviteDraft>({
     role: "driver",
     engineAllowed: false,
+    locationAllowed: defaultLocationAllowed("driver"),
     guestHours: 24,
     label: "",
   });
@@ -133,6 +138,17 @@ export default function DeviceAccessScreen() {
       onConfirm: () => void run(() => accessApi.endGrant(id, grantId)),
     });
 
+  const prompt = { message: t("access.confirmPrompt"), cancelLabel: t("access.cancel") };
+
+  /** Approve who joined, or turn their position on/off: the phone's gate and a server proof where needed. */
+  const change = async (action: () => Promise<{ ok: true } | { ok: false; error: AccessErrorKey }>) => {
+    setBusy(true);
+    const r = await action();
+    setBusy(false);
+    setError(r.ok ? null : r.error);
+    void load();
+  };
+
   const leaveFleet = (orgId: string) =>
     confirmAction({
       title: t("access.fleets.leaveTitle"),
@@ -200,14 +216,43 @@ export default function DeviceAccessScreen() {
                 roleName(g.role),
                 g.expiresAt === null ? t("access.noEnd") : t("access.until", { date: date(g.expiresAt) }),
                 ...(g.engineAllowed ? [t("access.engineOn")] : []),
+                ...(g.pending ? [t("access.pendingApproval")] : []),
               ].join(" · ")}
               value={
-                <Button
-                  variant="outline"
-                  title={t("access.revoke")}
-                  disabled={busy}
-                  onPress={() => revoke(g.grantId)}
-                />
+                <View style={{ gap: theme.spacing.xs }}>
+                  {g.pending && (
+                    <Button
+                      icon="checkmark-circle-outline"
+                      title={t("access.approve")}
+                      disabled={busy}
+                      onPress={() => void change(() => approveShare(shareChangeDeps, id, g.grantId, prompt))}
+                    />
+                  )}
+                  <Button
+                    variant="outline"
+                    title={t("access.revoke")}
+                    disabled={busy}
+                    onPress={() => revoke(g.grantId)}
+                  />
+                </View>
+              }
+            />
+          ))}
+        </Card>
+      )}
+      {access !== null && access.grants.length > 0 && (
+        <Card>
+          <Label variant="caption" muted>
+            {t("access.locationIntro")}
+          </Label>
+          {access.grants.map((g) => (
+            <Toggle
+              key={g.grantId}
+              label={t("access.locationFor", { name: g.label ?? roleName(g.role) })}
+              value={g.locationAllowed}
+              disabled={busy}
+              onValueChange={(allowed) =>
+                void change(() => setShareLocation(shareChangeDeps, id, g.grantId, allowed, prompt))
               }
             />
           ))}
@@ -294,7 +339,9 @@ export default function DeviceAccessScreen() {
           value={draft.role}
           accessibilityLabel={t("access.title")}
           options={SHARE_ROLES.map((r) => ({ value: r, label: roleName(r) }))}
-          onChange={(role) => setDraft((d) => ({ ...d, role }))}
+          onChange={(role) =>
+            setDraft((d) => ({ ...d, role, locationAllowed: defaultLocationAllowed(role) }))
+          }
         />
         <Label variant="caption" muted>
           {t(`access.roleHint.${draft.role}`)}
@@ -307,6 +354,12 @@ export default function DeviceAccessScreen() {
             onValueChange={(engineAllowed) => setDraft((d) => ({ ...d, engineAllowed }))}
           />
         )}
+        <Toggle
+          label={t("access.location")}
+          hint={t("access.locationHint")}
+          value={draft.locationAllowed}
+          onValueChange={(locationAllowed) => setDraft((d) => ({ ...d, locationAllowed }))}
+        />
         {draft.role === "guest" && (
           <View style={{ gap: theme.spacing.xs }}>
             <Label variant="caption" muted>
@@ -331,7 +384,12 @@ export default function DeviceAccessScreen() {
           editable={!busy}
         />
         {draft.role === "driver" && draft.engineAllowed && (
-          <Badge tone="warning" icon="warning-outline" text={t("access.engineOn")} />
+          <>
+            <Badge tone="warning" icon="warning-outline" text={t("access.engineOn")} />
+            <Label variant="caption" muted>
+              {t("access.approvalHint")}
+            </Label>
+          </>
         )}
       </Card>
       <Button

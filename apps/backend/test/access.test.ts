@@ -8,7 +8,9 @@ import {
   signStepUp,
   stepUpPublicKey,
   stepUpSecretKeyFromSeed,
+  stepUpOrgTransferPurpose,
   stepUpSharePurpose,
+  stepUpSmsKeyRevokePurpose,
 } from "@obda/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accessAllowsCommand, grantSubject } from "../src/access/access-service.js";
@@ -103,10 +105,19 @@ async function setup(env: Record<string, string> = {}): Promise<Setup> {
   return { app, transport, owner, other: signIn };
 }
 
-/** Owner invites, `who` accepts; returns the grant id. */
-async function share(s: Setup, who: AuthContext, body: Record<string, unknown>): Promise<string> {
+/**
+ * Owner invites, `who` accepts; returns the grant id. An engine-enabled share waits for the owner's approval:
+ * the owner approves it here too unless `approve` is false.
+ */
+async function share(
+  s: Setup,
+  who: AuthContext,
+  body: Record<string, unknown>,
+  approve = true,
+): Promise<string> {
   const invite = await s.app.step.createAccessInvite(s.owner, DEVICE, body);
   const shared = await s.app.api.acceptAccessInvite(who, { token: invite.token });
+  if (shared.pending && approve) await s.app.step.approveAccessGrant(s.owner, DEVICE, shared.grantId);
   return shared.grantId;
 }
 
@@ -168,6 +179,7 @@ describe("role matrix (docs/specs/access-control.md §3)", () => {
       kidRole: kidRoleForShare(role, engineAllowed),
       keySubject: "g_x",
       engineAllowed,
+      locationAllowed: true,
       grant: null,
     });
     const allowed = (role: (typeof SHARE_ROLES)[number], engine: boolean) =>
@@ -261,10 +273,13 @@ describe("sharing a car (family model)", () => {
     expect(detail).toMatchObject({
       grantId,
       role: "viewer",
+      locationAllowed: false,
+      pending: false,
       device: { status: "active", locationConsent: true },
       latest: { ts: s.app.clock.now(), speedKmh: 42, motion: true },
     });
-    expect(new Set(detail.commands)).toEqual(new Set(["STATUS", "LOCATE"]));
+    // A viewer sees the position only when the owner turns it on for them (off by default).
+    expect(new Set(detail.commands)).toEqual(new Set(["STATUS"]));
     // Only what the buttons need: no position, battery or fault codes.
     expect(JSON.stringify(detail)).not.toContain("479000000");
     expect(Object.keys(detail.latest ?? {}).sort()).toEqual(["motion", "speedKmh", "ts"]);
@@ -621,7 +636,7 @@ describe("sharing after the security review (area 4)", () => {
   it("shows the owner what the people they shared the car with did, and only the owner", async () => {
     const s = await setup();
     const bat = await s.other();
-    const grantId = await share(s, bat, { role: "viewer", label: "Bat" });
+    const grantId = await share(s, bat, { role: "viewer", label: "Bat", locationAllowed: true });
     expect((await command(s, bat, "LOCATE")).status).toBe("sent");
     expect(await errorCode(command(s, bat, "UNLOCK"))).toBe("403 role_not_allowed");
     const feed = await s.app.api.deviceActivity(s.owner, DEVICE);
@@ -674,6 +689,122 @@ describe("sharing after the security review (area 4)", () => {
   });
 });
 
+describe("sharing policy (owner's decisions, SECURITY-REVIEW area 4)", () => {
+  it("a share sees the car's position only with the owner's switch: on for drivers, off for viewers and guests", async () => {
+    const s = await setup();
+    const [viewer, guest, driver] = [await s.other(), await s.other(), await s.other()];
+    const viewerGrant = await share(s, viewer, { role: "viewer" });
+    await share(s, guest, { role: "guest" });
+    await share(s, driver, { role: "driver" });
+    const grants = (await s.app.api.listDeviceAccess(s.owner, DEVICE)).grants;
+    expect(Object.fromEntries(grants.map((g) => [g.role, g.locationAllowed]))).toEqual({
+      viewer: false,
+      guest: false,
+      driver: true,
+    });
+    expect(await errorCode(command(s, viewer, "LOCATE"))).toBe("403 location_not_allowed");
+    expect(await errorCode(command(s, guest, "LOCATE"))).toBe("403 location_not_allowed");
+    expect((await command(s, driver, "LOCATE")).status).toBe("sent");
+    s.app.clock.advance(10 * 60_000); // past the car's command rate limit
+    expect((await command(s, viewer, "STATUS")).status).toBe("sent");
+    expect((await s.app.api.listSharedDevices(viewer))[0]?.commands).toEqual(["STATUS"]);
+
+    // Turning it on needs a step-up made for this share; turning it off does not.
+    expect(
+      await errorCode(s.app.api.setAccessGrantLocation(s.owner, DEVICE, viewerGrant, { allowed: true })),
+    ).toBe("403 step_up_required");
+    expect(await s.app.step.setAccessGrantLocation(s.owner, DEVICE, viewerGrant, true)).toMatchObject({
+      locationAllowed: true,
+    });
+    s.app.clock.advance(10 * 60_000);
+    expect((await command(s, viewer, "LOCATE")).status).toBe("sent");
+    await s.app.api.setAccessGrantLocation(s.owner, DEVICE, viewerGrant, { allowed: false });
+    s.app.clock.advance(10 * 60_000);
+    expect(await errorCode(command(s, viewer, "LOCATE"))).toBe("403 location_not_allowed");
+    expect(
+      (await s.app.repos.accessAudit.listForDevice(DEVICE, 50)).filter(
+        (e) => e.event === "grant_location_changed",
+      ),
+    ).toEqual([
+      expect.objectContaining({ grantId: viewerGrant, reason: "location=off" }),
+      expect.objectContaining({ grantId: viewerGrant, reason: "location=on" }),
+    ]);
+    // Only the owner, only open shares of this car.
+    expect(
+      await errorCode(s.app.api.setAccessGrantLocation(viewer, DEVICE, viewerGrant, { allowed: false })),
+    ).toBe("404 not_found");
+
+    // The owner may choose otherwise when inviting.
+    const other = await s.other();
+    await share(s, other, { role: "guest", locationAllowed: true });
+    s.app.clock.advance(10 * 60_000);
+    expect((await command(s, other, "LOCATE")).status).toBe("sent");
+  });
+
+  it("hides location fields of command results from a share without the switch", async () => {
+    const s = await setup();
+    const viewer = await s.other();
+    const grantId = await share(s, viewer, { role: "viewer", locationAllowed: true });
+    const sent = await command(s, viewer, "LOCATE");
+    const env = lastCommand(s);
+    await s.app.services.commands.ingestResult(
+      DEVICE,
+      new TextEncoder().encode(
+        JSON.stringify({
+          cmd_id: env.payload.cmd_id,
+          ctr: env.payload.ctr,
+          cmd: "LOCATE",
+          status: "OK",
+          data: { lat_e7: 479_000_000, lon_e7: 1_069_000_000 },
+          v: 1,
+        }),
+      ),
+    );
+    const seen = await s.app.api.getCommand(viewer, DEVICE, sent.commandId);
+    expect(seen.result).toMatchObject({ latE7: 479_000_000 });
+    await s.app.api.setAccessGrantLocation(s.owner, DEVICE, grantId, { allowed: false });
+    const after = await s.app.api.getCommand(viewer, DEVICE, sent.commandId);
+    expect(after.status).toBe("succeeded");
+    expect(after.result).toBeUndefined();
+  });
+
+  it("an engine-enabled invite gives nothing until the owner approves who joined", async () => {
+    const s = await setup();
+    const dorj = await s.other();
+    const grantId = await share(s, dorj, { role: "driver", engineAllowed: true, label: "Dorj" }, false);
+    const shared = (await s.app.api.listSharedDevices(dorj))[0];
+    expect(shared).toMatchObject({ grantId, pending: true, commands: [] });
+    expect((await s.app.api.listDeviceAccess(s.owner, DEVICE)).grants).toEqual([
+      expect.objectContaining({ grantId, pending: true, engineAllowed: true, label: "Dorj" }),
+    ]);
+    expect(await errorCode(command(s, dorj, "LOCK"))).toBe("404 not_found");
+    expect(lastTable(s).payload.kids.map((k) => k.user_id)).not.toContain(grantSubject(grantId));
+
+    // A proof for another action does not approve it; nobody but the owner can.
+    expect(await errorCode(s.app.api.approveAccessGrant(s.owner, DEVICE, grantId))).toBe(
+      "403 step_up_required",
+    );
+    expect(await errorCode(s.app.step.approveAccessGrant(dorj, DEVICE, grantId))).toBe("404 not_found");
+    const approved = await s.app.step.approveAccessGrant(s.owner, DEVICE, grantId);
+    expect(approved).toMatchObject({ pending: false, engineAllowed: true });
+    expect(lastTable(s).payload.kids).toContainEqual(
+      expect.objectContaining({ user_id: grantSubject(grantId), role: "owner", revoked: false }),
+    );
+    expect((await command(s, dorj, "ENGINE_START")).status).toBe("sent");
+    expect(await errorCode(s.app.step.approveAccessGrant(s.owner, DEVICE, grantId))).toBe(
+      "409 already_approved",
+    );
+    expect(await s.app.repos.accessAudit.listForDevice(DEVICE, 5)).toContainEqual(
+      expect.objectContaining({ event: "grant_approved", grantId, actorUserId: s.owner.userId }),
+    );
+
+    // Without engine nothing waits.
+    const bat = await s.other();
+    await share(s, bat, { role: "driver" }, false);
+    expect((await command(s, bat, "LOCK")).status).toBe("sent");
+  });
+});
+
 function storeContract(
   name: string,
   make: () => Promise<{ store: AccessStore; audit: AccessAuditStore; users: () => Promise<string> }>,
@@ -702,6 +833,7 @@ function storeContract(
         acceptedAt: null,
         acceptedBy: null,
         cancelledAt: null,
+        locationAllowed: false,
       };
       await store.putInvite(invite);
       expect(await store.getInviteByTokenHash(invite.tokenHash)).toEqual(invite);
@@ -720,6 +852,8 @@ function storeContract(
         endedAt: null,
         endReason: null,
         inviteId: invite.id,
+        locationAllowed: false,
+        approvedAt: T0 + 1000,
       };
       expect(await store.accept(invite.id, grant)).toBe(true);
       expect(await store.accept(invite.id, { ...grant, id: uuid() })).toBe(false);
@@ -802,6 +936,7 @@ function storeContract(
         acceptedAt: null,
         acceptedBy: null,
         cancelledAt: null,
+        locationAllowed: false,
       });
       const grantFor = (i: AccessInviteRecord, who: string, at: number): AccessGrantRecord => ({
         id: uuid(),
@@ -817,6 +952,8 @@ function storeContract(
         endedAt: null,
         endReason: null,
         inviteId: i.id,
+        locationAllowed: false,
+        approvedAt: at,
       });
       // Two phones racing for the last of two slots: one invite is stored.
       const [a, b, c] = [invite(), invite(), invite()];
@@ -835,6 +972,59 @@ function storeContract(
       ]);
       expect(both.filter(Boolean)).toHaveLength(1);
       expect((await store.listGrants(deviceId, bindingId)).filter((g) => g.endedAt === null)).toHaveLength(1);
+    });
+
+    it("keeps a share waiting for approval and its position switch", async () => {
+      const { store, users } = await make();
+      const [owner, who] = [await users(), await users()];
+      const bindingId = uuid();
+      const deviceId = `OBDA${Math.floor(Math.random() * 1e10)
+        .toString()
+        .padStart(10, "0")}`;
+      const invite: AccessInviteRecord = {
+        id: uuid(),
+        deviceId,
+        bindingId,
+        ownerUserId: owner,
+        tokenHash: hex64(),
+        role: "driver",
+        engineAllowed: true,
+        label: null,
+        grantTtlMs: null,
+        createdAt: T0,
+        expiresAt: T0 + DAY,
+        acceptedAt: null,
+        acceptedBy: null,
+        cancelledAt: null,
+        locationAllowed: true,
+      };
+      await store.putInvite(invite);
+      expect(await store.getInvite(invite.id)).toEqual(invite);
+      const grant: AccessGrantRecord = {
+        id: uuid(),
+        deviceId,
+        bindingId,
+        ownerUserId: owner,
+        granteeUserId: who,
+        role: "driver",
+        engineAllowed: true,
+        label: null,
+        createdAt: T0 + 1,
+        expiresAt: null,
+        endedAt: null,
+        endReason: null,
+        inviteId: invite.id,
+        locationAllowed: true,
+        approvedAt: null,
+      };
+      expect(await store.accept(invite.id, grant)).toBe(true);
+      expect(await store.getGrant(grant.id)).toEqual(grant);
+      expect(await store.approveGrant(grant.id, T0 + 2)).toBe(true);
+      expect(await store.approveGrant(grant.id, T0 + 3)).toBe(false);
+      expect(await store.setLocationAllowed(grant.id, false)).toBe(true);
+      expect(await store.getGrant(grant.id)).toMatchObject({ approvedAt: T0 + 2, locationAllowed: false });
+      expect(await store.endGrant(grant.id, T0 + 4, "revoked")).toBe(true);
+      expect(await store.setLocationAllowed(grant.id, true)).toBe(false);
     });
   });
 }
@@ -881,7 +1071,7 @@ describe.skipIf(!timescaleUrl)("PostgreSQL access stores", () => {
     await expect(db.query("DELETE FROM access_audit")).rejects.toThrow(/append-only/);
   });
 
-  it("lets step-up challenges carry the share:<device>:invite purpose", async () => {
+  it("lets step-up challenges carry every share purpose, including approve, locate and transfer", async () => {
     const core = createPgDataStores(db);
     const userId = uuid();
     await core.users.createIfAbsent({
@@ -915,5 +1105,19 @@ describe.skipIf(!timescaleUrl)("PostgreSQL access stores", () => {
     await steps.putChallenge(challenge);
     expect(await steps.takeChallenge(challenge.id, sessionId)).toEqual(challenge);
     await expect(steps.putChallenge({ ...challenge, id: uuid(), purpose: "other:OBDA1" })).rejects.toThrow();
+    const grant = uuid();
+    for (const purpose of [
+      stepUpSharePurpose(DEVICE, { kind: "approve", grantId: grant }),
+      stepUpSharePurpose(DEVICE, { kind: "locate", grantId: grant }),
+      stepUpOrgTransferPurpose(grant),
+      stepUpSmsKeyRevokePurpose(DEVICE),
+    ]) {
+      const c = { ...challenge, id: uuid(), purpose };
+      await steps.putChallenge(c);
+      expect(await steps.takeChallenge(c.id, sessionId)).toEqual(c);
+    }
+    await expect(
+      steps.putChallenge({ ...challenge, id: uuid(), purpose: `org:${grant}:everything` }),
+    ).rejects.toThrow();
   });
 });

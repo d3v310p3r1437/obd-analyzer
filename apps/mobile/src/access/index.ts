@@ -4,7 +4,7 @@ import { createAccessApi, createStepUpApi } from "../api/endpoints";
 import { apiClient, sessionStore } from "../auth";
 import { createServerStepUp } from "../remote/server-step-up";
 import { expoStepUp } from "../remote/step-up-expo";
-import type { CreateInviteDeps } from "./access-flow";
+import type { CreateInviteDeps, ShareChangeDeps } from "./access-flow";
 
 export {
   type AccessErrorKey,
@@ -13,6 +13,9 @@ export {
   accessErrorOf,
   activityActor,
   activityWhat,
+  approveShare,
+  defaultLocationAllowed,
+  setShareLocation,
   createInvite,
   inviteBody,
   parseInviteCode,
@@ -27,4 +30,10 @@ export const inviteDeps: CreateInviteDeps = {
     api: createStepUpApi(apiClient),
     key: () => sessionStore.getState().stepUpKey(),
   }),
+};
+
+export const shareChangeDeps: ShareChangeDeps = {
+  api: accessApi,
+  stepUp: inviteDeps.stepUp,
+  ...(inviteDeps.serverStepUp === undefined ? {} : { serverStepUp: inviteDeps.serverStepUp }),
 };

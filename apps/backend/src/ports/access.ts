@@ -29,6 +29,13 @@ export interface AccessGrantRecord {
   endedAt: number | null;
   endReason: GrantEndReason | null;
   inviteId: string;
+  /** The person may see the car's position (LOCATE, location fields); the owner's switch per share. */
+  locationAllowed: boolean;
+  /**
+   * When the owner approved who joined (engine-enabled invites need it); null = waiting for the owner: the
+   * share holds a slot but no key and no command until then. Shares without engine are approved at accept.
+   */
+  approvedAt: number | null;
 }
 
 export interface AccessInviteRecord {
@@ -43,6 +50,8 @@ export interface AccessInviteRecord {
   label: string | null;
   /** Length of the share from acceptance (ms); null = until revoked. */
   grantTtlMs: number | null;
+  /** The share it makes may see the car's position. */
+  locationAllowed: boolean;
   createdAt: number;
   /** The invite can be accepted until then. */
   expiresAt: number;
@@ -58,7 +67,9 @@ export type AccessAuditEvent =
   | "grant_revoked"
   | "grant_left"
   | "grant_expired"
-  | "grant_ended";
+  | "grant_ended"
+  | "grant_approved"
+  | "grant_location_changed";
 
 export interface AccessAuditEntry {
   id: string;
@@ -105,6 +116,10 @@ export interface AccessStore {
   listOpenGrantsForGrantee(userId: string): Promise<AccessGrantRecord[]>;
   /** Ends an open grant; false when it had ended already. */
   endGrant(id: string, at: number, reason: GrantEndReason): Promise<boolean>;
+  /** Approves an open grant that waits for the owner; false when it was approved or ended already. */
+  approveGrant(id: string, at: number): Promise<boolean>;
+  /** Sets an open grant's "may see the position" switch; false when it has ended. */
+  setLocationAllowed(id: string, allowed: boolean): Promise<boolean>;
   /** Open grants with `expiresAt <= now`, oldest first, at most `limit`. */
   listExpired(now: number, limit: number): Promise<AccessGrantRecord[]>;
 }

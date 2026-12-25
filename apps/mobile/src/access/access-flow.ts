@@ -7,7 +7,7 @@
 import { stepUpSharePurpose } from "@obda/protocol";
 import type { AccessApi } from "../api/endpoints";
 import { ApiError } from "../api/http";
-import type { ActivityActor, ActivityEntry, CreatedInvite, ShareRole } from "../api/schemas";
+import type { ActivityActor, ActivityEntry, CreatedInvite, GrantView, ShareRole } from "../api/schemas";
 import type { ServerStepUp } from "../remote/server-step-up";
 import type { StepUpAuthenticator } from "../remote/step-up";
 
@@ -26,6 +26,8 @@ export type AccessErrorKey =
   | "engine_sharing_disabled"
   | "duration_too_long"
   | "device_inactive"
+  | "location_not_allowed"
+  | "already_approved"
   | "step_up"
   | "step_up_cancelled"
   /** This sign-in has no step-up key (signed in before the feature or without a CSPRNG): sign in again. */
@@ -40,6 +42,8 @@ const SERVER_CODES: Partial<Record<string, AccessErrorKey>> = {
   engine_sharing_disabled: "engine_sharing_disabled",
   duration_too_long: "duration_too_long",
   device_inactive: "device_inactive",
+  location_not_allowed: "location_not_allowed",
+  already_approved: "already_approved",
   step_up_required: "step_up",
   step_up_invalid: "step_up",
   step_up_not_enrolled: "sign_in_again",
@@ -89,9 +93,16 @@ export interface InviteDraft {
   role: ShareRole;
   /** Drivers only; the screen hides the switch for the other roles. */
   engineAllowed: boolean;
+  /** May see the car's position; the screen resets it to the role's default when the role changes. */
+  locationAllowed: boolean;
   /** Guests only. */
   guestHours: (typeof GUEST_DURATIONS)[number];
   label: string;
+}
+
+/** The "may see the position" default of a role (server: drivers yes, viewers and guests no). */
+export function defaultLocationAllowed(role: ShareRole): boolean {
+  return role === "driver";
 }
 
 /** The request body for a draft: engine only for drivers, a length only for guests, no empty label. */
@@ -100,10 +111,12 @@ export function inviteBody(d: InviteDraft): {
   engineAllowed?: boolean;
   durationHours?: number;
   label?: string;
+  locationAllowed: boolean;
 } {
   const label = d.label.trim().slice(0, 40);
   return {
     role: d.role,
+    locationAllowed: d.locationAllowed,
     ...(d.role === "driver" && d.engineAllowed ? { engineAllowed: true } : {}),
     ...(d.role === "guest" ? { durationHours: d.guestHours } : {}),
     ...(label.length > 0 ? { label } : {}),
@@ -225,4 +238,89 @@ export function activityWhat(e: ActivityEntry, t: Translate): string {
   return FLEET_EVENTS.has(e.event)
     ? t(`access.activity.fleet.${e.event}`, { org })
     : t("access.activity.fleet.other", { org });
+}
+
+// --- the owner's approval of who joined, and the position switch (SECURITY-REVIEW area 4) ---------------------
+
+export interface ShareChangeDeps {
+  api: Pick<AccessApi, "approveGrant" | "setGrantLocation">;
+  stepUp: StepUpAuthenticator;
+  serverStepUp?: ServerStepUp;
+}
+
+type Prompt = { message: string; cancelLabel: string };
+type GateResult = { ok: true; stepUpProof?: string } | { ok: false; error: AccessErrorKey };
+
+/** The phone's own gate, then the server proof for `purpose`. */
+async function shareGate(
+  deps: Pick<ShareChangeDeps, "stepUp" | "serverStepUp">,
+  purpose: string,
+  prompt: Prompt,
+): Promise<GateResult> {
+  const gate = await deps.stepUp.authenticate(prompt);
+  if (!gate.ok) return { ok: false, error: gate.reason === "cancelled" ? "step_up_cancelled" : "step_up" };
+  if (!deps.serverStepUp) return { ok: true };
+  const proof = await deps.serverStepUp.proof(purpose);
+  if (proof.ok) return { ok: true, stepUpProof: proof.proof };
+  if (proof.error === "network") return { ok: false, error: "network" };
+  if (proof.error === "rate_limited") return { ok: false, error: "rate_limited" };
+  if (proof.error === "no_session") return { ok: false, error: "no_session" };
+  if (proof.error === "not_enrolled") return { ok: false, error: "sign_in_again" };
+  return { ok: false, error: "step_up" };
+}
+
+export type ShareChangeResult = { ok: true; grant: GrantView } | { ok: false; error: AccessErrorKey };
+
+/**
+ * The owner approves the person who accepted an engine-enabled invite, after the phone's gate and a proof for
+ * `share:<device>:approve:<grant>`: only then does their share work.
+ */
+export async function approveShare(
+  deps: ShareChangeDeps,
+  deviceId: string,
+  grantId: string,
+  prompt: Prompt,
+): Promise<ShareChangeResult> {
+  const g = await shareGate(deps, stepUpSharePurpose(deviceId, { kind: "approve", grantId }), prompt);
+  if (!g.ok) return g;
+  try {
+    const grant = await deps.api.approveGrant(
+      deviceId,
+      grantId,
+      g.stepUpProof === undefined ? {} : { stepUpProof: g.stepUpProof },
+    );
+    return { ok: true, grant };
+  } catch (err) {
+    return { ok: false, error: accessErrorOf(err) };
+  }
+}
+
+/**
+ * The owner's "may see the position" switch for one share. Turning it on passes the phone's gate and a proof
+ * for `share:<device>:locate:<grant>`; turning it off never asks (it only takes something away).
+ */
+export async function setShareLocation(
+  deps: ShareChangeDeps,
+  deviceId: string,
+  grantId: string,
+  allowed: boolean,
+  prompt: Prompt,
+): Promise<ShareChangeResult> {
+  let stepUpProof: string | undefined;
+  if (allowed) {
+    const g = await shareGate(deps, stepUpSharePurpose(deviceId, { kind: "locate", grantId }), prompt);
+    if (!g.ok) return g;
+    stepUpProof = g.stepUpProof;
+  }
+  try {
+    const grant = await deps.api.setGrantLocation(
+      deviceId,
+      grantId,
+      allowed,
+      stepUpProof === undefined ? {} : { stepUpProof },
+    );
+    return { ok: true, grant };
+  } catch (err) {
+    return { ok: false, error: accessErrorOf(err) };
+  }
 }

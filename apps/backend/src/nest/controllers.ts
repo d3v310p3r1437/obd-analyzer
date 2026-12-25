@@ -16,6 +16,7 @@ import type { Diagnosis } from "@obda/diag-ai";
 import type { DtcLookup } from "@obda/dtc-kb";
 import type {
   DeviceAccessView,
+  GrantView,
   InviteView,
   SharedDeviceDetailView,
   SharedDeviceView,
@@ -402,6 +403,28 @@ export class DevicesController {
     await this.api.endAccessGrant(authOf(req), id, grantId);
   }
 
+  /** Owner: approves who joined through an engine-enabled invite; needs `share:<id>:approve:<grant>`. */
+  @Post(":id/access/grants/:grantId/approve")
+  @HttpCode(200)
+  approveGrant(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Param("grantId") grantId: string,
+  ): Promise<GrantView> {
+    return this.api.approveAccessGrant(authOf(req), id, grantId, stepUpProofOf(req));
+  }
+
+  /** Owner: a share's "may see the position" switch; on needs `share:<id>:locate:<grant>`. */
+  @Put(":id/access/grants/:grantId/location")
+  setGrantLocation(
+    @Req() req: HttpRequestLike,
+    @Param("id") id: string,
+    @Param("grantId") grantId: string,
+    @Body() body: unknown,
+  ): Promise<GrantView> {
+    return this.api.setAccessGrantLocation(authOf(req), id, grantId, body, stepUpProofOf(req));
+  }
+
   /** Car owner: the fleet the car is in, who of it holds a key and whose engine switch is on. */
   @Get(":id/orgs")
   orgs(@Req() req: HttpRequestLike, @Param("id") id: string): Promise<CarOrgView[]> {
@@ -525,6 +548,17 @@ export class OrgsController {
   @HttpCode(204)
   async close(@Req() req: HttpRequestLike, @Param("org") org: string): Promise<void> {
     await this.api.closeOrg(authOf(req), org);
+  }
+
+  /** Owner: hands the organization to an admin; needs `X-Obda-Step-Up` made for `org:<org>:transfer`. */
+  @Post(":org/transfer")
+  @HttpCode(200)
+  transfer(
+    @Req() req: HttpRequestLike,
+    @Param("org") org: string,
+    @Body() body: unknown,
+  ): Promise<OrgDetailView> {
+    return this.api.transferOrg(authOf(req), org, body, stepUpProofOf(req));
   }
 
   @Get(":org/audit")

@@ -112,10 +112,17 @@ export interface OrgPolicy {
   /** Organizations on. Off: every /v1/orgs route is a 404 and no member holds a key. */
   enabled: boolean;
   /**
-   * Decision O1: each member who sends commands holds their own key on the car (per-person revoke), sharing
-   * the car's MAX_KEY_SLOTS (6) with the owner's family shares; members past that get `no_key_slot`.
+   * Decision O1 (changed by the owner, SECURITY-REVIEW area 4): a fleet holds at most two keys on a car, one
+   * per role class (commands without engine; engine start), shared by every member of that class. The server
+   * still decides and audits every command per member; the two keys share the car's MAX_KEY_SLOTS (6) with
+   * the owner's family shares. Members of a class whose key did not fit get `no_key_slot`.
    */
-  keySlots: "per_person_shared";
+  keySlots: "per_role_class";
+  /**
+   * List views of a fleet show a car's live position only to drivers (their assigned cars); everyone else
+   * reads it only through an audited LOCATE (owner's decision, SECURITY-REVIEW area 4).
+   */
+  listPosition: "drivers_only";
   /** Decision O2: owners and admins see every car, but hold a key only on cars of groups they joined. */
   adminKeys: "assigned_groups";
   /** Decision O3: engine start/stop for a fleet manager or driver only when the car's owner turns it on. */
@@ -355,7 +362,8 @@ export const DEFAULT_SHARE_LINK_POLICY: ShareLinkPolicy = {
 
 export const DEFAULT_ORG_POLICY: OrgPolicy = {
   enabled: true,
-  keySlots: "per_person_shared",
+  keySlots: "per_role_class",
+  listPosition: "drivers_only",
   adminKeys: "assigned_groups",
   engineForMembers: true,
   serviceDefaultTtlMs: DAY,
@@ -368,7 +376,8 @@ export const DEFAULT_ORG_POLICY: OrgPolicy = {
   maxGroupsPerOrg: 100,
   maxDevicesPerOrg: 500,
   maxServiceLinksPerDevice: 3,
-  inviteTtlMs: 3 * DAY,
+  /** Same as family invites (owner's decision, SECURITY-REVIEW area 4). */
+  inviteTtlMs: DAY,
   maxInvitesPerHour: 30,
   maxAcceptsPerHour: 10,
 };
@@ -501,7 +510,7 @@ const envSchema = z.object({
   ORGS_ENGINE_FOR_MEMBERS: z.enum(["0", "1"], "must be 0 or 1").default("1"),
   ORGS_SERVICE_DEFAULT_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.serviceDefaultTtlMs, HOUR, 30 * DAY),
   ORGS_SERVICE_MAX_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.serviceMaxTtlMs, HOUR, 30 * DAY),
-  ORGS_INVITE_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.inviteTtlMs, 10 * MINUTE, 14 * DAY),
+  ORGS_INVITE_TTL_SECONDS: seconds(DEFAULT_ORG_POLICY.inviteTtlMs, 10 * MINUTE, 7 * DAY),
   REMOTE_START_STARLINE: z.enum(["0", "1"], "must be 0 or 1").default("0"),
   STARLINE_TIMEOUT_SECONDS: seconds(15 * SECOND, 2 * SECOND, MINUTE),
   AI_PROVIDER: z.enum(["none", "anthropic"], "must be none or anthropic").default("none"),

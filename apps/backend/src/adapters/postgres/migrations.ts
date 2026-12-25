@@ -3,7 +3,7 @@ import { bytesToHex, utf8Encode } from "@obda/core";
 import { z } from "zod";
 import type { SqlTransactionalClient } from "../../ports/sql.js";
 import { TELEMETRY_PLAIN_SQL, TELEMETRY_TIMESCALE_SQL } from "../../telemetry/timescale.js";
-import { ACCESS_SQL } from "./access.js";
+import { ACCESS_SQL, SHARING_POLICY_SQL } from "./access.js";
 import { KID_SYNC_SQL } from "./kid-sync.js";
 import { ORGS_SQL } from "./orgs.js";
 import { RATE_LIMITS_SQL } from "./rate-limit.js";
@@ -248,6 +248,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: "009_kid_sync", sql: KID_SYNC_SQL },
   { id: "010_sms_key_state", sql: SMS_KEY_STATE_SQL },
   { id: "011_session_hardening", sql: SESSION_HARDENING_SQL },
+  { id: "012_sharing_policy", sql: SHARING_POLICY_SQL },
 ];
 
 /** Arbitrary constant for `pg_advisory_xact_lock`: two instances starting together migrate one at a time. */

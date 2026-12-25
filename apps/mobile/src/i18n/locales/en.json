@@ -1197,7 +1197,9 @@
       "leaveText": "To use it again you need a new invite from the owner.",
       "control": "Remote control",
       "asRole": "Shared with you as {{role}} · {{until}}",
-      "smsOwnerOnly": "The SMS fallback works only for the car's owner."
+      "smsOwnerOnly": "The SMS fallback works only for the car's owner.",
+      "pending": "Waiting for the owner to approve you. You can't control the car yet.",
+      "noLocation": "The owner has not let you see the car's position."
     },
     "error": {
       "network": "Could not reach the server. Try again.",
@@ -1213,7 +1215,9 @@
       "step_up_cancelled": "Confirmation cancelled.",
       "no_session": "Sign in again.",
       "failed": "Something went wrong. Try again.",
-      "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again."
+      "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again.",
+      "location_not_allowed": "The owner has not let this person see the car's position.",
+      "already_approved": "Already approved."
     },
     "fleets": {
       "title": "Fleets",
@@ -1278,7 +1282,14 @@
         "service_expired": "{{org}}'s look at the car ended",
         "other": "Fleet change ({{org}})"
       }
-    }
+    },
+    "location": "May see the car's position",
+    "locationHint": "On by default for drivers, off for viewers and guests. You can change it any time.",
+    "locationIntro": "Who may see where the car is. Turning it on asks you to confirm.",
+    "locationFor": "Position: {{name}}",
+    "pendingApproval": "waiting for your approval",
+    "approve": "Approve",
+    "approvalHint": "With engine start, you approve the person after they accept the invite; until then they can do nothing with the car."
   },
   "orgs": {
     "title": "Organizations",
@@ -1437,7 +1448,8 @@
       "step_up_cancelled": "Confirmation cancelled.",
       "no_session": "Please sign in again.",
       "failed": "Something went wrong. Try again.",
-      "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again."
+      "sign_in_again": "This sign-in has no confirmation key. Sign out and sign in again.",
+      "not_an_admin": "Only an admin of the organization can become its owner."
     },
     "engine": {
       "title": "Engine start (only you, the car's owner)",
@@ -1450,6 +1462,14 @@
     "locationNotice": {
       "title": "Your car's location is visible to the fleet",
       "text": "The fleet's owners and admins, and the managers, supervisors and viewers of your group, can see where the car you drive is (while the car's owner has location sharing on). Workshops never see a location."
+    },
+    "transfer": {
+      "open": "Make owner",
+      "hint": "Hands the organization to this admin; you become an admin.",
+      "title": "Hand over the organization?",
+      "text": "This admin becomes the owner and you become an admin. Only the new owner can undo it.",
+      "confirm": "Hand over",
+      "prompt": "Confirm handing over the organization"
     }
   },
   "serviceNotes": {

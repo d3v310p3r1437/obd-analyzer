@@ -105,6 +105,20 @@ export class MemoryAccessStore implements AccessStore {
     return true;
   }
 
+  async approveGrant(id: string, at: number): Promise<boolean> {
+    const g = this.grants.get(id);
+    if (!g || g.endedAt !== null || g.approvedAt !== null) return false;
+    this.grants.set(id, { ...g, approvedAt: at });
+    return true;
+  }
+
+  async setLocationAllowed(id: string, allowed: boolean): Promise<boolean> {
+    const g = this.grants.get(id);
+    if (!g || g.endedAt !== null) return false;
+    this.grants.set(id, { ...g, locationAllowed: allowed });
+    return true;
+  }
+
   async listExpired(now: number, limit: number): Promise<AccessGrantRecord[]> {
     return [...this.grants.values()]
       .filter((g) => g.endedAt === null && g.expiresAt !== null && g.expiresAt <= now)

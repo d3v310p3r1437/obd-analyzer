@@ -164,8 +164,10 @@
 2. **Үйлдэл тус бүрийн зорилго.** Нэг баталгаа нэг л үйлдэлд хүчинтэй (`@obda/protocol` `isStepUpPurpose`):
    `share:<device>:invite` (гэр бүлийн урилга), `share:<device>:workshop` (засварын код),
    `share:<device>:engine:<member>` (флотын гишүүнд мотор асаах эрх), `share:<device>:org:<org>` (машиныг флотод
-   нэмэх), `org:<org>:invite` (флотын гишүүн урих), `account:delete`, `account:export`, `account:logout_all`,
-   `device:unbind:<device>`. Хуваалцах болон бүртгэлийн эдгээр үйлдэлд `STEP_UP_REQUIRED`-ээс үл хамааран
+   нэмэх), `org:<org>:invite` (флотын гишүүн урих), `share:<device>:approve:<grant>` (мотор асаах эрхтэй урилгаар
+   нэгдсэн хүнийг батлах), `share:<device>:locate:<grant>` (хуваалцалтад байршил харахыг асаах; унтраахад шаардахгүй),
+   `org:<org>:transfer` (байгууллагын эзэмшил шилжүүлэх), `account:delete`, `account:export`, `account:logout_all`,
+   `device:unbind:<device>` (migration `012_sharing_policy` нь өмнөх бүх зорилгыг, `smskey-revoke`-г оруулаад, хадгална). Хуваалцах болон бүртгэлийн эдгээр үйлдэлд `STEP_UP_REQUIRED`-ээс үл хамааран
    **үргэлж** step-up шаардана. Түлхүүргүй нэвтэрсэн session `step_up_not_enrolled` авч дахин нэвтэрнэ (OTP-оор
    шинэ түлхүүр бүртгэнэ). Шинэ OTP-ийг step-up-ийн оронд ашиглах зам одоогоор байхгүй.
 3. **Утсан дээрх түлхүүр хэрэглэгчийг баталдаг.** Step-up-ийн нууц түлхүүрийг Keychain/Keystore-д
