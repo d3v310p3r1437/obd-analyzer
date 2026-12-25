@@ -5,10 +5,17 @@
 // Codes are shown once and never stored by the app.
 // SECURITY-REVIEW: an invite or a car added to a fleet hands people keys to cars.
 
-import { stepUpOrgInvitePurpose, stepUpSharePurpose } from "@obda/protocol";
+import { stepUpOrgInvitePurpose, stepUpOrgTransferPurpose, stepUpSharePurpose } from "@obda/protocol";
 import type { OrgsApi } from "../api/endpoints";
 import { ApiError } from "../api/http";
-import type { CreatedOrgInvite, CreatedServiceToken, OrgDevice, OrgKind, OrgRole } from "../api/schemas";
+import type {
+  CreatedOrgInvite,
+  CreatedServiceToken,
+  OrgDetail,
+  OrgDevice,
+  OrgKind,
+  OrgRole,
+} from "../api/schemas";
 import type { ServerStepUp } from "../remote/server-step-up";
 import type { StepUpAuthenticator } from "../remote/step-up";
 
@@ -26,6 +33,7 @@ export type OrgErrorKey =
   | "duration_too_long"
   | "not_a_fleet"
   | "not_a_workshop"
+  | "not_an_admin"
   | "invalid_code"
   | "step_up"
   | "step_up_cancelled"
@@ -48,6 +56,7 @@ const SERVER_CODES: Partial<Record<string, OrgErrorKey>> = {
   duration_too_long: "duration_too_long",
   not_a_fleet: "not_a_fleet",
   not_a_workshop: "not_a_workshop",
+  not_an_admin: "not_an_admin",
   step_up_required: "step_up",
   step_up_invalid: "step_up",
   step_up_not_enrolled: "sign_in_again",
@@ -221,8 +230,21 @@ async function guarded<T>(
 }
 
 export type OrgFlowDeps = GateDeps & {
-  api: Pick<OrgsApi, "createInvite" | "addDevice" | "createServiceToken" | "setEngine">;
+  api: Pick<OrgsApi, "createInvite" | "addDevice" | "createServiceToken" | "setEngine" | "transfer">;
 };
+
+/**
+ * The owner hands the organization to an admin after the phone's gate (step-up `org:<orgId>:transfer`); the
+ * caller becomes an admin.
+ */
+export function transferOrg(
+  deps: OrgFlowDeps,
+  orgId: string,
+  memberId: string,
+  prompt: { message: string; cancelLabel: string },
+): Promise<Result<OrgDetail>> {
+  return guarded(deps, stepUpOrgTransferPurpose(orgId), prompt, (o) => deps.api.transfer(orgId, memberId, o));
+}
 
 /** Invites a member after the phone's gate (step-up `org:<orgId>:invite`). */
 export function inviteMember(
@@ -287,8 +309,8 @@ export function setEngine(
 /**
  * Whether the organization screen tells this member that the fleet sees where their car is (owner decision
  * 2026-12): drivers of a fleet, whose car's position the fleet's owners and admins, and the managers,
- * supervisors and viewers of their group, can see while the car's owner has location consent on. Workshops
- * never see a position.
+ * supervisors and viewers of their group, can read with a LOCATE (audited; list views show it only to the
+ * driver) while the car's owner has location consent on. Workshops never see a position.
  */
 export function showsFleetLocationNotice(kind: OrgKind, role: OrgRole): boolean {
   return kind === "fleet" && role === "driver";

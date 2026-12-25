@@ -87,6 +87,12 @@ export default function SharedDevicesScreen() {
               ? t("access.noEnd")
               : t("access.until", { date: new Date(d.expiresAt).toLocaleString(i18n.language) })}
           </Label>
+          {d.pending && <Label muted>{t("access.shared.pending")}</Label>}
+          {!d.pending && !d.locationAllowed && (
+            <Label variant="caption" muted>
+              {t("access.shared.noLocation")}
+            </Label>
+          )}
           <Label variant="caption" muted>
             {t("access.shared.commands", {
               list: d.commands.map((c) => t(`remote.command.${c}`, { defaultValue: c })).join(", "),

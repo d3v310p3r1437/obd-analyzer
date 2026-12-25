@@ -247,6 +247,10 @@ export const grantViewSchema = z.object({
   grantId: id,
   role: shareRole,
   engineAllowed: z.boolean(),
+  /** May see the car's position (owner's switch per share). */
+  locationAllowed: z.boolean(),
+  /** Waiting for the owner to approve who joined (engine-enabled invites): no key, no command yet. */
+  pending: z.boolean(),
   label,
   createdAt: epochMs,
   expiresAt: epochMs.nullable(),
@@ -257,6 +261,7 @@ export const inviteViewSchema = z.object({
   inviteId: id,
   role: shareRole,
   engineAllowed: z.boolean(),
+  locationAllowed: z.boolean(),
   label,
   durationHours: z.number().int().min(1).max(8760).nullable(),
   createdAt: epochMs,
@@ -282,6 +287,9 @@ export const sharedDeviceSchema = z.object({
   deviceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   role: shareRole,
   engineAllowed: z.boolean(),
+  locationAllowed: z.boolean(),
+  /** The owner has not approved yet (engine-enabled invite): no command until then. */
+  pending: z.boolean(),
   commands: z.array(z.string().regex(/^[A-Z_]{1,32}$/)).max(16),
   createdAt: epochMs,
   expiresAt: epochMs.nullable(),
